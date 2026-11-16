@@ -160,6 +160,7 @@ function draw() {
   world.buttons = [];
   drawWorld(ctx, world);
   if (world.state === 'playing' || world.state === 'levelup' || world.state === 'paused') drawHud(ctx, world);
+  if (world.state === 'playing') input.drawSticks(ctx);
   if (world.state === 'title') drawTitle(ctx, world);
   else if (world.state === 'paused') drawPause(ctx, world);
   else if (world.state === 'levelup') drawLevelUp(ctx, world);

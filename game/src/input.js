@@ -37,6 +37,92 @@ export class Input {
     window.addEventListener('mouseup', () => {
       this.mouseDown = false;
     });
+
+    // Touch: twin virtual sticks. The left half of the screen is the move
+    // stick, the right half the aim stick (deflect it to aim and fire). A
+    // short tap anywhere becomes a click, so menus and upgrade cards work
+    // unchanged, and a double-tap on the left half dashes.
+    this.touchMove = { id: null, ox: 0, oy: 0, dx: 0, dy: 0, t0: 0, sx: 0, sy: 0 };
+    this.touchAim = { id: null, ox: 0, oy: 0, dx: 0, dy: 0, t0: 0, sx: 0, sy: 0 };
+    this.lastLeftTap = 0;
+    const touchPos = (touch) => {
+      const rect = canvas.getBoundingClientRect();
+      return { x: touch.clientX - rect.left, y: touch.clientY - rect.top, w: rect.width };
+    };
+    canvas.addEventListener('touchstart', (event) => {
+      event.preventDefault();
+      for (const touch of event.changedTouches) {
+        const { x, y, w } = touchPos(touch);
+        const stick = x < w / 2 && this.touchMove.id === null ? this.touchMove
+          : this.touchAim.id === null ? this.touchAim : null;
+        if (stick === null) continue;
+        if (stick === this.touchMove) {
+          const now = performance.now();
+          if (now - this.lastLeftTap < 320) this.pressed.add('Space');
+          this.lastLeftTap = now;
+        }
+        stick.id = touch.identifier;
+        stick.ox = x; stick.oy = y; stick.dx = 0; stick.dy = 0;
+        stick.t0 = performance.now(); stick.sx = x; stick.sy = y;
+      }
+    }, { passive: false });
+    canvas.addEventListener('touchmove', (event) => {
+      event.preventDefault();
+      for (const touch of event.changedTouches) {
+        const { x, y } = touchPos(touch);
+        for (const stick of [this.touchMove, this.touchAim]) {
+          if (stick.id === touch.identifier) { stick.dx = x - stick.ox; stick.dy = y - stick.oy; }
+        }
+      }
+      const aim = this.touchAimVector();
+      if (this.touchAim.id !== null) this.mouseDown = aim !== null;
+    }, { passive: false });
+    const releaseTouch = (event) => {
+      event.preventDefault();
+      for (const touch of event.changedTouches) {
+        const { x, y } = touchPos(touch);
+        for (const stick of [this.touchMove, this.touchAim]) {
+          if (stick.id === touch.identifier) {
+            const quick = performance.now() - stick.t0 < 260;
+            const still = Math.hypot(x - stick.sx, y - stick.sy) < 14;
+            if (quick && still) this.clicks.push({ x, y });
+            stick.id = null; stick.dx = 0; stick.dy = 0;
+          }
+        }
+      }
+      if (this.touchAim.id === null) this.mouseDown = false;
+    };
+    canvas.addEventListener('touchend', releaseTouch, { passive: false });
+    canvas.addEventListener('touchcancel', releaseTouch, { passive: false });
+  }
+
+  /** The aim stick's direction while it is pushed past its deadzone, else null. */
+  touchAimVector() {
+    const stick = this.touchAim;
+    if (stick.id === null) return null;
+    const length = Math.hypot(stick.dx, stick.dy);
+    if (length < 14) return null;
+    return { x: stick.dx / length, y: stick.dy / length };
+  }
+
+  /** Draw the two virtual sticks while a touch holds them (screen space). */
+  drawSticks(ctx) {
+    for (const stick of [this.touchMove, this.touchAim]) {
+      if (stick.id === null) continue;
+      const length = Math.hypot(stick.dx, stick.dy);
+      const scale = length > 60 ? 60 / length : 1;
+      ctx.save();
+      ctx.beginPath();
+      ctx.arc(stick.ox, stick.oy, 60, 0, Math.PI * 2);
+      ctx.strokeStyle = 'rgba(167, 139, 250, 0.4)';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(stick.ox + stick.dx * scale, stick.oy + stick.dy * scale, 26, 0, Math.PI * 2);
+      ctx.fillStyle = 'rgba(167, 139, 250, 0.45)';
+      ctx.fill();
+      ctx.restore();
+    }
   }
 
   down(...codes) {
@@ -48,6 +134,15 @@ export class Input {
   }
 
   moveAxis() {
+    const stick = this.touchMove;
+    if (stick.id !== null) {
+      const length = Math.hypot(stick.dx, stick.dy);
+      if (length > 8) {
+        const magnitude = Math.min(1, length / 60);
+        return { x: (stick.dx / length) * magnitude, y: (stick.dy / length) * magnitude, active: true };
+      }
+      return { x: 0, y: 0, active: false };
+    }
     const x = (this.down('KeyD', 'ArrowRight') ? 1 : 0) - (this.down('KeyA', 'ArrowLeft') ? 1 : 0);
     const y = (this.down('KeyS', 'ArrowDown') ? 1 : 0) - (this.down('KeyW', 'ArrowUp') ? 1 : 0);
     const length = Math.hypot(x, y) || 1;

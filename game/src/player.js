@@ -60,6 +60,8 @@ export function updatePlayer(player, input, world, dt) {
   player.y = Math.max(player.radius, Math.min(world.height - player.radius, player.y));
 
   player.aimAngle = Math.atan2(input.mouseY - player.y, input.mouseX - player.x);
+  const touchAim = input.touchAimVector();
+  if (touchAim) player.aimAngle = Math.atan2(touchAim.y, touchAim.x);
   player.dashTime = Math.max(0, player.dashTime - dt);
   player.dashCooldown = Math.max(0, player.dashCooldown - dt);
   player.invulnerable = Math.max(0, player.invulnerable - dt);

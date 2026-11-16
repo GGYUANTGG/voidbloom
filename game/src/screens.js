@@ -57,7 +57,7 @@ export function drawTitle(ctx, world) {
 
   ctx.font = '600 14px system-ui, sans-serif';
   ctx.fillStyle = '#64748b';
-  ctx.fillText(`Best score ${world.best} · WASD move · Mouse aim · Shift dash · P pause`, cx, world.height * 0.9);
+  ctx.fillText(`Best score ${world.best} · WASD + mouse, or touch sticks · Shift dash · P pause`, cx, world.height * 0.9);
   ctx.restore();
 
   if (world.showHelp) drawHelp(ctx, world);
@@ -75,6 +75,8 @@ export function drawHelp(ctx, world) {
   ctx.fillStyle = '#cbd5e1';
   const lines = [
     'Move with WASD or the arrow keys. Aim with the mouse and hold to fire.',
+    'On touch screens: left thumb moves, right thumb aims and fires,',
+    'and a double-tap on the left half dashes.',
     'Shift or Space dashes — you cannot be hurt mid-dash.',
     'Fallen foes drop light shards. Gather them to level up and draft',
     'new weapons: homing Nova Missiles, orbiting Wraith Blades, the Arc Coil.',
