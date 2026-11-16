@@ -1,0 +1,85 @@
+// The Warden: movement, dashing with i-frames, taking damage through armour,
+// and the passive stats that upgrades grow (speed, magnet, regen, armour).
+
+import { PLAYER } from './config.js';
+import { sound } from './audio.js';
+
+export function createPlayer(x, y) {
+  return {
+    x, y,
+    vx: 0, vy: 0,
+    radius: PLAYER.radius,
+    hp: PLAYER.maxHp,
+    maxHp: PLAYER.maxHp,
+    level: 1,
+    xp: 0,
+    xpNext: 6,
+    aimAngle: 0,
+    dashTime: 0,
+    dashCooldown: 0,
+    invulnerable: 0,
+    speedBonus: 0,
+    magnetBonus: 0,
+    regenBonus: 0,
+    armor: 0,
+    damageBonus: 0,
+    critChance: 0.05,
+    weapons: [],
+    dead: false,
+  };
+}
+
+export function playerSpeed(player) {
+  return PLAYER.speed * (1 + player.speedBonus);
+}
+
+export function playerMagnet(player) {
+  return PLAYER.magnetBase + player.magnetBonus;
+}
+
+export function updatePlayer(player, input, world, dt) {
+  const axis = input.moveAxis();
+  const dashing = player.dashTime > 0;
+  if (input.tapped('ShiftLeft', 'ShiftRight', 'Space') && player.dashCooldown <= 0 && !dashing) {
+    const direction = axis.active ? axis : { x: Math.cos(player.aimAngle), y: Math.sin(player.aimAngle) };
+    player.dashTime = PLAYER.dashTime;
+    player.dashCooldown = PLAYER.dashCooldown;
+    player.invulnerable = Math.max(player.invulnerable, PLAYER.dashTime + 0.05);
+    player.vx = direction.x * PLAYER.dashSpeed;
+    player.vy = direction.y * PLAYER.dashSpeed;
+    sound.dash();
+  }
+  if (!dashing) {
+    const speed = playerSpeed(player);
+    player.vx = axis.x * speed;
+    player.vy = axis.y * speed;
+  }
+  player.x += player.vx * dt;
+  player.y += player.vy * dt;
+  player.x = Math.max(player.radius, Math.min(world.width - player.radius, player.x));
+  player.y = Math.max(player.radius, Math.min(world.height - player.radius, player.y));
+
+  player.aimAngle = Math.atan2(input.mouseY - player.y, input.mouseX - player.x);
+  player.dashTime = Math.max(0, player.dashTime - dt);
+  player.dashCooldown = Math.max(0, player.dashCooldown - dt);
+  player.invulnerable = Math.max(0, player.invulnerable - dt);
+
+  const regen = PLAYER.regenBase + player.regenBonus;
+  if (regen > 0 && player.hp > 0) player.hp = Math.min(player.maxHp, player.hp + regen * dt);
+  if (dashing) world.particles.trail(player.x, player.y, 'player');
+}
+
+export function damagePlayer(player, amount, world) {
+  if (player.invulnerable > 0 || player.dead) return false;
+  const dealt = Math.max(1, Math.round(amount - player.armor));
+  player.hp -= dealt;
+  player.invulnerable = PLAYER.invulnerableTime;
+  world.shake = Math.min(14, world.shake + 6);
+  world.addFloater(player.x, player.y - 22, `-${dealt}`, '#fda4af');
+  sound.hurt();
+  if (player.hp <= 0) {
+    player.hp = 0;
+    player.dead = true;
+  }
+  return true;
+}

@@ -1,0 +1,330 @@
+// The world is one plain state object plus the rules that advance it: wave
+// spawning, kills and their rewards, experience shards, hearts, collisions
+// and the win/lose edges of a run. Rendering and input live elsewhere.
+
+import { BIOMES, RUN, STORAGE_KEY } from './config.js';
+import { ParticleField } from './particles.js';
+import { createPlayer, updatePlayer, damagePlayer, playerMagnet } from './player.js';
+import { spawnEnemy, spawnBoss, updateEnemies } from './enemies.js';
+import { updateWeapons, updateBullets, giveWeapon } from './weapons.js';
+import { rng } from './random.js';
+import { sound } from './audio.js';
+
+export function createWorld(width, height) {
+  return {
+    width, height,
+    state: 'title',
+    player: createPlayer(width / 2, height / 2),
+    enemies: [],
+    bullets: [],
+    enemyBullets: [],
+    shards: [],
+    pickups: [],
+    zaps: [],
+    floaters: [],
+    particles: new ParticleField(),
+    ambient: [],
+    buttons: [],
+    choices: [],
+    wave: 0,
+    score: 0,
+    kills: 0,
+    time: 0,
+    runTime: 0,
+    shake: 0,
+    hitStop: 0,
+    banner: null,
+    boss: null,
+    spawnQueue: [],
+    spawnTimer: 0,
+    breather: 0,
+    pendingLevels: 0,
+    best: loadBest(),
+    soundOn: true,
+    showHelp: false,
+
+    addFloater(x, y, text, color) {
+      this.floaters.push({ x, y, text, color, life: 0.8 });
+      if (this.floaters.length > 60) this.floaters.shift();
+    },
+
+    gainXp(amount) {
+      const player = this.player;
+      player.xp += amount;
+      while (player.xp >= player.xpNext) {
+        player.xp -= player.xpNext;
+        player.level += 1;
+        player.xpNext = RUN.xpCurveBase + player.level * RUN.xpCurvePerLevel;
+        this.pendingLevels += 1;
+      }
+    },
+
+    killEnemy(enemy) {
+      if (enemy.hp > 0) return;
+      const index = this.enemies.indexOf(enemy);
+      if (index === -1) return;
+      this.enemies.splice(index, 1);
+      this.kills += 1;
+      this.score += enemy.score;
+      const sprite = enemy.isBoss ? 'boss' : enemy.sprite;
+      this.particles.burst(enemy.x, enemy.y, {
+        count: enemy.isBoss ? 70 : enemy.kind === 'brute' ? 30 : 14,
+        color: sprite, speed: enemy.isBoss ? 380 : 240, size: enemy.isBoss ? 22 : 14,
+      });
+      if (enemy.isBoss || enemy.kind === 'brute') {
+        sound.explode();
+        this.shake = Math.min(18, this.shake + (enemy.isBoss ? 14 : 7));
+        this.hitStop = Math.max(this.hitStop, enemy.isBoss ? 0.22 : 0.07);
+      }
+      let remaining = enemy.xp;
+      while (remaining > 0) {
+        const value = Math.min(remaining, rng.int(1, 3));
+        remaining -= value;
+        const angle = rng.angle();
+        this.shards.push({
+          x: enemy.x, y: enemy.y,
+          vx: Math.cos(angle) * rng.range(30, 120),
+          vy: Math.sin(angle) * rng.range(30, 120),
+          value, big: value >= 3,
+        });
+      }
+      if (enemy.kind === 'brute') {
+        spawnEnemy(this, 'darter', enemy.x - 18, enemy.y, 1);
+        spawnEnemy(this, 'darter', enemy.x + 18, enemy.y, 1);
+      }
+      if (!enemy.isBoss && rng.chance(0.035)) {
+        this.pickups.push({ x: enemy.x, y: enemy.y, kind: 'heart', bob: rng.angle() });
+      }
+      if (enemy.isBoss) {
+        this.boss = null;
+        if (this.wave >= RUN.finalWave) this.finishRun(true);
+        else this.banner = { text: 'The Bloom recoils…', sub: 'Wave cleared', life: 2.2 };
+      }
+    },
+
+    finishRun(won) {
+      this.state = won ? 'win' : 'over';
+      if (this.score > this.best) {
+        this.best = this.score;
+        saveBest(this.best);
+      }
+      if (won) sound.victory();
+      else sound.defeat();
+    },
+  };
+}
+
+function loadBest() {
+  try {
+    return Number(localStorage.getItem(STORAGE_KEY)) || 0;
+  } catch {
+    return 0;
+  }
+}
+
+function saveBest(best) {
+  try {
+    localStorage.setItem(STORAGE_KEY, String(best));
+  } catch {
+    // Private mode: the best score simply does not persist.
+  }
+}
+
+export function biomeForWave(wave) {
+  return BIOMES[Math.floor((wave - 1) / 3) % BIOMES.length];
+}
+
+export function startRun(world) {
+  world.player = createPlayer(world.width / 2, world.height / 2);
+  giveWeapon(world.player, 'pulse');
+  world.enemies = [];
+  world.bullets = [];
+  world.enemyBullets = [];
+  world.shards = [];
+  world.pickups = [];
+  world.zaps = [];
+  world.floaters = [];
+  world.particles.clear();
+  world.wave = 0;
+  world.score = 0;
+  world.kills = 0;
+  world.runTime = 0;
+  world.boss = null;
+  world.pendingLevels = 0;
+  world.state = 'playing';
+  beginWave(world, 1);
+}
+
+export function beginWave(world, wave) {
+  world.wave = wave;
+  const biome = biomeForWave(wave);
+  world.banner = {
+    text: RUN.bossWaves.includes(wave) ? `Wave ${wave} — The Hollow Bloom` : `Wave ${wave}`,
+    sub: biome.name,
+    life: 2.4,
+  };
+  world.spawnQueue = [];
+  if (RUN.bossWaves.includes(wave)) {
+    spawnBoss(world);
+    for (let i = 0; i < 4 + wave / 2; i++) world.spawnQueue.push(rng.pick(['drifter', 'darter']));
+  } else {
+    const count = 7 + wave * 3;
+    const kinds = ['drifter', 'drifter', 'darter'];
+    if (wave >= 2) kinds.push('spitter', 'darter');
+    if (wave >= 3) kinds.push('weaver');
+    if (wave >= 4) kinds.push('brute', 'spitter');
+    if (wave >= 7) kinds.push('brute', 'weaver');
+    for (let i = 0; i < count; i++) world.spawnQueue.push(rng.pick(kinds));
+  }
+  world.spawnTimer = 0.5;
+  world.breather = 0;
+}
+
+function spawnFromEdge(world, kind) {
+  const side = rng.int(0, 3);
+  const margin = 30;
+  let x = 0;
+  let y = 0;
+  if (side === 0) { x = rng.range(margin, world.width - margin); y = -margin + margin; }
+  if (side === 1) { x = rng.range(margin, world.width - margin); y = world.height - margin; }
+  if (side === 2) { x = margin; y = rng.range(margin, world.height - margin); }
+  if (side === 3) { x = world.width - margin; y = rng.range(margin, world.height - margin); }
+  const hpScale = 1 + (world.wave - 1) * 0.21;
+  spawnEnemy(world, kind, x, y, hpScale);
+}
+
+export function updateWorld(world, input, dt) {
+  if (world.hitStop > 0) {
+    world.hitStop -= dt;
+    dt *= 0.12;
+  }
+  world.time += dt;
+  world.runTime += dt;
+  const player = world.player;
+
+  if (world.spawnQueue.length > 0) {
+    world.spawnTimer -= dt;
+    if (world.spawnTimer <= 0) {
+      world.spawnTimer = Math.max(0.34, 1.05 - world.wave * 0.06);
+      spawnFromEdge(world, world.spawnQueue.shift());
+    }
+  } else if (world.enemies.length === 0 && world.state === 'playing') {
+    world.breather += dt;
+    if (world.breather > RUN.waveBreather) {
+      if (world.wave >= RUN.finalWave) world.finishRun(true);
+      else beginWave(world, world.wave + 1);
+    }
+  }
+
+  updatePlayer(player, input, world, dt);
+  updateWeapons(world, input, dt);
+  updateBullets(world, dt);
+  updateEnemies(world, dt);
+
+  for (const enemy of [...world.enemies]) {
+    if (enemy.hp <= 0) continue;
+    const distance = Math.hypot(enemy.x - player.x, enemy.y - player.y);
+    if (distance < enemy.radius + player.radius - 2) {
+      if (damagePlayer(player, enemy.damage, world)) {
+        enemy.knockX -= (player.x - enemy.x) * 4;
+        enemy.knockY -= (player.y - enemy.y) * 4;
+      }
+      if (player.dead) {
+        world.particles.burst(player.x, player.y, { count: 60, color: 'player', speed: 340, size: 18 });
+        world.finishRun(false);
+        return;
+      }
+    }
+  }
+
+  for (let i = world.enemyBullets.length - 1; i >= 0; i--) {
+    const bullet = world.enemyBullets[i];
+    if (Math.hypot(bullet.x - player.x, bullet.y - player.y) < bullet.radius + player.radius - 2) {
+      world.enemyBullets.splice(i, 1);
+      damagePlayer(player, bullet.damage, world);
+      if (player.dead) {
+        world.particles.burst(player.x, player.y, { count: 60, color: 'player', speed: 340, size: 18 });
+        world.finishRun(false);
+        return;
+      }
+    }
+  }
+
+  const magnet = playerMagnet(player);
+  for (let i = world.shards.length - 1; i >= 0; i--) {
+    const shard = world.shards[i];
+    const dx = player.x - shard.x;
+    const dy = player.y - shard.y;
+    const distance = Math.hypot(dx, dy) || 1;
+    if (distance < magnet) {
+      const pull = 620 * (1 - distance / (magnet + 40));
+      shard.vx += (dx / distance) * pull * dt * 4;
+      shard.vy += (dy / distance) * pull * dt * 4;
+    }
+    shard.vx *= Math.max(0, 1 - 3.2 * dt);
+    shard.vy *= Math.max(0, 1 - 3.2 * dt);
+    shard.x += shard.vx * dt;
+    shard.y += shard.vy * dt;
+    if (distance < player.radius + 12) {
+      world.shards.splice(i, 1);
+      world.gainXp(shard.value);
+      sound.pickup();
+    }
+  }
+
+  for (let i = world.pickups.length - 1; i >= 0; i--) {
+    const pickup = world.pickups[i];
+    pickup.bob += dt * 3;
+    if (Math.hypot(pickup.x - player.x, pickup.y - player.y) < player.radius + 16) {
+      world.pickups.splice(i, 1);
+      player.hp = Math.min(player.maxHp, player.hp + 22);
+      world.addFloater(player.x, player.y - 26, '+22', '#86efac');
+      sound.pickup();
+    }
+  }
+
+  updateAmbient(world, dt);
+  world.particles.update(dt);
+  for (let i = world.zaps.length - 1; i >= 0; i--) {
+    world.zaps[i].life -= dt;
+    if (world.zaps[i].life <= 0) world.zaps.splice(i, 1);
+  }
+  for (let i = world.floaters.length - 1; i >= 0; i--) {
+    const floater = world.floaters[i];
+    floater.life -= dt;
+    floater.y -= 34 * dt;
+    if (floater.life <= 0) world.floaters.splice(i, 1);
+  }
+  if (world.banner) {
+    world.banner.life -= dt;
+    if (world.banner.life <= 0) world.banner = null;
+  }
+  world.shake = Math.max(0, world.shake - dt * 30);
+}
+
+export function seedAmbient(world) {
+  world.ambient = [];
+  for (let i = 0; i < 42; i++) {
+    world.ambient.push({
+      x: rng.range(0, world.width),
+      y: rng.range(0, world.height),
+      speed: rng.range(9, 30),
+      drift: rng.range(-7, 7),
+      rotation: rng.angle(),
+      spin: rng.range(-0.7, 0.7),
+      size: rng.range(13, 30),
+    });
+  }
+}
+
+export function updateAmbient(world, dt) {
+  for (const petal of world.ambient) {
+    petal.y += petal.speed * dt;
+    petal.x += petal.drift * dt + Math.sin(world.time * 0.7 + petal.rotation) * 6 * dt;
+    petal.rotation += petal.spin * dt;
+    if (petal.y > world.height + 24) {
+      petal.y = -24;
+      petal.x = rng.range(0, world.width);
+    }
+  }
+}

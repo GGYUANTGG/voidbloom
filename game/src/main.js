@@ -1,0 +1,198 @@
+// Voidbloom entry point: canvas setup, the fixed-step loop, and the state
+// machine that routes input between the title, the run, the level-up draft,
+// pause, game over and victory. Simulation runs at a fixed 60 Hz step so a
+// run plays the same on every display.
+
+import { VIEW } from './config.js';
+import { Input } from './input.js';
+import { sound } from './audio.js';
+import { createWorld, startRun, updateWorld, updateAmbient, seedAmbient } from './world.js';
+import { updateEnemies, spawnEnemy } from './enemies.js';
+import { drawWorld } from './render.js';
+import { drawHud } from './hud.js';
+import { drawTitle, drawPause, drawLevelUp, drawGameOver, drawVictory } from './screens.js';
+import { rollChoices, applyChoice } from './upgrades.js';
+import { setupShot } from './shots.js';
+import { rng } from './random.js';
+
+const canvas = document.getElementById('game');
+const ctx = canvas.getContext('2d');
+const status = document.getElementById('status');
+const params = new URLSearchParams(window.location.search);
+const shotName = params.get('shot');
+const shotSeed = Number(params.get('seed') || 1);
+
+const world = createWorld(VIEW.width, VIEW.height);
+const input = new Input(canvas);
+
+// A small handle for automated playtests and debugging in dev tools.
+window.__voidbloom = { world, startRun };
+
+function fitCanvas() {
+  if (shotName) {
+    canvas.width = VIEW.width;
+    canvas.height = VIEW.height;
+  } else {
+    canvas.width = window.innerWidth;
+    canvas.height = window.innerHeight;
+  }
+  world.width = canvas.width;
+  world.height = canvas.height;
+  world.player.x = Math.min(world.player.x, world.width - 20);
+  world.player.y = Math.min(world.player.y, world.height - 20);
+}
+
+function resetTitleScene() {
+  world.state = 'title';
+  world.showHelp = false;
+  world.enemies = [];
+  world.bullets = [];
+  world.enemyBullets = [];
+  world.player = world.player || null;
+  const kinds = ['drifter', 'darter', 'weaver', 'drifter', 'darter', 'weaver', 'drifter', 'darter'];
+  for (const kind of kinds) {
+    const angle = rng.angle();
+    const distance = rng.range(280, 520);
+    spawnEnemy(world, kind,
+      Math.max(40, Math.min(world.width - 40, world.width / 2 + Math.cos(angle) * distance)),
+      Math.max(40, Math.min(world.height - 40, world.height / 2 + Math.sin(angle) * distance)), 1);
+  }
+}
+
+function announce(text) {
+  if (status) status.textContent = text;
+}
+
+function handleAction(action) {
+  sound.ensure();
+  if (action === 'start' || action === 'restart') {
+    world.showHelp = false;
+    startRun(world);
+    announce(`Run started. Wave 1.`);
+  } else if (action === 'help') {
+    world.showHelp = true;
+  } else if (action === 'help-close') {
+    world.showHelp = false;
+  } else if (action === 'sound') {
+    world.soundOn = !world.soundOn;
+    sound.setMuted(!world.soundOn);
+  } else if (action === 'resume') {
+    world.state = 'playing';
+  } else if (action === 'title') {
+    resetTitleScene();
+  } else if (action.startsWith('choice-')) {
+    const index = Number(action.slice('choice-'.length));
+    const choice = world.choices[index];
+    if (choice) {
+      applyChoice(world.player, choice);
+      sound.levelUp();
+      world.pendingLevels -= 1;
+      if (world.pendingLevels > 0) world.choices = rollChoices(world.player);
+      else world.state = 'playing';
+    }
+  }
+}
+
+function handleKeys() {
+  if (input.tapped('KeyM')) handleAction('sound');
+  if (world.state === 'title') {
+    if (input.tapped('Enter', 'Space')) handleAction('start');
+  } else if (world.state === 'playing') {
+    if (input.tapped('KeyP', 'Escape')) world.state = 'paused';
+  } else if (world.state === 'paused') {
+    if (input.tapped('KeyP', 'Escape')) world.state = 'playing';
+  } else if (world.state === 'levelup') {
+    if (input.tapped('Digit1')) handleAction('choice-0');
+    if (input.tapped('Digit2')) handleAction('choice-1');
+    if (input.tapped('Digit3')) handleAction('choice-2');
+  } else if (world.state === 'over' || world.state === 'win') {
+    if (input.tapped('Enter', 'KeyR')) handleAction('restart');
+  }
+}
+
+function handleClicks() {
+  for (const click of input.takeClicks()) {
+    sound.ensure();
+    for (const button of world.buttons) {
+      if (click.x >= button.x && click.x <= button.x + button.w && click.y >= button.y && click.y <= button.y + button.h) {
+        handleAction(button.action);
+        break;
+      }
+    }
+  }
+}
+
+let lastWave = 0;
+function update(dt) {
+  world.mouseX = input.mouseX;
+  world.mouseY = input.mouseY;
+  handleClicks();
+  handleKeys();
+
+  if (world.state === 'title') {
+    world.time += dt;
+    updateAmbient(world, dt);
+    updateEnemies(world, dt);
+    world.particles.update(dt);
+  } else if (world.state === 'playing') {
+    updateWorld(world, input, dt);
+    if (world.wave !== lastWave) {
+      lastWave = world.wave;
+      announce(`Wave ${world.wave}. Score ${world.score}.`);
+    }
+    if (world.state === 'playing' && world.pendingLevels > 0) {
+      world.state = 'levelup';
+      world.choices = rollChoices(world.player);
+      sound.levelUp();
+      announce(`Level ${world.player.level}. Choose an upgrade.`);
+    }
+    if (world.state === 'over') announce(`Game over. Score ${world.score}.`);
+    if (world.state === 'win') announce(`Victory. Score ${world.score}.`);
+  } else if (world.state === 'over' || world.state === 'win') {
+    world.time += dt;
+    updateAmbient(world, dt);
+    world.particles.update(dt);
+  }
+  input.endFrame();
+}
+
+function draw() {
+  world.buttons = [];
+  drawWorld(ctx, world);
+  if (world.state === 'playing' || world.state === 'levelup' || world.state === 'paused') drawHud(ctx, world);
+  if (world.state === 'title') drawTitle(ctx, world);
+  else if (world.state === 'paused') drawPause(ctx, world);
+  else if (world.state === 'levelup') drawLevelUp(ctx, world);
+  else if (world.state === 'over') drawGameOver(ctx, world);
+  else if (world.state === 'win') drawVictory(ctx, world);
+}
+
+fitCanvas();
+window.addEventListener('resize', fitCanvas);
+seedAmbient(world);
+
+if (shotName) {
+  setupShot(world, shotName, shotSeed);
+  draw();
+  window.__shotReady = true;
+} else {
+  world.player.x = world.width / 2;
+  world.player.y = world.height / 2;
+  resetTitleScene();
+  announce('Voidbloom. Press Enter or click Start Run.');
+
+  const STEP = 1 / 60;
+  let accumulator = 0;
+  let lastTime = performance.now();
+  function frame(now) {
+    accumulator += Math.min(0.25, (now - lastTime) / 1000);
+    lastTime = now;
+    while (accumulator >= STEP) {
+      update(STEP);
+      accumulator -= STEP;
+    }
+    draw();
+    requestAnimationFrame(frame);
+  }
+  requestAnimationFrame(frame);
+}
