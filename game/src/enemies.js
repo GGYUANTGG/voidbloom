@@ -38,13 +38,14 @@ export function spawnEnemy(world, kind, x, y, hpScale = 1) {
 }
 
 export function spawnBoss(world) {
+  const final = world.wave >= 10;
   const boss = {
     kind: 'boss',
     x: world.width / 2,
     y: 150,
     vx: 0, vy: 0,
-    hp: 1450,
-    maxHp: 1450,
+    hp: final ? 2600 : 1200,
+    maxHp: final ? 2600 : 1200,
     radius: 54,
     speed: 46,
     damage: 24,
@@ -57,6 +58,8 @@ export function spawnBoss(world) {
     summonTimer: 6,
     chargeTimer: 8,
     charging: 0,
+    telegraph: 0,
+    chargeAngle: 0,
     flash: 0,
     knockX: 0, knockY: 0,
     isBoss: true,
@@ -125,10 +128,23 @@ function updateBoss(world, boss, dt) {
   const hpFraction = boss.hp / boss.maxHp;
   const phase = hpFraction > 0.66 ? 1 : hpFraction > 0.33 ? 2 : 3;
 
+  if (boss.telegraph > 0) {
+    // Wind-up: the boss stops, shakes, and render.js draws the charge line
+    // so the slam can actually be dodged instead of arriving from nowhere.
+    boss.telegraph -= dt;
+    boss.vx = 0;
+    boss.vy = 0;
+    if (boss.telegraph <= 0) {
+      boss.vx = Math.cos(boss.chargeAngle) * boss.speed * 4.2;
+      boss.vy = Math.sin(boss.chargeAngle) * boss.speed * 4.2;
+      boss.charging = 0.85;
+      world.shake = Math.min(16, world.shake + 7);
+      sound.bossRoar();
+    }
+    return;
+  }
   if (boss.charging > 0) {
     boss.charging -= dt;
-    boss.x += boss.vx * dt * 4.2;
-    boss.y += boss.vy * dt * 4.2;
     return;
   }
   steer(boss, player.x, player.y, dt, phase === 3 ? 1.35 : 1);
@@ -161,12 +177,8 @@ function updateBoss(world, boss, dt) {
   boss.chargeTimer -= dt;
   if (boss.chargeTimer <= 0 && phase >= 2) {
     boss.chargeTimer = phase === 3 ? 5.5 : 8;
-    const angle = Math.atan2(player.y - boss.y, player.x - boss.x);
-    boss.vx = Math.cos(angle) * boss.speed;
-    boss.vy = Math.sin(angle) * boss.speed;
-    boss.charging = 0.85;
-    world.shake = Math.min(16, world.shake + 7);
-    sound.bossRoar();
+    boss.chargeAngle = Math.atan2(player.y - boss.y, player.x - boss.x);
+    boss.telegraph = 0.55;
   }
 }
 
