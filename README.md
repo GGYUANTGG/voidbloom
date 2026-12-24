@@ -75,6 +75,11 @@ or image assets to load and the game works offline once the page is open.
   buttons the menus and HUD register for `main.js` to route
 - `input.js` — keyboard, mouse, and the twin touch sticks
 - `audio.js` — synthesized effects and the background arpeggio
+- `art.js` / `painted.js` / `assets-data.js` — the painted creature sprites
+  (generated art, chroma-keyed and embedded as webp) with procedural
+  vector art as the loading fallback
+- `backdrop.js` — layered nebula backdrop, energy boundary, quality tiers
+- `icons.js` / `fullscreen.js` — HUD icon set and fullscreen toggle
 - `sprites.js` / `particles.js` / `upgrades.js` / `random.js` — glow
   sprites drawn at startup, particles, the level-up draft, seeded RNG
 
