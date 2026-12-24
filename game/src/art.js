@@ -1,0 +1,624 @@
+// Procedural entity art. Every creature is drawn from vector structure —
+// silhouette, shell facets, organs, limbs — so the game still reads as
+// designed with glow and particles switched off. Glow is only a rim of
+// light on top of a body that already exists.
+//
+// Palette discipline: the Warden is cyan/white crystal, the brood is
+// violet-magenta-organic with one accent hue per kind. Backgrounds stay
+// darker and less saturated than anything that can hurt you.
+
+const TAU = Math.PI * 2;
+
+function petal(ctx, len, wid) {
+  ctx.beginPath();
+  ctx.moveTo(0, -len);
+  ctx.bezierCurveTo(wid, -len * 0.35, wid * 0.8, len * 0.45, 0, len);
+  ctx.bezierCurveTo(-wid * 0.8, len * 0.45, -wid, -len * 0.35, 0, -len);
+  ctx.closePath();
+}
+
+function shardPath(ctx, len, wid) {
+  ctx.beginPath();
+  ctx.moveTo(len, 0);
+  ctx.lineTo(-len * 0.55, wid);
+  ctx.lineTo(-len * 0.3, 0);
+  ctx.lineTo(-len * 0.55, -wid);
+  ctx.closePath();
+}
+
+function ringSegments(ctx, radius, count, gapRatio, rotation, width, color, alpha = 1) {
+  ctx.save();
+  ctx.globalAlpha = alpha;
+  ctx.strokeStyle = color;
+  ctx.lineWidth = width;
+  const step = TAU / count;
+  for (let i = 0; i < count; i++) {
+    const start = rotation + i * step;
+    ctx.beginPath();
+    ctx.arc(0, 0, radius, start, start + step * (1 - gapRatio));
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
+function eye(ctx, x, y, r, iris, lookAngle, lookDist = 0.35) {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.fillStyle = '#0b0618';
+  ctx.beginPath();
+  ctx.arc(0, 0, r, 0, TAU);
+  ctx.fill();
+  ctx.fillStyle = iris;
+  ctx.beginPath();
+  ctx.arc(Math.cos(lookAngle) * r * lookDist, Math.sin(lookAngle) * r * lookDist, r * 0.52, 0, TAU);
+  ctx.fill();
+  ctx.fillStyle = 'rgba(255,255,255,0.9)';
+  ctx.beginPath();
+  ctx.arc(-r * 0.25, -r * 0.3, r * 0.18, 0, TAU);
+  ctx.fill();
+  ctx.restore();
+}
+
+function cracks(ctx, radius, seed, amount, color = 'rgba(10,4,20,0.75)') {
+  if (amount <= 0) return;
+  ctx.save();
+  ctx.strokeStyle = color;
+  ctx.lineWidth = 1.4;
+  const lines = Math.floor(amount * 5);
+  for (let i = 0; i < lines; i++) {
+    const a = seed * 7.3 + i * 2.4;
+    const r0 = radius * 0.25;
+    const r1 = radius * (0.55 + ((seed * (i + 3)) % 1) * 0.4);
+    ctx.beginPath();
+    ctx.moveTo(Math.cos(a) * r0, Math.sin(a) * r0);
+    const midA = a + 0.35;
+    ctx.lineTo(Math.cos(midA) * radius * 0.5, Math.sin(midA) * radius * 0.5);
+    ctx.lineTo(Math.cos(a + 0.1) * r1, Math.sin(a + 0.1) * r1);
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
+function facingOf(entity, fallback = 0) {
+  const speed = Math.hypot(entity.vx || 0, entity.vy || 0);
+  return speed > 4 ? Math.atan2(entity.vy, entity.vx) : fallback;
+}
+
+// ---------------------------------------------------------------- player
+
+export function drawPlayerBody(ctx, world) {
+  const p = world.player;
+  const t = world.time;
+  const r = p.radius * 1.38; // visual shell larger than the hit circle, spike marks aim
+  const speed = Math.hypot(p.vx, p.vy);
+  const hurt = 1 - Math.max(0, p.hp) / p.maxHp;
+  const breathe = 1 + Math.sin(t * 3.2) * 0.045;
+  const blink = p.invulnerable > 0 && p.dashTime <= 0 && Math.floor(t * 18) % 2 === 0;
+
+  ctx.save();
+  ctx.translate(p.x, p.y);
+  if (blink) ctx.globalAlpha = 0.45;
+
+  // Orbiting armor shards: three crystal plates circling on a tilted ring.
+  for (let i = 0; i < 3; i++) {
+    const a = t * 1.7 + (i / 3) * TAU;
+    const ox = Math.cos(a) * r * 1.85;
+    const oy = Math.sin(a) * r * 1.15;
+    const behind = Math.sin(a) < 0;
+    ctx.save();
+    ctx.translate(ox, oy);
+    ctx.rotate(a + Math.PI / 2);
+    ctx.globalAlpha *= behind ? 0.55 : 0.95;
+    const grad = ctx.createLinearGradient(0, -r * 0.7, 0, r * 0.7);
+    grad.addColorStop(0, '#bae6fd');
+    grad.addColorStop(0.5, '#38bdf8');
+    grad.addColorStop(1, '#075985');
+    ctx.fillStyle = grad;
+    petal(ctx, r * 0.55, r * 0.26);
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(224,242,254,0.8)';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(0, -r * 0.55);
+    ctx.lineTo(0, r * 0.55);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  // Crystal shell: faceted sphere, lit from upper-left.
+  ctx.save();
+  ctx.scale(breathe, breathe);
+  const shell = ctx.createRadialGradient(-r * 0.45, -r * 0.5, r * 0.15, 0, 0, r * 1.25);
+  shell.addColorStop(0, 'rgba(240,249,255,0.95)');
+  shell.addColorStop(0.35, 'rgba(125,211,252,0.75)');
+  shell.addColorStop(0.75, 'rgba(14,116,233,0.55)');
+  shell.addColorStop(1, 'rgba(8,47,110,0.85)');
+  ctx.fillStyle = shell;
+  ctx.beginPath();
+  ctx.arc(0, 0, r, 0, TAU);
+  ctx.fill();
+
+  // Facet lines across the shell.
+  ctx.save();
+  ctx.beginPath();
+  ctx.arc(0, 0, r, 0, TAU);
+  ctx.clip();
+  ctx.strokeStyle = 'rgba(224,242,254,0.35)';
+  ctx.lineWidth = 1;
+  for (let i = 0; i < 6; i++) {
+    const a = (i / 6) * TAU + 0.4;
+    ctx.beginPath();
+    ctx.moveTo(Math.cos(a) * r * 0.3, Math.sin(a) * r * 0.3);
+    ctx.lineTo(Math.cos(a) * r * 1.05, Math.sin(a) * r * 1.05);
+    ctx.stroke();
+  }
+  ctx.beginPath();
+  ctx.ellipse(0, 0, r * 0.98, r * 0.42, -0.5, 0, TAU);
+  ctx.stroke();
+
+  // Inner fluid core: three slow blobs orbiting inside the shell.
+  for (let i = 0; i < 3; i++) {
+    const a = t * (0.9 + i * 0.23) + (i / 3) * TAU;
+    const bx = Math.cos(a) * r * 0.34;
+    const by = Math.sin(a) * r * 0.3;
+    const blob = ctx.createRadialGradient(bx, by, 0, bx, by, r * 0.5);
+    blob.addColorStop(0, 'rgba(255,255,255,0.95)');
+    blob.addColorStop(0.4, 'rgba(103,232,249,0.75)');
+    blob.addColorStop(1, 'rgba(34,211,238,0)');
+    ctx.fillStyle = blob;
+    ctx.beginPath();
+    ctx.arc(bx, by, r * 0.5, 0, TAU);
+    ctx.fill();
+  }
+  ctx.restore();
+
+  // Rim light + specular highlight.
+  ctx.strokeStyle = 'rgba(186,230,253,0.9)';
+  ctx.lineWidth = 1.6;
+  ctx.beginPath();
+  ctx.arc(0, 0, r - 0.8, Math.PI * 0.75, Math.PI * 1.75);
+  ctx.stroke();
+  ctx.fillStyle = 'rgba(255,255,255,0.95)';
+  ctx.beginPath();
+  ctx.ellipse(-r * 0.42, -r * 0.48, r * 0.22, r * 0.13, -0.7, 0, TAU);
+  ctx.fill();
+  cracks(ctx, r, 3.7, hurt > 0.45 ? (hurt - 0.45) * 1.8 : 0, 'rgba(12,30,60,0.8)');
+  ctx.restore();
+
+  // Aim spike: a crystal needle that leans toward the aim direction,
+  // stretching slightly with movement speed so direction reads at a glance.
+  ctx.save();
+  ctx.rotate(p.aimAngle);
+  const stretch = 1 + Math.min(0.35, speed / 900);
+  ctx.translate(r * 1.05, 0);
+  ctx.scale(stretch, 1);
+  const spike = ctx.createLinearGradient(-r * 0.4, 0, r * 1.1, 0);
+  spike.addColorStop(0, '#0284c7');
+  spike.addColorStop(0.6, '#7dd3fc');
+  spike.addColorStop(1, '#f0f9ff');
+  ctx.fillStyle = spike;
+  shardPath(ctx, r * 1.05, r * 0.34);
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(240,249,255,0.85)';
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.moveTo(-r * 0.3, 0);
+  ctx.lineTo(r * 1.05, 0);
+  ctx.stroke();
+  ctx.restore();
+
+  // Dash afterimage ring.
+  if (p.dashTime > 0) {
+    ringSegments(ctx, r * 1.7, 6, 0.45, -t * 9, 2.5, '#7dd3fc', 0.7);
+  }
+  ctx.restore();
+}
+
+// ---------------------------------------------------------------- enemies
+
+const KIND_ART = {
+  // Drifter: a violet jelly-bloom. Bell dome, inner organs, trailing tentacles.
+  drifter(ctx, e, t, world) {
+    const r = e.radius;
+    const pulse = 1 + Math.sin(e.wobble * 2.4) * 0.08;
+    ctx.scale(pulse, 2 - pulse > 1.1 ? 1 : 1 / pulse);
+    // Tentacles trail opposite movement.
+    const face = facingOf(e, Math.atan2(world.player.y - e.y, world.player.x - e.x));
+    ctx.save();
+    ctx.rotate(face + Math.PI / 2);
+    ctx.strokeStyle = 'rgba(192,132,252,0.75)';
+    ctx.lineWidth = 2.2;
+    ctx.lineCap = 'round';
+    for (let i = -2; i <= 2; i++) {
+      const sway = Math.sin(t * 5 + i * 1.3 + e.wobble) * r * 0.35;
+      ctx.beginPath();
+      ctx.moveTo(i * r * 0.34, r * 0.45);
+      ctx.quadraticCurveTo(i * r * 0.4 + sway, r * 1.05, i * r * 0.3 + sway * 1.6, r * 1.6);
+      ctx.stroke();
+    }
+    ctx.restore();
+    // Bell.
+    const bell = ctx.createRadialGradient(-r * 0.35, -r * 0.45, r * 0.1, 0, 0, r * 1.15);
+    bell.addColorStop(0, '#fae8ff');
+    bell.addColorStop(0.4, '#c084fc');
+    bell.addColorStop(1, '#6b21a8');
+    ctx.fillStyle = bell;
+    ctx.beginPath();
+    ctx.arc(0, 0, r, Math.PI, 0);
+    ctx.bezierCurveTo(r * 0.9, r * 0.55, r * 0.45, r * 0.35, 0, r * 0.55);
+    ctx.bezierCurveTo(-r * 0.45, r * 0.35, -r * 0.9, r * 0.55, -r, 0);
+    ctx.closePath();
+    ctx.fill();
+    // Inner organs visible through the bell.
+    ctx.fillStyle = 'rgba(88,28,135,0.55)';
+    for (let i = -1; i <= 1; i++) {
+      ctx.beginPath();
+      ctx.ellipse(i * r * 0.42, -r * 0.18, r * 0.2, r * 0.34, i * 0.4, 0, TAU);
+      ctx.fill();
+    }
+    ctx.strokeStyle = 'rgba(245,208,254,0.65)';
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.arc(0, 0, r * 0.78, Math.PI * 1.05, Math.PI * 1.7);
+    ctx.stroke();
+    eye(ctx, 0, -r * 0.05, r * 0.3, '#f0abfc', face);
+  },
+
+  // Darter: a rose arrowhead shard with swept fins. All point, no roundness.
+  darter(ctx, e, t) {
+    const r = e.radius;
+    ctx.rotate(facingOf(e));
+    const flap = Math.sin(e.wobble * 6) * 0.25;
+    for (const side of [-1, 1]) {
+      ctx.save();
+      ctx.rotate(side * (0.5 + flap * side));
+      ctx.translate(-r * 0.5, side * r * 0.3);
+      const fin = ctx.createLinearGradient(0, 0, -r * 1.5, side * r);
+      fin.addColorStop(0, '#fb7185');
+      fin.addColorStop(1, 'rgba(136,19,55,0.25)');
+      ctx.fillStyle = fin;
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.lineTo(-r * 1.5, side * r * 0.95);
+      ctx.lineTo(-r * 0.9, side * r * 0.1);
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
+    }
+    const body = ctx.createLinearGradient(-r, 0, r * 1.6, 0);
+    body.addColorStop(0, '#881337');
+    body.addColorStop(0.55, '#f43f5e');
+    body.addColorStop(1, '#fff1f2');
+    ctx.fillStyle = body;
+    shardPath(ctx, r * 1.65, r * 0.62);
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(255,228,230,0.8)';
+    ctx.lineWidth = 1.1;
+    ctx.beginPath();
+    ctx.moveTo(-r * 0.5, 0);
+    ctx.lineTo(r * 1.65, 0);
+    ctx.stroke();
+    eye(ctx, r * 0.55, 0, r * 0.3, '#fda4af', 0);
+  },
+
+  // Spitter: a green venom sac with a nozzle that swells before firing.
+  spitter(ctx, e, t, world) {
+    const r = e.radius;
+    const face = Math.atan2(world.player.y - e.y, world.player.x - e.x);
+    const charge = e.fireTimer < 0.55 ? 1 - e.fireTimer / 0.55 : 0;
+    // Root tendrils.
+    ctx.strokeStyle = 'rgba(34,197,94,0.55)';
+    ctx.lineWidth = 2.4;
+    ctx.lineCap = 'round';
+    for (let i = 0; i < 5; i++) {
+      const a = (i / 5) * TAU + e.wobble * 0.2;
+      const sway = Math.sin(t * 3 + i * 2.1) * 3;
+      ctx.beginPath();
+      ctx.moveTo(Math.cos(a) * r * 0.7, Math.sin(a) * r * 0.7);
+      ctx.quadraticCurveTo(
+        Math.cos(a) * r * 1.25 + sway, Math.sin(a) * r * 1.25,
+        Math.cos(a + 0.4) * r * 1.45, Math.sin(a + 0.4) * r * 1.45,
+      );
+      ctx.stroke();
+    }
+    // Sac body with lumps.
+    const sac = ctx.createRadialGradient(-r * 0.4, -r * 0.45, r * 0.15, 0, 0, r * 1.2);
+    sac.addColorStop(0, '#dcfce7');
+    sac.addColorStop(0.4, '#4ade80');
+    sac.addColorStop(1, '#14532d');
+    ctx.fillStyle = sac;
+    ctx.beginPath();
+    for (let i = 0; i <= 24; i++) {
+      const a = (i / 24) * TAU;
+      const lump = 1 + Math.sin(a * 5 + e.wobble) * 0.09 + charge * 0.12;
+      const x = Math.cos(a) * r * lump;
+      const y = Math.sin(a) * r * lump;
+      if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+    }
+    ctx.closePath();
+    ctx.fill();
+    // Venom glands.
+    ctx.fillStyle = 'rgba(21,101,52,0.6)';
+    for (let i = 0; i < 4; i++) {
+      const a = i * 1.7 + 0.6;
+      ctx.beginPath();
+      ctx.arc(Math.cos(a) * r * 0.5, Math.sin(a) * r * 0.5, r * 0.24, 0, TAU);
+      ctx.fill();
+    }
+    // Nozzle toward the player, glowing as the shot charges.
+    ctx.save();
+    ctx.rotate(face);
+    ctx.translate(r * 0.85, 0);
+    ctx.fillStyle = '#166534';
+    ctx.beginPath();
+    ctx.moveTo(0, -r * 0.34);
+    ctx.lineTo(r * (0.75 + charge * 0.3), -r * 0.14);
+    ctx.lineTo(r * (0.75 + charge * 0.3), r * 0.14);
+    ctx.lineTo(0, r * 0.34);
+    ctx.closePath();
+    ctx.fill();
+    if (charge > 0) {
+      ctx.fillStyle = `rgba(190,242,100,${0.35 + charge * 0.65})`;
+      ctx.beginPath();
+      ctx.arc(r * (0.8 + charge * 0.3), 0, r * (0.16 + charge * 0.22), 0, TAU);
+      ctx.fill();
+    }
+    ctx.restore();
+    eye(ctx, -r * 0.25, -r * 0.3, r * 0.26, '#bef264', face);
+    eye(ctx, r * 0.3, -r * 0.42, r * 0.2, '#bef264', face);
+  },
+
+  // Weaver: a sky-blue crescent moth, wings beating as it orbits.
+  weaver(ctx, e, t) {
+    const r = e.radius;
+    ctx.rotate(facingOf(e));
+    const beat = Math.sin(e.wobble * 7) * 0.45;
+    for (const side of [-1, 1]) {
+      ctx.save();
+      ctx.scale(1, side);
+      ctx.rotate(beat * 0.5);
+      const wing = ctx.createLinearGradient(0, 0, -r * 0.6, r * 1.9);
+      wing.addColorStop(0, 'rgba(186,230,253,0.95)');
+      wing.addColorStop(0.55, 'rgba(56,189,248,0.75)');
+      wing.addColorStop(1, 'rgba(3,105,161,0.2)');
+      ctx.fillStyle = wing;
+      ctx.beginPath();
+      ctx.moveTo(r * 0.5, r * 0.15);
+      ctx.bezierCurveTo(r * 0.1, r * 1.3, -r * 0.9, r * 1.95, -r * 1.55, r * 1.6);
+      ctx.bezierCurveTo(-r * 0.85, r * 0.95, -r * 0.7, r * 0.45, -r * 0.55, r * 0.12);
+      ctx.closePath();
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(224,242,254,0.55)';
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(r * 0.35, r * 0.2);
+      ctx.quadraticCurveTo(-r * 0.4, r * 1.1, -r * 1.35, r * 1.55);
+      ctx.stroke();
+      ctx.fillStyle = 'rgba(12,74,110,0.8)';
+      ctx.beginPath();
+      ctx.arc(-r * 0.75, r * 1.15, r * 0.22, 0, TAU);
+      ctx.fill();
+      ctx.restore();
+    }
+    // Segmented body.
+    for (let i = 3; i >= 0; i--) {
+      const x = r * 0.55 - i * r * 0.42;
+      const seg = ctx.createRadialGradient(x - 2, -3, 1, x, 0, r * 0.5);
+      seg.addColorStop(0, '#e0f2fe');
+      seg.addColorStop(1, '#0369a1');
+      ctx.fillStyle = seg;
+      ctx.beginPath();
+      ctx.ellipse(x, 0, r * (0.42 - i * 0.05), r * (0.36 - i * 0.04), 0, 0, TAU);
+      ctx.fill();
+    }
+    // Antennae.
+    ctx.strokeStyle = '#bae6fd';
+    ctx.lineWidth = 1.6;
+    ctx.lineCap = 'round';
+    for (const side of [-1, 1]) {
+      const sway = Math.sin(t * 6 + side) * 2.5;
+      ctx.beginPath();
+      ctx.moveTo(r * 0.85, side * r * 0.15);
+      ctx.quadraticCurveTo(r * 1.35, side * r * 0.55 + sway, r * 1.7, side * r * 0.8 + sway);
+      ctx.stroke();
+    }
+    eye(ctx, r * 0.62, -r * 0.16, r * 0.2, '#7dd3fc', 0);
+    eye(ctx, r * 0.62, r * 0.16, r * 0.2, '#7dd3fc', 0);
+  },
+
+  // Brute: an armored hexagonal golem, plated, cracked, molten seams.
+  brute(ctx, e, t) {
+    const r = e.radius;
+    const face = facingOf(e);
+    const hurt = 1 - Math.max(0, e.hp) / e.maxHp;
+    // Shoulder plates.
+    for (const side of [-1, 1]) {
+      ctx.save();
+      ctx.rotate(face + side * 2.25);
+      ctx.translate(r * 0.95, 0);
+      ctx.rotate(side * 0.5);
+      const plate = ctx.createLinearGradient(-r * 0.4, 0, r * 0.5, 0);
+      plate.addColorStop(0, '#7c2d12');
+      plate.addColorStop(1, '#ea580c');
+      ctx.fillStyle = plate;
+      ctx.beginPath();
+      ctx.moveTo(r * 0.55, 0);
+      ctx.lineTo(0, r * 0.62);
+      ctx.lineTo(-r * 0.55, r * 0.3);
+      ctx.lineTo(-r * 0.55, -r * 0.3);
+      ctx.lineTo(0, -r * 0.62);
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
+    }
+    // Hex shell.
+    ctx.save();
+    ctx.rotate(e.wobble * 0.12);
+    const shell = ctx.createRadialGradient(-r * 0.4, -r * 0.45, r * 0.2, 0, 0, r * 1.2);
+    shell.addColorStop(0, '#ffedd5');
+    shell.addColorStop(0.35, '#f97316');
+    shell.addColorStop(0.8, '#9a3412');
+    shell.addColorStop(1, '#431407');
+    ctx.fillStyle = shell;
+    ctx.beginPath();
+    for (let i = 0; i < 6; i++) {
+      const a = (i / 6) * TAU + Math.PI / 6;
+      const x = Math.cos(a) * r;
+      const y = Math.sin(a) * r;
+      if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+    }
+    ctx.closePath();
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(67,20,7,0.85)';
+    ctx.lineWidth = 2.4;
+    ctx.stroke();
+    // Plate seams radiating from the core, glowing hotter as it takes damage.
+    ctx.strokeStyle = `rgba(255,${Math.floor(180 - hurt * 60)},60,${0.45 + hurt * 0.5})`;
+    ctx.lineWidth = 2;
+    for (let i = 0; i < 6; i++) {
+      const a = (i / 6) * TAU + Math.PI / 6;
+      ctx.beginPath();
+      ctx.moveTo(Math.cos(a) * r * 0.32, Math.sin(a) * r * 0.32);
+      ctx.lineTo(Math.cos(a) * r * 0.97, Math.sin(a) * r * 0.97);
+      ctx.stroke();
+    }
+    cracks(ctx, r, 9.1, hurt);
+    ctx.restore();
+    // Molten core eye.
+    const corePulse = 1 + Math.sin(t * 4.5) * 0.12;
+    const core = ctx.createRadialGradient(0, 0, 0, 0, 0, r * 0.42 * corePulse);
+    core.addColorStop(0, '#fff7ed');
+    core.addColorStop(0.45, '#fbbf24');
+    core.addColorStop(1, 'rgba(234,88,12,0)');
+    ctx.fillStyle = core;
+    ctx.beginPath();
+    ctx.arc(0, 0, r * 0.42 * corePulse, 0, TAU);
+    ctx.fill();
+    eye(ctx, 0, 0, r * 0.24, '#fde68a', face, 0.45);
+  },
+
+  // Boss, the Hollow Bloom: layered petals around a great eye, ring of
+  // orbiting shards, phase shown by petal openness and ring speed.
+  boss(ctx, e, t, world) {
+    const r = e.radius;
+    const hurt = 1 - Math.max(0, e.hp) / e.maxHp;
+    const open = 0.55 + hurt * 0.75 + Math.sin(t * 1.6) * 0.08;
+    const telegraphing = e.telegraph > 0;
+    // Outer petal crown.
+    for (let layer = 0; layer < 2; layer++) {
+      const count = layer === 0 ? 9 : 7;
+      const len = r * (layer === 0 ? 1.5 : 1.12) * open;
+      const rot = t * (layer === 0 ? 0.14 : -0.2) + layer * 0.35;
+      for (let i = 0; i < count; i++) {
+        ctx.save();
+        ctx.rotate(rot + (i / count) * TAU);
+        ctx.translate(0, -r * 0.55);
+        const grad = ctx.createLinearGradient(0, -len, 0, len * 0.4);
+        if (layer === 0) {
+          grad.addColorStop(0, telegraphing ? '#fda4af' : '#e879f9');
+          grad.addColorStop(0.6, '#a21caf');
+          grad.addColorStop(1, '#4a044e');
+        } else {
+          grad.addColorStop(0, '#fae8ff');
+          grad.addColorStop(0.6, '#d946ef');
+          grad.addColorStop(1, '#701a75');
+        }
+        ctx.fillStyle = grad;
+        petal(ctx, len, len * 0.34);
+        ctx.fill();
+        ctx.strokeStyle = 'rgba(250,232,255,0.5)';
+        ctx.lineWidth = 1.2;
+        ctx.beginPath();
+        ctx.moveTo(0, -len);
+        ctx.lineTo(0, len * 0.7);
+        ctx.stroke();
+        ctx.restore();
+      }
+    }
+    // Orbiting shard ring, faster and tighter as HP falls.
+    ringSegments(ctx, r * 1.28, 12, 0.42, t * (0.7 + hurt * 1.1), 3, telegraphing ? '#fb7185' : '#f0abfc', 0.85);
+    for (let i = 0; i < 6; i++) {
+      const a = -t * (0.9 + hurt) + (i / 6) * TAU;
+      ctx.save();
+      ctx.translate(Math.cos(a) * r * 1.45, Math.sin(a) * r * 1.45);
+      ctx.rotate(a + Math.PI / 2);
+      ctx.fillStyle = '#c026d3';
+      shardPath(ctx, r * 0.3, r * 0.13);
+      ctx.fill();
+      ctx.restore();
+    }
+    // Heart body.
+    const heart = ctx.createRadialGradient(-r * 0.3, -r * 0.35, r * 0.1, 0, 0, r * 0.95);
+    heart.addColorStop(0, '#fdf4ff');
+    heart.addColorStop(0.4, '#e879f9');
+    heart.addColorStop(1, '#701a75');
+    ctx.fillStyle = heart;
+    ctx.beginPath();
+    ctx.arc(0, 0, r * 0.78, 0, TAU);
+    ctx.fill();
+    cracks(ctx, r * 0.78, 5.3, hurt > 0.3 ? hurt : 0, 'rgba(74,4,78,0.8)');
+    // The great eye tracks the player; it narrows while telegraphing.
+    const face = Math.atan2(world.player.y - e.y, world.player.x - e.x);
+    ctx.save();
+    if (telegraphing) ctx.scale(1, 0.55);
+    eye(ctx, 0, 0, r * 0.42, '#f0abfc', face, 0.4);
+    ctx.restore();
+    if (telegraphing) {
+      ringSegments(ctx, r * 1.05, 4, 0.55, -t * 6, 4, '#fb7185', 0.9);
+    }
+  },
+};
+
+export function drawEnemyBody(ctx, world, enemy) {
+  const draw = KIND_ART[enemy.kind] || KIND_ART.drifter;
+  ctx.save();
+  ctx.translate(enemy.x, enemy.y);
+  // Hit squash: brief scale pop driven by flash.
+  if (enemy.flash > 0) {
+    const squash = 1 + enemy.flash * 0.16;
+    ctx.scale(squash, 2 - squash > 0.7 ? 1 / squash : 1);
+  }
+  draw(ctx, enemy, world.time, world);
+  if (enemy.flash > 0) {
+    ctx.save();
+    ctx.globalCompositeOperation = 'source-atop';
+    ctx.globalAlpha = enemy.flash * 0.5;
+    ctx.fillStyle = '#ffffff';
+    ctx.beginPath();
+    ctx.arc(0, 0, enemy.radius * 1.7, 0, TAU);
+    ctx.fill();
+    ctx.restore();
+  }
+  ctx.restore();
+}
+
+// Bullets: elongated energy bolts aligned to travel, not round glow dots.
+export function drawBolt(ctx, bullet, friendly) {
+  const angle = Math.atan2(bullet.vy, bullet.vx);
+  const len = bullet.radius * 3.4;
+  ctx.save();
+  ctx.translate(bullet.x, bullet.y);
+  ctx.rotate(angle);
+  const grad = ctx.createLinearGradient(-len, 0, len * 0.6, 0);
+  if (friendly) {
+    grad.addColorStop(0, 'rgba(251,191,36,0)');
+    grad.addColorStop(0.55, '#fbbf24');
+    grad.addColorStop(1, '#fffbeb');
+  } else {
+    grad.addColorStop(0, 'rgba(244,63,94,0)');
+    grad.addColorStop(0.55, '#f43f5e');
+    grad.addColorStop(1, '#fff1f2');
+  }
+  ctx.fillStyle = grad;
+  ctx.beginPath();
+  ctx.moveTo(len * 0.6, 0);
+  ctx.quadraticCurveTo(0, bullet.radius * 0.85, -len, 0);
+  ctx.quadraticCurveTo(0, -bullet.radius * 0.85, len * 0.6, 0);
+  ctx.closePath();
+  ctx.fill();
+  ctx.fillStyle = 'rgba(255,255,255,0.95)';
+  ctx.beginPath();
+  ctx.arc(len * 0.25, 0, bullet.radius * 0.42, 0, TAU);
+  ctx.fill();
+  ctx.restore();
+}

@@ -3,6 +3,8 @@
 // falling petals. Screen shake is applied here, around the whole scene.
 
 import { sprites, PETAL_BY_BIOME } from './sprites.js';
+import { drawPlayerBody, drawEnemyBody, drawBolt } from './art.js';
+import { drawBackdrop, drawForeground } from './backdrop.js';
 import { biomeForWave } from './world.js';
 import { rng } from './random.js';
 
@@ -43,21 +45,7 @@ export function drawWorld(ctx, world) {
     ctx.translate(rng.range(-world.shake, world.shake) * 0.5, rng.range(-world.shake, world.shake) * 0.5);
   }
 
-  ctx.fillStyle = biome.sky;
-  ctx.fillRect(-20, -20, width + 40, height + 40);
-
-  const centerGlow = ctx.createRadialGradient(width / 2, height / 2, 60, width / 2, height / 2, Math.max(width, height) * 0.62);
-  centerGlow.addColorStop(0, biome.glow + '2e');
-  centerGlow.addColorStop(1, 'rgba(0,0,0,0)');
-  ctx.fillStyle = centerGlow;
-  ctx.fillRect(0, 0, width, height);
-
-  ctx.strokeStyle = biome.glow + '55';
-  ctx.lineWidth = 2;
-  ctx.strokeRect(10.5, 10.5, width - 21, height - 21);
-  ctx.strokeStyle = biome.glow + '22';
-  ctx.lineWidth = 8;
-  ctx.strokeRect(10.5, 10.5, width - 21, height - 21);
+  drawBackdrop(ctx, world, biome);
 
   const petalSprite = sprites[PETAL_BY_BIOME[Math.floor((Math.max(1, world.wave) - 1) / 3) % 4]];
   for (const petal of world.ambient) {
@@ -93,12 +81,8 @@ export function drawWorld(ctx, world) {
     ctx.restore();
   }
 
-  for (const bullet of world.enemyBullets) {
-    drawSprite(ctx, sprites.enemyBullet, bullet.x, bullet.y, bullet.radius * 4.4);
-  }
-  for (const bullet of world.bullets) {
-    drawSprite(ctx, sprites[bullet.sprite] || sprites.bullet, bullet.x, bullet.y, bullet.radius * 4.6);
-  }
+  for (const bullet of world.enemyBullets) drawBolt(ctx, bullet, false);
+  for (const bullet of world.bullets) drawBolt(ctx, bullet, true);
 
   if (world.boss && world.boss.telegraph > 0) {
     const boss = world.boss;
@@ -114,39 +98,24 @@ export function drawWorld(ctx, world) {
   }
 
   for (const enemy of world.enemies) {
-    const size = enemy.radius * (enemy.isBoss ? 3.4 : 2.9);
-    drawSprite(ctx, sprites[enemy.sprite], enemy.x, enemy.y, size, 1, enemy.isBoss ? Math.sin(enemy.wobble * 0.4) * 0.14 : 0);
-    if (enemy.flash > 0) {
-      ctx.save();
-      ctx.globalAlpha = enemy.flash * 0.55;
-      ctx.fillStyle = '#ffffff';
-      ctx.beginPath();
-      ctx.arc(enemy.x, enemy.y, enemy.radius * 0.9, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.restore();
-    }
+    drawEnemyBody(ctx, world, enemy);
     if (!enemy.isBoss && enemy.hp < enemy.maxHp) {
       const w = enemy.radius * 2;
-      ctx.fillStyle = 'rgba(0,0,0,0.45)';
-      ctx.fillRect(enemy.x - w / 2, enemy.y - enemy.radius - 10, w, 4);
-      ctx.fillStyle = '#f0abfc';
-      ctx.fillRect(enemy.x - w / 2, enemy.y - enemy.radius - 10, w * Math.max(0, enemy.hp / enemy.maxHp), 4);
+      const frac = Math.max(0, enemy.hp / enemy.maxHp);
+      ctx.fillStyle = 'rgba(5,2,14,0.65)';
+      ctx.beginPath();
+      ctx.roundRect(enemy.x - w / 2 - 1, enemy.y - enemy.radius - 13, w + 2, 6, 3);
+      ctx.fill();
+      ctx.fillStyle = frac > 0.35 ? '#f0abfc' : '#fb7185';
+      ctx.beginPath();
+      ctx.roundRect(enemy.x - w / 2, enemy.y - enemy.radius - 12, w * frac, 4, 2);
+      ctx.fill();
     }
   }
 
   const player = world.player;
   if (!player.dead) {
-    if (player.dashTime > 0) drawSprite(ctx, sprites.player, player.x, player.y, player.radius * 5.4, 0.5);
-    const blink = player.invulnerable > 0 && player.dashTime <= 0 && Math.floor(world.time * 18) % 2 === 0;
-    drawSprite(ctx, sprites.player, player.x, player.y, player.radius * 3.6, blink ? 0.45 : 1);
-    ctx.save();
-    ctx.strokeStyle = '#e0f2fe';
-    ctx.lineWidth = 3;
-    ctx.beginPath();
-    ctx.moveTo(player.x + Math.cos(player.aimAngle) * 12, player.y + Math.sin(player.aimAngle) * 12);
-    ctx.lineTo(player.x + Math.cos(player.aimAngle) * 24, player.y + Math.sin(player.aimAngle) * 24);
-    ctx.stroke();
-    ctx.restore();
+    drawPlayerBody(ctx, world);
     for (const weapon of player.weapons) {
       if (weapon.id !== 'blades') continue;
       const blades = 1 + weapon.level;
@@ -169,6 +138,7 @@ export function drawWorld(ctx, world) {
   }
   ctx.globalAlpha = 1;
 
+  drawForeground(ctx, world, biome);
   ctx.restore();
   ctx.drawImage(getVignette(width, height), 0, 0);
 }

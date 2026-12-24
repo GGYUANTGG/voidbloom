@@ -9,6 +9,7 @@ import { sound } from './audio.js';
 import { createWorld, startRun, beginWave, updateWorld, updateAmbient, seedAmbient } from './world.js';
 import { updateEnemies, spawnEnemy } from './enemies.js';
 import { drawWorld } from './render.js';
+import { setQuality, getQuality, isQualityLocked, QualityMonitor } from './backdrop.js';
 import { drawHud } from './hud.js';
 import { drawTitle, drawPause, drawLevelUp, drawGameOver, drawVictory } from './screens.js';
 import { rollChoices, applyChoice } from './upgrades.js';
@@ -21,12 +22,14 @@ const status = document.getElementById('status');
 const params = new URLSearchParams(window.location.search);
 const shotName = params.get('shot');
 const shotSeed = Number(params.get('seed') || 1);
+const qualityParam = params.get('quality');
+if (qualityParam) setQuality(qualityParam, { lock: true });
 
 const world = createWorld(VIEW.width, VIEW.height);
 const input = new Input(canvas);
 
 // A small handle for automated playtests and debugging in dev tools.
-window.__voidbloom = { world, startRun };
+window.__voidbloom = { world, startRun, setQuality, getQuality };
 
 let dpr = 1;
 function fitCanvas() {
@@ -227,11 +230,17 @@ if (shotName) {
   announce('Voidbloom. Press Enter or click Start Run.');
 
   const STEP = 1 / 60;
+  const qualityMonitor = new QualityMonitor({ initial: getQuality() });
   let accumulator = 0;
   let lastTime = performance.now();
   function frame(now) {
-    accumulator += Math.min(0.25, (now - lastTime) / 1000);
+    const frameMs = now - lastTime;
     lastTime = now;
+    if (!isQualityLocked() && !world.quality) {
+      const nextQuality = qualityMonitor.sample(frameMs);
+      if (nextQuality) setQuality(nextQuality);
+    }
+    accumulator += Math.min(0.25, frameMs / 1000);
     while (accumulator >= STEP) {
       update(STEP);
       accumulator -= STEP;

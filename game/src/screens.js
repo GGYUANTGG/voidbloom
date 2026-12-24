@@ -7,16 +7,47 @@ function panel(ctx, world, alpha = 0.66) {
   ctx.fillRect(0, 0, world.width, world.height);
 }
 
-function button(ctx, world, x, y, w, h, label, action, accent = '#8b5cf6') {
-  const hover = world.mouseX >= x && world.mouseX <= x + w && world.mouseY >= y && world.mouseY <= y + h;
-  ctx.fillStyle = hover ? accent : 'rgba(255,255,255,0.10)';
-  ctx.strokeStyle = accent;
-  ctx.lineWidth = 1.5;
+// Cut-corner octagon button: 45-degree clipped corners, dark glass fill,
+// accent edge, small petal notch on the left when hovered. No web-button
+// rounded rectangles anywhere in the menus.
+function cutRect(ctx, x, y, w, h, cut) {
   ctx.beginPath();
-  ctx.roundRect(x, y, w, h, 10);
+  ctx.moveTo(x + cut, y);
+  ctx.lineTo(x + w - cut, y);
+  ctx.lineTo(x + w, y + cut);
+  ctx.lineTo(x + w, y + h - cut);
+  ctx.lineTo(x + w - cut, y + h);
+  ctx.lineTo(x + cut, y + h);
+  ctx.lineTo(x, y + h - cut);
+  ctx.lineTo(x, y + cut);
+  ctx.closePath();
+}
+
+function button(ctx, world, x, y, w, h, label, action, accent = '#8b7cff') {
+  const hover = world.mouseX >= x && world.mouseX <= x + w && world.mouseY >= y && world.mouseY <= y + h;
+  cutRect(ctx, x, y, w, h, 12);
+  ctx.fillStyle = hover ? accent : 'rgba(14,22,38,0.88)';
   ctx.fill();
+  ctx.strokeStyle = accent;
+  ctx.lineWidth = hover ? 2.2 : 1.5;
   ctx.stroke();
-  ctx.fillStyle = '#f8fafc';
+  cutRect(ctx, x + 4, y + 4, w - 8, h - 8, 9);
+  ctx.strokeStyle = hover ? 'rgba(255,255,255,0.55)' : 'rgba(196,181,253,0.28)';
+  ctx.lineWidth = 1;
+  ctx.stroke();
+  if (hover) {
+    ctx.save();
+    ctx.translate(x + 18, y + h / 2);
+    ctx.rotate(0.7);
+    ctx.fillStyle = '#ffffff';
+    ctx.beginPath();
+    ctx.moveTo(0, -7);
+    ctx.bezierCurveTo(5, -2, 5, 4, 0, 8);
+    ctx.bezierCurveTo(-5, 4, -5, -2, 0, -7);
+    ctx.fill();
+    ctx.restore();
+  }
+  ctx.fillStyle = hover ? '#ffffff' : '#e8e3d5';
   ctx.font = '700 17px system-ui, sans-serif';
   ctx.textAlign = 'center';
   ctx.fillText(label, x + w / 2, y + h / 2 + 6);
@@ -39,7 +70,7 @@ export function drawTitle(ctx, world) {
   ctx.save();
   ctx.textAlign = 'center';
   ctx.font = `900 ${Math.min(84, Math.max(40, world.width / 9))}px system-ui, sans-serif`;
-  ctx.fillStyle = '#f5d0fe';
+  ctx.fillStyle = '#f3e8ff';
   ctx.shadowColor = '#d946ef';
   ctx.shadowBlur = 34;
   ctx.fillText('VOIDBLOOM', cx, world.height * 0.3);
@@ -52,7 +83,7 @@ export function drawTitle(ctx, world) {
   ctx.fillText('The garden is hollow and hungry. You are its last Warden.', cx, world.height * 0.3 + 66);
   ctx.fillText('Survive ten waves, draft new weapons, and cut down the Hollow Bloom.', cx, world.height * 0.3 + 88);
 
-  button(ctx, world, cx - 120, world.height * 0.52, 240, 52, '▶  Start Run', 'start', '#7c3aed');
+  button(ctx, world, cx - 120, world.height * 0.52, 240, 52, '▶  Start Run', 'start', '#8b7cff');
   button(ctx, world, cx - 120, world.height * 0.52 + 66, 240, 44, 'How to Play', 'help', '#475569');
   button(ctx, world, cx - 120, world.height * 0.52 + 122, 240, 44, world.soundOn ? '🔊  Sound: On' : '🔇  Sound: Off', 'sound', '#475569');
 
@@ -130,24 +161,37 @@ export function drawLevelUp(ctx, world) {
     const x = cx - total / 2 + i * (cardW + gap);
     const y = Math.min(world.height * 0.36, world.height - cardH - 14);
     const hover = world.mouseX >= x && world.mouseX <= x + cardW && world.mouseY >= y && world.mouseY <= y + cardH;
-    ctx.fillStyle = hover ? 'rgba(255,255,255,0.16)' : 'rgba(255,255,255,0.08)';
-    ctx.strokeStyle = choice.color;
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    ctx.roundRect(x, y, cardW, cardH, 14);
+    const lift = hover ? -6 : 0;
+    cutRect(ctx, x, y + lift, cardW, cardH, 18);
+    ctx.fillStyle = hover ? 'rgba(20,30,54,0.96)' : 'rgba(14,22,38,0.92)';
     ctx.fill();
+    ctx.strokeStyle = choice.color;
+    ctx.lineWidth = hover ? 2.6 : 1.6;
     ctx.stroke();
+    cutRect(ctx, x + 5, y + 5 + lift, cardW - 10, cardH - 10, 14);
+    ctx.strokeStyle = 'rgba(232,227,213,0.22)';
+    ctx.lineWidth = 1;
+    ctx.stroke();
+    // Diamond icon socket with the choice initial.
+    ctx.save();
+    ctx.translate(x + cardW / 2, y + 40 + lift);
+    ctx.rotate(Math.PI / 4);
+    ctx.strokeStyle = choice.color;
+    ctx.lineWidth = 1.8;
+    ctx.strokeRect(-15, -15, 30, 30);
+    ctx.restore();
+    ctx.font = '800 17px system-ui, sans-serif';
     ctx.fillStyle = choice.color;
-    ctx.fillRect(x, y, cardW, 8);
+    ctx.fillText(choice.title.slice(0, 1), x + cardW / 2, y + 46 + lift);
     ctx.font = `800 ${cardW < 160 ? 14 : 19}px system-ui, sans-serif`;
-    ctx.fillStyle = '#f8fafc';
-    ctx.fillText(choice.title, x + cardW / 2, y + 58);
+    ctx.fillStyle = '#e8e3d5';
+    ctx.fillText(choice.title, x + cardW / 2, y + 86 + lift);
     ctx.font = `600 ${cardW < 160 ? 11 : 14}px system-ui, sans-serif`;
     ctx.fillStyle = '#cbd5e1';
-    ctx.fillText(choice.text, x + cardW / 2, y + 88, cardW - 12);
-    ctx.font = '700 22px system-ui, sans-serif';
+    ctx.fillText(choice.text, x + cardW / 2, y + 112 + lift, cardW - 12);
+    ctx.font = '700 20px system-ui, sans-serif';
     ctx.fillStyle = choice.color;
-    ctx.fillText(`${i + 1}`, x + cardW / 2, y + 138);
+    ctx.fillText(`${i + 1}`, x + cardW / 2, y + 146 + lift);
     world.buttons.push({ x, y, w: cardW, h: cardH, action: `choice-${i}` });
   });
   ctx.restore();

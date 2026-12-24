@@ -1,0 +1,1526 @@
+// Layered procedural backdrop and foreground renderer for Voidbloom.
+//
+// Layers (back to front):
+//   1. Far background (cached): deep abyss gradient, domain-warped procedural
+//      nebula, deep-space starfield with cross-flare hero stars, colossal
+//      celestial body silhouette with planetary rings. Plus a half-res cached
+//      drifting nebula wisp overlay.
+//   2. Midground (dynamic, restrained): slowly rotating arcane-geometric rings
+//      and floating ruin shards, pulsing spatial rifts, ultra-faint gliding
+//      void creature silhouettes.
+//   3. Combat ground (static texture cached + dynamic energy boundary): subtle
+//      telemetry grid & concentric rings, central bloom mandala, biomechanical
+//      energy veins, chamfered corner pylons and flowing energy border.
+//   4. Foreground (drawForeground): very sparse defocused dust motes and
+//      petals with low opacity and center-zone attenuation.
+//
+// All static layers are pre-rendered into offscreen canvases keyed by
+// dimensions + biome + quality tier so per-frame cost stays minimal.
+
+import { Random } from './random.js';
+
+const QUALITY_LEVELS = ['low', 'medium', 'high'];
+let currentQuality = 'high';
+let qualityLocked = false;
+
+// Optional canvas factory override for headless unit tests.
+let canvasFactory = null;
+
+// Caches keyed by size/biome/quality.
+let staticCache = { key: '', canvas: null, meta: null };
+let nebulaCache = { key: '', canvas: null };
+let fgSpriteCache = { key: '', petal: null, dust: null };
+
+export function setQuality(level, { lock = false } = {}) {
+  if (!QUALITY_LEVELS.includes(level)) return false;
+  currentQuality = level;
+  if (lock) qualityLocked = true;
+  return true;
+}
+
+export function getQuality() {
+  return currentQuality;
+}
+
+export function isQualityLocked() {
+  return qualityLocked;
+}
+
+export function setCanvasFactory(fn) {
+  canvasFactory = typeof fn === 'function' ? fn : null;
+}
+
+export function clearBackdropCache() {
+  staticCache = { key: '', canvas: null, meta: null };
+  nebulaCache = { key: '', canvas: null };
+  fgSpriteCache = { key: '', petal: null, dust: null };
+}
+
+export function getBackdropCacheInfo() {
+  return {
+    staticKey: staticCache.key,
+    nebulaKey: nebulaCache.key,
+    fgKey: fgSpriteCache.key,
+    quality: currentQuality,
+  };
+}
+
+function resolveQuality(world) {
+  if (world && QUALITY_LEVELS.includes(world.quality)) return world.quality;
+  return currentQuality;
+}
+
+function createOffscreenCanvas(width, height) {
+  if (canvasFactory) return canvasFactory(width, height);
+  if (typeof document !== 'undefined' && typeof document.createElement === 'function') {
+    const c = document.createElement('canvas');
+    c.width = width;
+    c.height = height;
+    return c;
+  }
+  return null;
+}
+
+// ---------------------------------------------------------------------------
+// Color & Palette Derivation (adapts to any biome with { sky, glow, petal })
+// ---------------------------------------------------------------------------
+
+function parseHex(hex, fallback = [18, 10, 36]) {
+  if (typeof hex !== 'string') return fallback;
+  const clean = hex.trim().replace(/^#/, '');
+  if (clean.length === 3) {
+    return [
+      parseInt(clean[0] + clean[0], 16) || 0,
+      parseInt(clean[1] + clean[1], 16) || 0,
+      parseInt(clean[2] + clean[2], 16) || 0,
+    ];
+  }
+  if (clean.length >= 6) {
+    return [
+      parseInt(clean.slice(0, 2), 16) || 0,
+      parseInt(clean.slice(2, 4), 16) || 0,
+      parseInt(clean.slice(4, 6), 16) || 0,
+    ];
+  }
+  return fallback;
+}
+
+function rgbToHsl(r, g, b) {
+  const rn = r / 255;
+  const gn = g / 255;
+  const bn = b / 255;
+  const max = Math.max(rn, gn, bn);
+  const min = Math.min(rn, gn, bn);
+  const l = (max + min) / 2;
+  if (max === min) return [0, 0, l];
+  const d = max - min;
+  const s = l > 0.5 ? d / (2 - max - min) : d / (max + min);
+  let h = 0;
+  if (max === rn) h = ((gn - bn) / d + (gn < bn ? 6 : 0)) / 6;
+  else if (max === gn) h = ((bn - rn) / d + 2) / 6;
+  else h = ((rn - gn) / d + 4) / 6;
+  return [h, s, l];
+}
+
+function hslToRgb(h, s, l) {
+  const hn = ((h % 1) + 1) % 1;
+  if (s === 0) {
+    const v = Math.round(l * 255);
+    return [v, v, v];
+  }
+  const q = l < 0.5 ? l * (1 + s) : l + s - l * s;
+  const p = 2 * l - q;
+  const hue2rgb = (t) => {
+    let tn = ((t % 1) + 1) % 1;
+    if (tn < 1 / 6) return p + (q - p) * 6 * tn;
+    if (tn < 1 / 2) return q;
+    if (tn < 2 / 3) return p + (q - p) * (2 / 3 - tn) * 6;
+    return p;
+  };
+  return [
+    Math.round(hue2rgb(hn + 1 / 3) * 255),
+    Math.round(hue2rgb(hn) * 255),
+    Math.round(hue2rgb(hn - 1 / 3) * 255),
+  ];
+}
+
+function mixRgb(a, b, t) {
+  return [
+    Math.round(a[0] + (b[0] - a[0]) * t),
+    Math.round(a[1] + (b[1] - a[1]) * t),
+    Math.round(a[2] + (b[2] - a[2]) * t),
+  ];
+}
+
+function rgba(rgb, alpha) {
+  return `rgba(${rgb[0]},${rgb[1]},${rgb[2]},${alpha.toFixed(4)})`;
+}
+
+function hashString(str) {
+  let h = 2166136261 >>> 0;
+  for (let i = 0; i < str.length; i++) {
+    h ^= str.charCodeAt(i);
+    h = Math.imul(h, 16777619) >>> 0;
+  }
+  return h >>> 0;
+}
+
+function buildPalette(biome) {
+  const sky = parseHex(biome?.sky, [18, 10, 36]);
+  const glow = parseHex(biome?.glow, [139, 92, 246]);
+  const petal = biome?.petal ? parseHex(biome.petal, glow) : mixRgb(glow, [255, 255, 255], 0.45);
+
+  const [gh, gs, gl] = rgbToHsl(glow[0], glow[1], glow[2]);
+  // Companion hue shifted ~34deg for subtle cosmic depth without clashing.
+  const nebulaB = hslToRgb(gh + 0.095, Math.min(0.75, gs * 0.85), Math.min(0.5, gl * 0.85));
+  const nebulaC = hslToRgb(gh - 0.08, Math.min(0.65, gs * 0.72), Math.min(0.45, gl * 0.72));
+
+  const abyss = [
+    Math.max(2, Math.round(sky[0] * 0.42)),
+    Math.max(2, Math.round(sky[1] * 0.42)),
+    Math.max(4, Math.round(sky[2] * 0.45)),
+  ];
+  const skyMid = mixRgb(sky, abyss, 0.28);
+  const skyLift = mixRgb(sky, glow, 0.13);
+  const monolith = mixRgb(abyss, [2, 2, 6], 0.55);
+
+  return {
+    sky,
+    skyMid,
+    skyLift,
+    abyss,
+    glow,
+    petal,
+    nebulaA: glow,
+    nebulaB,
+    nebulaC,
+    monolith,
+    seed: hashString(`${biome?.name || 'void'}|${biome?.sky || ''}|${biome?.glow || ''}`),
+  };
+}
+
+function biomeCacheKey(biome) {
+  return `${biome?.name || ''}|${biome?.sky || ''}|${biome?.glow || ''}|${biome?.petal || ''}`;
+}
+
+// ---------------------------------------------------------------------------
+// Deterministic 2D Value Noise & Domain-Warped fBm (for procedural nebula)
+// ---------------------------------------------------------------------------
+
+function makeNoise2D(seed) {
+  const perm = new Uint8Array(512);
+  const r = new Random(seed || 1);
+  const base = new Uint8Array(256);
+  for (let i = 0; i < 256; i++) base[i] = i;
+  for (let i = 255; i > 0; i--) {
+    const j = Math.floor(r.next() * (i + 1));
+    const tmp = base[i];
+    base[i] = base[j];
+    base[j] = tmp;
+  }
+  for (let i = 0; i < 512; i++) perm[i] = base[i & 255];
+
+  function hash(ix, iy) {
+    return perm[(perm[ix & 255] + (iy & 255)) & 255] / 255;
+  }
+
+  function value(x, y) {
+    const ix = Math.floor(x);
+    const iy = Math.floor(y);
+    const fx = x - ix;
+    const fy = y - iy;
+    const ux = fx * fx * (3 - 2 * fx);
+    const uy = fy * fy * (3 - 2 * fy);
+    const a = hash(ix, iy);
+    const b = hash(ix + 1, iy);
+    const c = hash(ix, iy + 1);
+    const d = hash(ix + 1, iy + 1);
+    return a + (b - a) * ux + (c - a) * uy + (a - b - c + d) * ux * uy;
+  }
+
+  function fbm(x, y, octaves = 3) {
+    let sum = 0;
+    let amp = 0.55;
+    let freq = 1;
+    let norm = 0;
+    for (let i = 0; i < octaves; i++) {
+      sum += value(x * freq, y * freq) * amp;
+      norm += amp;
+      freq *= 2.04;
+      amp *= 0.48;
+    }
+    return sum / norm;
+  }
+
+  return { value, fbm };
+}
+
+function renderNebulaField(width, height, palette, seedOffset, edgeFade) {
+  const nw = Math.max(48, Math.min(104, Math.round(width / 13)));
+  const nh = Math.max(32, Math.min(60, Math.round(height / 13)));
+  const canvas = createOffscreenCanvas(nw, nh);
+  if (!canvas) return null;
+  const ctx = canvas.getContext('2d');
+  if (!ctx || typeof ctx.createImageData !== 'function') return canvas;
+
+  const { value, fbm } = makeNoise2D((palette.seed ^ seedOffset) >>> 0);
+  const img = ctx.createImageData(nw, nh);
+  const data = img.data;
+  const [ar, ag, ab] = palette.nebulaA;
+  const [br, bg, bb] = palette.nebulaB;
+  const [cr, cg, cb] = palette.nebulaC;
+
+  for (let y = 0; y < nh; y++) {
+    const ny = y / nh;
+    for (let x = 0; x < nw; x++) {
+      const nx = x / nw;
+      // Domain warping for fluid, cosmic gas filaments.
+      const wx = value(nx * 2.6 + 1.3, ny * 2.6 + 0.7);
+      const wy = value(nx * 2.6 + 5.2, ny * 2.6 + 3.1);
+      const n1 = fbm(nx * 3.1 + wx * 1.35, ny * 3.1 + wy * 1.35, 3);
+      const n2 = fbm(nx * 2.0 - wy * 1.1 + 7.1, ny * 2.0 + wx * 1.1 + 2.4, 2);
+
+      // Shape contrast so dark void lanes remain between wisps.
+      const density = Math.max(0, (n1 - 0.36) / 0.64);
+      const wisp = density * density;
+      const mixT = Math.min(1, Math.max(0, n2 * 1.25 - 0.15));
+
+      let r = ar * (1 - mixT) + br * mixT;
+      let g = ag * (1 - mixT) + bg * mixT;
+      let b = ab * (1 - mixT) + bb * mixT;
+
+      // Subtle third-tone tint along filament ridges.
+      const ridge = Math.max(0, 1 - Math.abs(n1 - 0.58) * 6);
+      r = r * (1 - ridge * 0.35) + cr * (ridge * 0.35);
+      g = g * (1 - ridge * 0.35) + cg * (ridge * 0.35);
+      b = b * (1 - ridge * 0.35) + cb * (ridge * 0.35);
+
+      let alpha = wisp * (edgeFade ? 0.42 : 0.34);
+
+      if (edgeFade) {
+        const dx = (nx - 0.5) * 2;
+        const dy = (ny - 0.5) * 2;
+        const radial = Math.max(0, 1 - (dx * dx + dy * dy) * 0.85);
+        alpha *= radial;
+      }
+
+      const idx = (y * nw + x) * 4;
+      data[idx] = Math.min(255, Math.round(r));
+      data[idx + 1] = Math.min(255, Math.round(g));
+      data[idx + 2] = Math.min(255, Math.round(b));
+      data[idx + 3] = Math.min(255, Math.round(alpha * 255));
+    }
+  }
+  ctx.putImageData(img, 0, 0);
+  return canvas;
+}
+
+// ---------------------------------------------------------------------------
+// Static Backdrop Layer Builder (Far Sky + Nebula + Stars + Planet + Ground)
+// ---------------------------------------------------------------------------
+
+function drawCrossStar(ctx, x, y, radius, rgb, alpha) {
+  ctx.save();
+  ctx.translate(x, y);
+  // Soft core halo
+  const halo = ctx.createRadialGradient(0, 0, 0, 0, 0, radius * 1.15);
+  halo.addColorStop(0, rgba(rgb, alpha * 0.65));
+  halo.addColorStop(0.35, rgba(rgb, alpha * 0.18));
+  halo.addColorStop(1, 'rgba(0,0,0,0)');
+  ctx.fillStyle = halo;
+  ctx.beginPath();
+  ctx.arc(0, 0, radius * 1.15, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Four-point tapered cross flare
+  const spike = radius * 1.55;
+  const waist = Math.max(0.7, radius * 0.12);
+  ctx.fillStyle = rgba(rgb, alpha * 0.85);
+  ctx.beginPath();
+  ctx.moveTo(0, -spike);
+  ctx.lineTo(waist, -waist);
+  ctx.lineTo(spike, 0);
+  ctx.lineTo(waist, waist);
+  ctx.lineTo(0, spike);
+  ctx.lineTo(-waist, waist);
+  ctx.lineTo(-spike, 0);
+  ctx.lineTo(-waist, -waist);
+  ctx.closePath();
+  ctx.fill();
+
+  // Crisp bright pinpoint
+  ctx.fillStyle = `rgba(255,255,255,${(alpha * 0.85).toFixed(3)})`;
+  ctx.beginPath();
+  ctx.arc(0, 0, Math.max(0.9, radius * 0.14), 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+}
+
+function drawStarfield(ctx, width, height, palette, rng) {
+  const cx = width * 0.5;
+  const cy = height * 0.5;
+  const minDim = Math.min(width, height);
+  const twinkleStars = [];
+
+  // Fine distant dust stars
+  for (let i = 0; i < 165; i++) {
+    const x = rng.range(10, width - 10);
+    const y = rng.range(10, height - 10);
+    const r = rng.range(0.55, 1.15);
+    const a = rng.range(0.1, 0.3);
+    const tint = rng.chance(0.35) ? palette.petal : [226, 232, 240];
+    ctx.fillStyle = rgba(tint, a);
+    ctx.beginPath();
+    ctx.arc(x, y, r, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Medium stars
+  for (let i = 0; i < 32; i++) {
+    const x = rng.range(20, width - 20);
+    const y = rng.range(20, height - 20);
+    const r = rng.range(1.15, 1.85);
+    const a = rng.range(0.24, 0.46);
+    const tint = rng.chance(0.55) ? palette.petal : [241, 245, 249];
+    ctx.fillStyle = rgba(tint, a * 0.28);
+    ctx.beginPath();
+    ctx.arc(x, y, r * 2.3, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = rgba(tint, a);
+    ctx.beginPath();
+    ctx.arc(x, y, r, 0, Math.PI * 2);
+    ctx.fill();
+    if (twinkleStars.length < 10 && rng.chance(0.35)) {
+      twinkleStars.push({ x, y, r: r * 1.4, phase: rng.angle(), speed: rng.range(1.1, 2.3) });
+    }
+  }
+
+  // Hero cross-flare stars (biased away from the center combat hotspot)
+  let placed = 0;
+  let attempts = 0;
+  while (placed < 7 && attempts < 40) {
+    attempts++;
+    const x = rng.range(36, width - 36);
+    const y = rng.range(36, height - 36);
+    if (Math.hypot(x - cx, y - cy) < minDim * 0.24) continue;
+    const radius = rng.range(5.5, 9.5);
+    const alpha = rng.range(0.32, 0.5);
+    const tint = placed % 2 === 0 ? palette.petal : [224, 242, 254];
+    drawCrossStar(ctx, x, y, radius, tint, alpha);
+    twinkleStars.push({ x, y, r: radius * 0.75, phase: rng.angle(), speed: rng.range(0.9, 1.8), cross: true });
+    placed++;
+  }
+
+  return twinkleStars;
+}
+
+function drawCelestialSilhouette(ctx, width, height, palette, rng) {
+  const minDim = Math.min(width, height);
+  // Choose a corner deterministically per biome so each biome feels distinct.
+  const corner = palette.seed % 4;
+  const radius = minDim * rng.range(0.42, 0.5);
+  let px;
+  let py;
+  if (corner === 0) { px = width * 0.88; py = height * 0.14; }
+  else if (corner === 1) { px = width * 0.11; py = height * 0.86; }
+  else if (corner === 2) { px = width * 0.12; py = height * 0.15; }
+  else { px = width * 0.89; py = height * 0.85; }
+
+  const toCenterAngle = Math.atan2(height * 0.5 - py, width * 0.5 - px);
+  const ringTilt = toCenterAngle + (corner % 2 === 0 ? 0.55 : -0.55);
+
+  const drawRings = (frontHalf) => {
+    ctx.save();
+    ctx.translate(px, py);
+    ctx.rotate(ringTilt);
+    const startA = frontHalf ? 0 : Math.PI;
+    const endA = frontHalf ? Math.PI : Math.PI * 2;
+    const bands = [
+      { rx: radius * 1.48, ry: radius * 0.27, lw: 3.5, a: 0.09, col: palette.glow },
+      { rx: radius * 1.62, ry: radius * 0.30, lw: 1.4, a: 0.12, col: palette.petal },
+      { rx: radius * 1.76, ry: radius * 0.33, lw: 5.0, a: 0.055, col: palette.nebulaB },
+      { rx: radius * 1.92, ry: radius * 0.36, lw: 1.0, a: 0.08, col: palette.petal },
+    ];
+    for (const band of bands) {
+      ctx.strokeStyle = rgba(band.col, frontHalf ? band.a : band.a * 0.55);
+      ctx.lineWidth = band.lw;
+      ctx.beginPath();
+      ctx.ellipse(0, 0, band.rx, band.ry, 0, startA, endA);
+      ctx.stroke();
+    }
+    ctx.restore();
+  };
+
+  // Back half of planetary rings
+  drawRings(false);
+
+  // Dark planetary silhouette (occludes stars behind it)
+  ctx.save();
+  ctx.beginPath();
+  ctx.arc(px, py, radius, 0, Math.PI * 2);
+  ctx.clip();
+
+  const bodyGrad = ctx.createRadialGradient(
+    px + Math.cos(toCenterAngle) * radius * 0.55,
+    py + Math.sin(toCenterAngle) * radius * 0.55,
+    radius * 0.12,
+    px - Math.cos(toCenterAngle) * radius * 0.35,
+    py - Math.sin(toCenterAngle) * radius * 0.35,
+    radius * 1.25,
+  );
+  bodyGrad.addColorStop(0, rgba(mixRgb(palette.sky, palette.glow, 0.12), 0.92));
+  bodyGrad.addColorStop(0.52, rgba(palette.abyss, 0.98));
+  bodyGrad.addColorStop(1, 'rgba(2,1,5,0.99)');
+  ctx.fillStyle = bodyGrad;
+  ctx.fillRect(px - radius - 2, py - radius - 2, radius * 2 + 4, radius * 2 + 4);
+
+  // Faint tectonic / atmospheric crescent bands on the planet body
+  ctx.strokeStyle = rgba(palette.glow, 0.045);
+  ctx.lineWidth = 1.2;
+  for (let i = 0; i < 4; i++) {
+    ctx.beginPath();
+    ctx.arc(
+      px - Math.cos(toCenterAngle) * radius * (0.28 + i * 0.14),
+      py - Math.sin(toCenterAngle) * radius * (0.28 + i * 0.14),
+      radius * (0.95 + i * 0.06),
+      toCenterAngle - 0.9,
+      toCenterAngle + 0.9,
+    );
+    ctx.stroke();
+  }
+
+  // Atmospheric rim crescent facing the arena center
+  const rimGrad = ctx.createRadialGradient(
+    px - Math.cos(toCenterAngle) * radius * 0.16,
+    py - Math.sin(toCenterAngle) * radius * 0.16,
+    radius * 0.82,
+    px,
+    py,
+    radius,
+  );
+  rimGrad.addColorStop(0, 'rgba(0,0,0,0)');
+  rimGrad.addColorStop(0.75, rgba(palette.glow, 0.07));
+  rimGrad.addColorStop(0.95, rgba(palette.glow, 0.22));
+  rimGrad.addColorStop(1, rgba(palette.petal, 0.34));
+  ctx.fillStyle = rimGrad;
+  ctx.beginPath();
+  ctx.arc(px, py, radius, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+
+  // Crisp outer atmospheric limb arc
+  ctx.save();
+  ctx.strokeStyle = rgba(palette.petal, 0.22);
+  ctx.lineWidth = 1.4;
+  ctx.beginPath();
+  ctx.arc(px, py, radius, toCenterAngle - 1.1, toCenterAngle + 1.1);
+  ctx.stroke();
+  ctx.restore();
+
+  // Front half of planetary rings
+  drawRings(true);
+
+  return { px, py, radius };
+}
+
+function drawGroundTexture(ctx, width, height, palette) {
+  const cx = width * 0.5;
+  const cy = height * 0.5;
+  const minDim = Math.min(width, height);
+
+  // 1. Ultra-fine tactical grid, soft-masked inside the arena
+  ctx.save();
+  const step = 64;
+  ctx.strokeStyle = rgba(palette.glow, 0.032);
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  for (let x = cx % step; x < width - 20; x += step) {
+    if (x < 20) continue;
+    ctx.moveTo(Math.floor(x) + 0.5, 22);
+    ctx.lineTo(Math.floor(x) + 0.5, height - 22);
+  }
+  for (let y = cy % step; y < height - 20; y += step) {
+    if (y < 20) continue;
+    ctx.moveTo(22, Math.floor(y) + 0.5);
+    ctx.lineTo(width - 22, Math.floor(y) + 0.5);
+  }
+  ctx.stroke();
+
+  // Subtle intersection crosses at every 2nd grid point
+  ctx.strokeStyle = rgba(palette.petal, 0.055);
+  ctx.beginPath();
+  for (let x = cx % (step * 2); x < width - 30; x += step * 2) {
+    if (x < 30) continue;
+    for (let y = cy % (step * 2); y < height - 30; y += step * 2) {
+      if (y < 30) continue;
+      ctx.moveTo(x - 3, y);
+      ctx.lineTo(x + 3, y);
+      ctx.moveTo(x, y - 3);
+      ctx.lineTo(x, y + 3);
+    }
+  }
+  ctx.stroke();
+  ctx.restore();
+
+  // 2. Concentric telemetry circles & degree ticks
+  ctx.save();
+  ctx.translate(cx, cy);
+  const ringRadii = [minDim * 0.165, minDim * 0.305, minDim * 0.44];
+  for (let i = 0; i < ringRadii.length; i++) {
+    const r = ringRadii[i];
+    ctx.strokeStyle = rgba(palette.glow, i === 1 ? 0.065 : 0.048);
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.arc(0, 0, r, 0, Math.PI * 2);
+    ctx.stroke();
+  }
+
+  // Calibration ticks around middle telemetry ring
+  const tickR = ringRadii[1];
+  ctx.strokeStyle = rgba(palette.petal, 0.075);
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  for (let i = 0; i < 48; i++) {
+    const a = (i / 48) * Math.PI * 2;
+    const major = i % 6 === 0;
+    const len = major ? 9 : 4;
+    ctx.moveTo(Math.cos(a) * (tickR - len * 0.5), Math.sin(a) * (tickR - len * 0.5));
+    ctx.lineTo(Math.cos(a) * (tickR + len * 0.5), Math.sin(a) * (tickR + len * 0.5));
+  }
+  ctx.stroke();
+
+  // 3. Central Voidbloom mandala emblem (8-fold sacred geometry + petals)
+  const bloomR = minDim * 0.145;
+  ctx.strokeStyle = rgba(palette.glow, 0.095);
+  ctx.lineWidth = 1.1;
+  for (let i = 0; i < 8; i++) {
+    const a = (i / 8) * Math.PI * 2;
+    ctx.save();
+    ctx.rotate(a);
+    // Outer pointed petal
+    ctx.beginPath();
+    ctx.moveTo(0, -bloomR * 0.24);
+    ctx.bezierCurveTo(bloomR * 0.26, -bloomR * 0.45, bloomR * 0.24, -bloomR * 0.82, 0, -bloomR);
+    ctx.bezierCurveTo(-bloomR * 0.24, -bloomR * 0.82, -bloomR * 0.26, -bloomR * 0.45, 0, -bloomR * 0.24);
+    ctx.stroke();
+
+    // Inner mid-vein line
+    ctx.strokeStyle = rgba(palette.petal, 0.06);
+    ctx.beginPath();
+    ctx.moveTo(0, -bloomR * 0.3);
+    ctx.lineTo(0, -bloomR * 0.88);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  // Offset secondary petals (rotated 22.5 deg)
+  ctx.strokeStyle = rgba(palette.petal, 0.06);
+  ctx.lineWidth = 0.9;
+  for (let i = 0; i < 8; i++) {
+    const a = ((i + 0.5) / 8) * Math.PI * 2;
+    ctx.save();
+    ctx.rotate(a);
+    ctx.beginPath();
+    ctx.moveTo(0, -bloomR * 0.22);
+    ctx.quadraticCurveTo(bloomR * 0.14, -bloomR * 0.52, 0, -bloomR * 0.72);
+    ctx.quadraticCurveTo(-bloomR * 0.14, -bloomR * 0.52, 0, -bloomR * 0.22);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  // Inner core rings
+  ctx.strokeStyle = rgba(palette.petal, 0.1);
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.arc(0, 0, bloomR * 0.22, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.arc(0, 0, bloomR * 0.08, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.restore();
+
+  // 4. Biomechanical energy veins radiating toward the four corners
+  ctx.save();
+  const corners = [
+    [36, 36],
+    [width - 36, 36],
+    [width - 36, height - 36],
+    [36, height - 36],
+  ];
+  for (let i = 0; i < corners.length; i++) {
+    const [tx, ty] = corners[i];
+    const angle = Math.atan2(ty - cy, tx - cx);
+    const sx = cx + Math.cos(angle) * (bloomR * 1.05);
+    const sy = cy + Math.sin(angle) * (bloomR * 1.05);
+    const mx = (sx + tx) * 0.5;
+    const my = (sy + ty) * 0.5;
+    const perpX = -Math.sin(angle);
+    const perpY = Math.cos(angle);
+    const bend = (i % 2 === 0 ? 1 : -1) * minDim * 0.05;
+
+    ctx.strokeStyle = rgba(palette.glow, 0.068);
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.moveTo(sx, sy);
+    ctx.quadraticCurveTo(mx + perpX * bend, my + perpY * bend, tx, ty);
+    ctx.stroke();
+
+    // Secondary organic branch off midpoint
+    const bx = mx + perpX * bend * 0.5;
+    const by = my + perpY * bend * 0.5;
+    const fx = bx + Math.cos(angle + 0.45) * minDim * 0.11;
+    const fy = by + Math.sin(angle + 0.45) * minDim * 0.11;
+    ctx.strokeStyle = rgba(palette.petal, 0.048);
+    ctx.lineWidth = 0.9;
+    ctx.beginPath();
+    ctx.moveTo(bx, by);
+    ctx.quadraticCurveTo(
+      (bx + fx) * 0.5 + perpX * 12,
+      (by + fy) * 0.5 + perpY * 12,
+      fx,
+      fy,
+    );
+    ctx.stroke();
+
+    // Small junction node
+    ctx.fillStyle = rgba(palette.petal, 0.11);
+    ctx.beginPath();
+    ctx.arc(bx, by, 2.2, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.restore();
+}
+
+function getStaticLayer(width, height, biome, palette, quality) {
+  const key = `${width}x${height}|${biomeCacheKey(biome)}|${quality === 'low' ? 'low' : 'std'}`;
+  if (staticCache.canvas && staticCache.key === key) return staticCache;
+
+  const canvas = createOffscreenCanvas(width, height);
+  if (!canvas) return null;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return null;
+
+  const rng = new Random((palette.seed ^ (width * 31 + height * 17)) >>> 0);
+
+  // 1. Deep cosmic abyss gradient
+  const bgGrad = ctx.createRadialGradient(
+    width * 0.48, height * 0.46, Math.min(width, height) * 0.08,
+    width * 0.5, height * 0.5, Math.max(width, height) * 0.72,
+  );
+  bgGrad.addColorStop(0, rgba(palette.skyLift, 1));
+  bgGrad.addColorStop(0.55, rgba(palette.skyMid, 1));
+  bgGrad.addColorStop(1, rgba(palette.abyss, 1));
+  ctx.fillStyle = bgGrad;
+  ctx.fillRect(0, 0, width, height);
+
+  // 2. Procedural nebula base (upscaled domain-warped fBm + soft organic wisps)
+  const nebField = renderNebulaField(width, height, palette, 0x9e3779b9, false);
+  if (nebField) {
+    ctx.save();
+    ctx.imageSmoothingEnabled = true;
+    ctx.drawImage(nebField, 0, 0, width, height);
+    ctx.restore();
+  }
+
+  // Layered elliptical nebula clouds for compositional depth
+  for (let i = 0; i < 6; i++) {
+    const nx = rng.range(width * 0.08, width * 0.92);
+    const ny = rng.range(height * 0.08, height * 0.92);
+    const rx = rng.range(width * 0.18, width * 0.38);
+    const ry = rx * rng.range(0.38, 0.7);
+    const col = i % 2 === 0 ? palette.nebulaA : palette.nebulaB;
+    ctx.save();
+    ctx.translate(nx, ny);
+    ctx.rotate(rng.angle());
+    ctx.scale(1, ry / rx);
+    const grad = ctx.createRadialGradient(0, 0, 0, 0, 0, rx);
+    grad.addColorStop(0, rgba(col, 0.085));
+    grad.addColorStop(0.5, rgba(col, 0.032));
+    grad.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = grad;
+    ctx.beginPath();
+    ctx.arc(0, 0, rx, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  // 3. Starfield (drawn before celestial body so planet occludes stars)
+  const twinkleStars = drawStarfield(ctx, width, height, palette, rng);
+
+  // 4. Colossal celestial silhouette
+  const planet = drawCelestialSilhouette(ctx, width, height, palette, rng);
+
+  // 5. Subtle arena readability darkening veil so entities always pop
+  const veil = ctx.createRadialGradient(
+    width * 0.5, height * 0.5, Math.min(width, height) * 0.1,
+    width * 0.5, height * 0.5, Math.max(width, height) * 0.68,
+  );
+  veil.addColorStop(0, rgba(palette.abyss, 0.12));
+  veil.addColorStop(1, rgba(palette.abyss, 0.34));
+  ctx.fillStyle = veil;
+  ctx.fillRect(0, 0, width, height);
+
+  // 6. Ground layer texture (grid, concentric ticks, center bloom, veins)
+  drawGroundTexture(ctx, width, height, palette);
+
+  // Precompute deterministic layout for midground dynamic elements
+  const rifts = buildRiftSpecs(width, height, planet, rng);
+  const ruins = buildRuinSpecs(rng);
+  const creatures = buildCreatureSpecs(rng);
+
+  staticCache = {
+    key,
+    canvas,
+    meta: { twinkleStars, rifts, ruins, creatures },
+  };
+  return staticCache;
+}
+
+function getDriftingNebula(width, height, biome, palette) {
+  const key = `${width}x${height}|${biomeCacheKey(biome)}`;
+  if (nebulaCache.canvas && nebulaCache.key === key) return nebulaCache.canvas;
+  const canvas = renderNebulaField(width, height, palette, 0x517cc1b7, true);
+  if (!canvas) return null;
+  nebulaCache = { key, canvas };
+  return canvas;
+}
+
+// ---------------------------------------------------------------------------
+// Midground Dynamic Elements (Rotating Geometry, Rifts, Void Creatures)
+// ---------------------------------------------------------------------------
+
+function buildRiftSpecs(width, height, planet, rng) {
+  const specs = [];
+  const candidates = [
+    [width * 0.19, height * 0.28],
+    [width * 0.81, height * 0.72],
+    [width * 0.80, height * 0.26],
+    [width * 0.20, height * 0.74],
+  ];
+  for (const [cx, cy] of candidates) {
+    if (specs.length >= 2) break;
+    // Keep rifts clear of the planet core for clean composition
+    if (Math.hypot(cx - planet.px, cy - planet.py) < planet.radius * 0.95) continue;
+    const len = rng.range(78, 118);
+    const angle = rng.range(-0.9, 0.9) + (specs.length === 0 ? -0.45 : 0.65);
+    const pts = [];
+    const segs = 7;
+    for (let i = 0; i <= segs; i++) {
+      const t = i / segs;
+      const along = (t - 0.5) * len;
+      const pinch = Math.sin(t * Math.PI);
+      const jitter = (i === 0 || i === segs) ? 0 : rng.range(-9, 9) * pinch;
+      const halfW = pinch * rng.range(4.5, 9.5);
+      pts.push({ along, jitter, halfW });
+    }
+    specs.push({ x: cx, y: cy, angle, pts, phase: rng.angle() });
+  }
+  return specs;
+}
+
+function buildRuinSpecs(rng) {
+  const ruins = [];
+  for (let i = 0; i < 6; i++) {
+    const baseAngle = (i / 6) * Math.PI * 2 + rng.range(-0.22, 0.22);
+    const distNorm = rng.range(0.41, 0.48);
+    const size = rng.range(14, 25);
+    const verts = [];
+    const sides = 5;
+    for (let s = 0; s < sides; s++) {
+      const a = (s / sides) * Math.PI * 2 + rng.range(-0.25, 0.25);
+      const r = size * rng.range(0.55, 1.05);
+      verts.push([Math.cos(a) * r, Math.sin(a) * r]);
+    }
+    ruins.push({
+      baseAngle,
+      distNorm,
+      orbitSpeed: (i % 2 === 0 ? 1 : -1) * rng.range(0.014, 0.026),
+      spin: rng.range(-0.08, 0.08),
+      rot0: rng.angle(),
+      verts,
+    });
+  }
+  return ruins;
+}
+
+function buildCreatureSpecs(rng) {
+  return [
+    {
+      speed: 0.018,
+      phase: rng.range(0, 1),
+      yNorm: rng.range(0.24, 0.42),
+      amp: rng.range(0.05, 0.09),
+      scale: rng.range(0.85, 1.15),
+      dir: 1,
+    },
+    {
+      speed: 0.013,
+      phase: rng.range(0.3, 0.85),
+      yNorm: rng.range(0.58, 0.78),
+      amp: rng.range(0.04, 0.08),
+      scale: rng.range(0.7, 0.95),
+      dir: -1,
+    },
+  ];
+}
+
+function drawRuneGlyph(ctx, kind, size) {
+  ctx.beginPath();
+  if (kind === 0) {
+    // Diamond with center bar
+    ctx.moveTo(0, -size);
+    ctx.lineTo(size * 0.65, 0);
+    ctx.lineTo(0, size);
+    ctx.lineTo(-size * 0.65, 0);
+    ctx.closePath();
+    ctx.moveTo(-size * 0.4, 0);
+    ctx.lineTo(size * 0.4, 0);
+  } else if (kind === 1) {
+    // Split chevron & spine
+    ctx.moveTo(-size * 0.6, size * 0.5);
+    ctx.lineTo(0, -size * 0.75);
+    ctx.lineTo(size * 0.6, size * 0.5);
+    ctx.moveTo(0, -size * 0.75);
+    ctx.lineTo(0, size * 0.8);
+  } else if (kind === 2) {
+    // Crescent arc + dot-bar
+    ctx.arc(0, 0, size * 0.65, -Math.PI * 0.75, Math.PI * 0.75);
+    ctx.moveTo(-size * 0.25, -size * 0.3);
+    ctx.lineTo(size * 0.45, 0);
+    ctx.lineTo(-size * 0.25, size * 0.3);
+  } else {
+    // Tri-bar arcane sigil
+    ctx.moveTo(-size * 0.6, -size * 0.55);
+    ctx.lineTo(size * 0.6, -size * 0.55);
+    ctx.moveTo(-size * 0.4, 0);
+    ctx.lineTo(size * 0.4, 0);
+    ctx.moveTo(-size * 0.6, size * 0.55);
+    ctx.lineTo(size * 0.6, size * 0.55);
+  }
+  ctx.stroke();
+}
+
+function drawRotatingStructures(ctx, width, height, time, palette, ruins, quality) {
+  const cx = width * 0.5;
+  const cy = height * 0.5;
+  const minDim = Math.min(width, height);
+  const pulse = 0.5 + 0.5 * Math.sin(time * 0.9);
+
+  // Outer arcane astrolabe ring
+  const rOuter = minDim * 0.385;
+  ctx.save();
+  ctx.translate(cx, cy);
+  ctx.rotate(time * 0.032);
+
+  // Broken arc segments
+  ctx.strokeStyle = rgba(palette.glow, 0.1 + pulse * 0.03);
+  ctx.lineWidth = 1.25;
+  for (let i = 0; i < 4; i++) {
+    const start = (i * Math.PI) / 2 + 0.16;
+    const end = ((i + 1) * Math.PI) / 2 - 0.16;
+    ctx.beginPath();
+    ctx.arc(0, 0, rOuter, start, end);
+    ctx.stroke();
+
+    // Subtle outer companion hairline
+    ctx.strokeStyle = rgba(palette.petal, 0.055);
+    ctx.lineWidth = 0.8;
+    ctx.beginPath();
+    ctx.arc(0, 0, rOuter + 7, start + 0.08, end - 0.08);
+    ctx.stroke();
+    ctx.strokeStyle = rgba(palette.glow, 0.1 + pulse * 0.03);
+    ctx.lineWidth = 1.25;
+  }
+
+  // Cardinal diamond nodes + rune glyphs along ring
+  const glyphCount = quality === 'high' ? 8 : 4;
+  ctx.strokeStyle = rgba(palette.petal, 0.12);
+  ctx.lineWidth = 0.95;
+  for (let i = 0; i < glyphCount; i++) {
+    const a = (i / glyphCount) * Math.PI * 2;
+    ctx.save();
+    ctx.rotate(a);
+    ctx.translate(0, -rOuter);
+    drawRuneGlyph(ctx, i % 4, 6.5);
+    ctx.restore();
+  }
+  ctx.restore();
+
+  // Inner counter-rotating harmonic ring
+  const rInner = minDim * 0.225;
+  ctx.save();
+  ctx.translate(cx, cy);
+  ctx.rotate(-time * 0.052);
+  ctx.strokeStyle = rgba(palette.petal, 0.085);
+  ctx.lineWidth = 1;
+  ctx.setLineDash([14, 10]);
+  ctx.beginPath();
+  ctx.arc(0, 0, rInner, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.setLineDash([]);
+
+  // Inscribed subtle hexagonal geometry
+  if (quality === 'high') {
+    ctx.strokeStyle = rgba(palette.glow, 0.055);
+    ctx.lineWidth = 0.85;
+    ctx.beginPath();
+    for (let i = 0; i < 6; i++) {
+      const a = (i / 6) * Math.PI * 2;
+      const x = Math.cos(a) * rInner;
+      const y = Math.sin(a) * rInner;
+      if (i === 0) ctx.moveTo(x, y);
+      else ctx.lineTo(x, y);
+    }
+    ctx.closePath();
+    ctx.stroke();
+  }
+
+  // 3 orbital harmonic nodes
+  ctx.fillStyle = rgba(palette.petal, 0.16);
+  for (let i = 0; i < 3; i++) {
+    const a = (i / 3) * Math.PI * 2;
+    ctx.beginPath();
+    ctx.arc(Math.cos(a) * rInner, Math.sin(a) * rInner, 2.5, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.restore();
+
+  // Floating ruin shards
+  const ruinCount = quality === 'high' ? ruins.length : Math.min(3, ruins.length);
+  for (let i = 0; i < ruinCount; i++) {
+    const ruin = ruins[i];
+    const angle = ruin.baseAngle + time * ruin.orbitSpeed;
+    const rx = cx + Math.cos(angle) * minDim * ruin.distNorm * 1.18;
+    const ry = cy + Math.sin(angle) * minDim * ruin.distNorm * 0.92;
+
+    ctx.save();
+    ctx.translate(rx, ry);
+    ctx.rotate(ruin.rot0 + time * ruin.spin);
+
+    ctx.fillStyle = rgba(palette.monolith, 0.68);
+    ctx.beginPath();
+    for (let v = 0; v < ruin.verts.length; v++) {
+      const [vx, vy] = ruin.verts[v];
+      if (v === 0) ctx.moveTo(vx, vy);
+      else ctx.lineTo(vx, vy);
+    }
+    ctx.closePath();
+    ctx.fill();
+
+    // Subtle rim and etched energy seam
+    ctx.strokeStyle = rgba(palette.glow, 0.14);
+    ctx.lineWidth = 1;
+    ctx.stroke();
+
+    ctx.strokeStyle = rgba(palette.petal, 0.14);
+    ctx.lineWidth = 0.75;
+    ctx.beginPath();
+    ctx.moveTo(ruin.verts[0][0] * 0.55, ruin.verts[0][1] * 0.55);
+    ctx.lineTo(ruin.verts[2][0] * 0.55, ruin.verts[2][1] * 0.55);
+    ctx.stroke();
+    ctx.restore();
+  }
+}
+
+function drawSpatialRifts(ctx, time, palette, rifts, quality) {
+  const count = quality === 'high' ? rifts.length : Math.min(1, rifts.length);
+  for (let i = 0; i < count; i++) {
+    const rift = rifts[i];
+    const pulse = 0.5 + 0.5 * Math.sin(time * 1.55 + rift.phase);
+
+    ctx.save();
+    ctx.translate(rift.x, rift.y);
+    ctx.rotate(rift.angle);
+
+    // Build closed fissure silhouette
+    const pts = rift.pts;
+    const traceFissure = (scaleW) => {
+      ctx.beginPath();
+      for (let k = 0; k < pts.length; k++) {
+        const p = pts[k];
+        const x = p.along;
+        const y = p.jitter - p.halfW * scaleW;
+        if (k === 0) ctx.moveTo(x, y);
+        else ctx.lineTo(x, y);
+      }
+      for (let k = pts.length - 1; k >= 0; k--) {
+        const p = pts[k];
+        ctx.lineTo(p.along, p.jitter + p.halfW * scaleW);
+      }
+      ctx.closePath();
+    };
+
+    // Soft outer rift aura
+    traceFissure(1.65);
+    ctx.fillStyle = rgba(palette.glow, 0.045 + pulse * 0.03);
+    ctx.fill();
+
+    // Dark void tear interior
+    traceFissure(0.95);
+    ctx.fillStyle = 'rgba(2,1,6,0.78)';
+    ctx.fill();
+
+    // Luminous fracture rim
+    ctx.strokeStyle = rgba(palette.glow, 0.18 + pulse * 0.09);
+    ctx.lineWidth = 1.6;
+    ctx.stroke();
+
+    // Fine bright center filament
+    ctx.strokeStyle = rgba(palette.petal, 0.16 + pulse * 0.12);
+    ctx.lineWidth = 0.8;
+    ctx.beginPath();
+    for (let k = 0; k < pts.length; k++) {
+      const p = pts[k];
+      if (k === 0) ctx.moveTo(p.along, p.jitter);
+      else ctx.lineTo(p.along, p.jitter);
+    }
+    ctx.stroke();
+    ctx.restore();
+  }
+}
+
+function drawVoidCreatures(ctx, width, height, time, palette, creatures, quality) {
+  const count = quality === 'high' ? creatures.length : Math.min(1, creatures.length);
+  for (let i = 0; i < count; i++) {
+    const c = creatures[i];
+    const progress = (c.phase + time * c.speed) % 1;
+    const span = width + 360;
+    const x = c.dir > 0 ? -180 + progress * span : width + 180 - progress * span;
+    const y = height * c.yNorm + Math.sin(progress * Math.PI * 2 + i) * height * c.amp;
+    const slope = Math.cos(progress * Math.PI * 2 + i) * 0.16 * c.dir;
+
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.scale(c.dir * c.scale, c.scale);
+    ctx.rotate(slope);
+
+    const flap = Math.sin(time * 1.15 + i * 2.1) * 14;
+    // Ultra-faint abyssal manta/leviathan silhouette
+    ctx.fillStyle = rgba(palette.monolith, 0.28);
+    ctx.strokeStyle = rgba(palette.glow, 0.055);
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(54, 0);
+    ctx.bezierCurveTo(28, -14, 4, -46 - flap, -26, -34 - flap * 0.5);
+    ctx.bezierCurveTo(-10, -14, -18, -6, -42, 0);
+    ctx.bezierCurveTo(-18, 6, -10, 14, -26, 34 + flap * 0.5);
+    ctx.bezierCurveTo(4, 46 + flap, 28, 14, 54, 0);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // Gently undulating trailing tendrils
+    ctx.strokeStyle = rgba(palette.petal, 0.048);
+    ctx.lineWidth = 1.1;
+    for (let t = -1; t <= 1; t++) {
+      const baseY = t * 9;
+      ctx.beginPath();
+      ctx.moveTo(-36, baseY);
+      const wave1 = Math.sin(time * 1.4 + t) * 8;
+      const wave2 = Math.sin(time * 1.4 + t - 1.3) * 14;
+      ctx.bezierCurveTo(-68, baseY + wave1, -104, baseY + wave2, -138, baseY - wave1 * 0.7);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+}
+
+function drawTwinkleStars(ctx, time, palette, twinkleStars) {
+  for (let i = 0; i < twinkleStars.length; i++) {
+    const s = twinkleStars[i];
+    const pulse = 0.5 + 0.5 * Math.sin(time * s.speed + s.phase);
+    if (pulse < 0.25) continue;
+    const a = (pulse - 0.25) * 0.32;
+    ctx.fillStyle = rgba(palette.petal, a);
+    ctx.beginPath();
+    ctx.arc(s.x, s.y, s.r * (0.65 + pulse * 0.45), 0, Math.PI * 2);
+    ctx.fill();
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Dynamic Energy Boundary (Chamfered Frame, Corner Pylons, Flowing Light)
+// ---------------------------------------------------------------------------
+
+function buildChamferPoints(x, y, w, h, c) {
+  return [
+    [x + c, y],
+    [x + w - c, y],
+    [x + w, y + c],
+    [x + w, y + h - c],
+    [x + w - c, y + h],
+    [x + c, y + h],
+    [x, y + h - c],
+    [x, y + c],
+  ];
+}
+
+function tracePoly(ctx, pts) {
+  ctx.beginPath();
+  ctx.moveTo(pts[0][0], pts[0][1]);
+  for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i][0], pts[i][1]);
+  ctx.closePath();
+}
+
+function samplePerimeter(pts, dist) {
+  const n = pts.length;
+  let total = 0;
+  const segLens = [];
+  for (let i = 0; i < n; i++) {
+    const a = pts[i];
+    const b = pts[(i + 1) % n];
+    const l = Math.hypot(b[0] - a[0], b[1] - a[1]);
+    segLens.push(l);
+    total += l;
+  }
+  let d = ((dist % total) + total) % total;
+  for (let i = 0; i < n; i++) {
+    if (d <= segLens[i]) {
+      const t = segLens[i] > 0 ? d / segLens[i] : 0;
+      const a = pts[i];
+      const b = pts[(i + 1) % n];
+      return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
+    }
+    d -= segLens[i];
+  }
+  return pts[0];
+}
+
+function drawEnergyBoundary(ctx, width, height, time, palette, quality) {
+  const m = 12;
+  const c = 26;
+  const w = width - m * 2;
+  const h = height - m * 2;
+  const pts = buildChamferPoints(m, m, w, h, c);
+  const pulse = 0.5 + 0.5 * Math.sin(time * 1.45);
+
+  ctx.save();
+  // Outer soft energy aura
+  tracePoly(ctx, pts);
+  ctx.strokeStyle = rgba(palette.glow, 0.065 + pulse * 0.035);
+  ctx.lineWidth = 7;
+  ctx.stroke();
+
+  // Main energy perimeter line
+  tracePoly(ctx, pts);
+  ctx.strokeStyle = rgba(palette.glow, 0.28 + pulse * 0.1);
+  ctx.lineWidth = 1.6;
+  ctx.stroke();
+
+  // Subtle inner recessed hairline
+  const innerPts = buildChamferPoints(m + 4, m + 4, w - 8, h - 8, c - 2);
+  tracePoly(ctx, innerPts);
+  ctx.strokeStyle = rgba(palette.petal, 0.08 + pulse * 0.03);
+  ctx.lineWidth = 0.8;
+  ctx.stroke();
+
+  // Traveling energy light pulses along the perimeter (high & medium)
+  if (quality !== 'low') {
+    const perimeter = 2 * (w + h - 4 * c) + 4 * c * Math.SQRT2;
+    const streamCount = quality === 'high' ? 2 : 1;
+    const speed = 155;
+    const trailLen = 110;
+    const steps = 6;
+    ctx.lineCap = 'round';
+    for (let s = 0; s < streamCount; s++) {
+      const head = (time * speed + (s * perimeter) / streamCount) % perimeter;
+      for (let k = 0; k < steps; k++) {
+        const d0 = head - (k / steps) * trailLen;
+        const d1 = head - ((k + 1) / steps) * trailLen;
+        const p0 = samplePerimeter(pts, d0);
+        const p1 = samplePerimeter(pts, d1);
+        const fade = 1 - k / steps;
+        ctx.strokeStyle = k === 0
+          ? rgba(palette.petal, 0.58 * fade)
+          : rgba(palette.glow, 0.38 * fade);
+        ctx.lineWidth = 1.4 + fade * 1.6;
+        ctx.beginPath();
+        ctx.moveTo(p0[0], p0[1]);
+        ctx.lineTo(p1[0], p1[1]);
+        ctx.stroke();
+      }
+    }
+  }
+
+  // Four corner architectural pylons (chamfered brackets + pulsing core nodes)
+  const cornerConfigs = [
+    { x: m, y: m, sx: 1, sy: 1 },
+    { x: width - m, y: m, sx: -1, sy: 1 },
+    { x: width - m, y: height - m, sx: -1, sy: -1 },
+    { x: m, y: height - m, sx: 1, sy: -1 },
+  ];
+  for (let i = 0; i < cornerConfigs.length; i++) {
+    const cc = cornerConfigs[i];
+    const nodePulse = 0.5 + 0.5 * Math.sin(time * 2.1 + i * 1.57);
+    ctx.save();
+    ctx.translate(cc.x, cc.y);
+    ctx.scale(cc.sx, cc.sy);
+
+    // Dark geometric bracket plate tucked in the chamfered corner
+    ctx.fillStyle = rgba(palette.monolith, 0.85);
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.lineTo(c + 18, 0);
+    ctx.lineTo(c + 10, 6);
+    ctx.lineTo(c, 6);
+    ctx.lineTo(6, c);
+    ctx.lineTo(6, c + 10);
+    ctx.lineTo(0, c + 18);
+    ctx.closePath();
+    ctx.fill();
+
+    // Crisp illuminated corner flange
+    ctx.strokeStyle = rgba(palette.petal, 0.34 + nodePulse * 0.14);
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.moveTo(c + 24, 0);
+    ctx.lineTo(c, 0);
+    ctx.lineTo(0, c);
+    ctx.lineTo(0, c + 24);
+    ctx.stroke();
+
+    // Small diamond energy node inside the corner bezel
+    const nx = 10;
+    const ny = 10;
+    ctx.fillStyle = rgba(palette.petal, 0.32 + nodePulse * 0.25);
+    ctx.beginPath();
+    ctx.moveTo(nx, ny - 3.5);
+    ctx.lineTo(nx + 3.5, ny);
+    ctx.lineTo(nx, ny + 3.5);
+    ctx.lineTo(nx - 3.5, ny);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+  }
+
+  // Subtle cardinal midpoint anchors
+  ctx.strokeStyle = rgba(palette.petal, 0.22);
+  ctx.lineWidth = 1.2;
+  const cx = width * 0.5;
+  const cy = height * 0.5;
+  ctx.beginPath();
+  // Top & bottom
+  ctx.moveTo(cx - 18, m); ctx.lineTo(cx + 18, m);
+  ctx.moveTo(cx - 18, height - m); ctx.lineTo(cx + 18, height - m);
+  // Left & right
+  ctx.moveTo(m, cy - 18); ctx.lineTo(m, cy + 18);
+  ctx.moveTo(width - m, cy - 18); ctx.lineTo(width - m, cy + 18);
+  ctx.stroke();
+  ctx.restore();
+}
+
+// ---------------------------------------------------------------------------
+// Foreground Defocused Dust & Petals (cached soft sprites)
+// ---------------------------------------------------------------------------
+
+function getForegroundSprites(biome, palette) {
+  const key = biomeCacheKey(biome);
+  if (fgSpriteCache.petal && fgSpriteCache.key === key) return fgSpriteCache;
+
+  // Soft defocused dust bokeh orb (40x40)
+  const dust = createOffscreenCanvas(40, 40);
+  if (dust) {
+    const dctx = dust.getContext('2d');
+    if (dctx) {
+      const g = dctx.createRadialGradient(20, 20, 2, 20, 20, 19);
+      g.addColorStop(0, rgba(palette.petal, 0.75));
+      g.addColorStop(0.45, rgba(palette.glow, 0.32));
+      g.addColorStop(1, 'rgba(0,0,0,0)');
+      dctx.fillStyle = g;
+      dctx.fillRect(0, 0, 40, 40);
+    }
+  }
+
+  // Soft defocused foreground petal (48x48)
+  const petal = createOffscreenCanvas(48, 48);
+  if (petal) {
+    const pctx = petal.getContext('2d');
+    if (pctx) {
+      pctx.save();
+      pctx.translate(24, 24);
+      pctx.rotate(0.5);
+      // Layered translucent petals emulate optical defocus without filter blur
+      const layers = [
+        { s: 1.28, a: 0.14, col: palette.glow },
+        { s: 1.05, a: 0.24, col: palette.petal },
+        { s: 0.82, a: 0.36, col: palette.petal },
+      ];
+      for (const layer of layers) {
+        pctx.save();
+        pctx.scale(layer.s, layer.s);
+        pctx.fillStyle = rgba(layer.col, layer.a);
+        pctx.beginPath();
+        pctx.moveTo(0, -14);
+        pctx.bezierCurveTo(10, -5, 9, 8, 0, 14);
+        pctx.bezierCurveTo(-9, 8, -10, -5, 0, -14);
+        pctx.fill();
+        pctx.restore();
+      }
+      pctx.restore();
+    }
+  }
+
+  fgSpriteCache = { key, petal, dust };
+  return fgSpriteCache;
+}
+
+const FOREGROUND_MOTES = [
+  { x0: 0.08, y0: 0.15, vx: 11, vy: 8, size: 34, spin: 0.16, kind: 'petal', alpha: 0.09 },
+  { x0: 0.88, y0: 0.22, vx: -9, vy: 10, size: 30, spin: -0.14, kind: 'dust', alpha: 0.085 },
+  { x0: 0.14, y0: 0.82, vx: 8, vy: -7, size: 38, spin: 0.12, kind: 'petal', alpha: 0.085 },
+  { x0: 0.91, y0: 0.78, vx: -10, vy: -6, size: 32, spin: -0.18, kind: 'petal', alpha: 0.09 },
+  { x0: 0.52, y0: 0.06, vx: 7, vy: 6, size: 28, spin: 0.1, kind: 'dust', alpha: 0.07 },
+  { x0: 0.44, y0: 0.92, vx: -8, vy: -5, size: 36, spin: -0.11, kind: 'petal', alpha: 0.075 },
+  { x0: 0.26, y0: 0.38, vx: 6, vy: 7, size: 26, spin: 0.15, kind: 'dust', alpha: 0.065 },
+  { x0: 0.76, y0: 0.48, vx: -7, vy: 6, size: 28, spin: -0.13, kind: 'dust', alpha: 0.065 },
+];
+
+// ---------------------------------------------------------------------------
+// Public Draw API
+// ---------------------------------------------------------------------------
+
+export function drawBackdrop(ctx, world, biome) {
+  const width = Math.max(1, Math.round(world?.width || 1280));
+  const height = Math.max(1, Math.round(world?.height || 720));
+  const time = Number(world?.time) || 0;
+  const quality = resolveQuality(world);
+  const palette = buildPalette(biome);
+
+  // Overscan fill so screen shake never reveals unrendered edges
+  ctx.fillStyle = rgba(palette.abyss, 1);
+  ctx.fillRect(-24, -24, width + 48, height + 48);
+
+  const cached = getStaticLayer(width, height, biome, palette, quality);
+  if (cached && cached.canvas) {
+    ctx.drawImage(cached.canvas, 0, 0);
+  }
+
+  // Drifting nebula overlay (high & medium)
+  if (quality !== 'low') {
+    const neb = getDriftingNebula(width, height, biome, palette);
+    if (neb) {
+      const dx = Math.sin(time * 0.08) * 22;
+      const dy = Math.cos(time * 0.065) * 16;
+      ctx.save();
+      ctx.globalAlpha = quality === 'high' ? 0.42 : 0.28;
+      ctx.drawImage(neb, dx - 24, dy - 18, width + 48, height + 36);
+      ctx.restore();
+    }
+  }
+
+  // Dynamic midground layers
+  const meta = cached?.meta;
+  if (meta && quality !== 'low') {
+    if (quality === 'high') {
+      drawTwinkleStars(ctx, time, palette, meta.twinkleStars);
+    }
+    drawVoidCreatures(ctx, width, height, time, palette, meta.creatures, quality);
+    drawSpatialRifts(ctx, time, palette, meta.rifts, quality);
+    drawRotatingStructures(ctx, width, height, time, palette, meta.ruins, quality);
+  }
+
+  // Dynamic energy boundary (always drawn; flowing light disabled on low)
+  drawEnergyBoundary(ctx, width, height, time, palette, quality);
+}
+
+export function drawForeground(ctx, world, biome) {
+  const quality = resolveQuality(world);
+  if (quality === 'low') return;
+
+  const width = Math.max(1, Math.round(world?.width || 1280));
+  const height = Math.max(1, Math.round(world?.height || 720));
+  const time = Number(world?.time) || 0;
+  const palette = buildPalette(biome);
+  const sprites = getForegroundSprites(biome, palette);
+  if (!sprites.petal && !sprites.dust) return;
+
+  const count = quality === 'high' ? FOREGROUND_MOTES.length : 4;
+  const cx = width * 0.5;
+  const cy = height * 0.5;
+  const maxDist = Math.hypot(cx, cy) || 1;
+  const pad = 48;
+
+  for (let i = 0; i < count; i++) {
+    const m = FOREGROUND_MOTES[i];
+    const spanW = width + pad * 2;
+    const spanH = height + pad * 2;
+    const x = ((((m.x0 * width + time * m.vx + Math.sin(time * 0.4 + i) * 18) + pad) % spanW) + spanW) % spanW - pad;
+    const y = ((((m.y0 * height + time * m.vy + Math.cos(time * 0.35 + i) * 14) + pad) % spanH) + spanH) % spanH - pad;
+
+    // Attenuate opacity near center of arena so foreground never obscures combat
+    const distRatio = Math.min(1, Math.hypot(x - cx, y - cy) / (maxDist * 0.72));
+    const alpha = m.alpha * (0.35 + 0.65 * distRatio);
+    const img = m.kind === 'petal' ? sprites.petal : sprites.dust;
+    if (!img) continue;
+
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    ctx.translate(x, y);
+    if (m.kind === 'petal') ctx.rotate(time * m.spin + i * 1.1);
+    ctx.drawImage(img, -m.size * 0.5, -m.size * 0.5, m.size, m.size);
+    ctx.restore();
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Adaptive Frame-Rate Quality Monitor (used by main.js)
+// ---------------------------------------------------------------------------
+
+export class QualityMonitor {
+  constructor({
+    initial = 'high',
+    downgradeMs = 24,
+    upgradeMs = 17.5,
+    downgradeHoldSec = 2.0,
+    upgradeHoldSec = 8.0,
+    cooldownSec = 5.0,
+  } = {}) {
+    this.level = QUALITY_LEVELS.includes(initial) ? initial : 'high';
+    this.downgradeMs = downgradeMs;
+    this.upgradeMs = upgradeMs;
+    this.downgradeHoldSec = downgradeHoldSec;
+    this.upgradeHoldSec = upgradeHoldSec;
+    this.cooldownSec = cooldownSec;
+    this.emaMs = 16.67;
+    this.slowSec = 0;
+    this.fastSec = 0;
+    this.cooldown = 0;
+  }
+
+  sample(frameMs) {
+    // Ignore tab switches, pauses, or invalid deltas
+    if (!Number.isFinite(frameMs) || frameMs <= 0 || frameMs > 250) return null;
+    const dtSec = frameMs / 1000;
+    this.emaMs = this.emaMs * 0.9 + frameMs * 0.1;
+
+    if (this.cooldown > 0) {
+      this.cooldown = Math.max(0, this.cooldown - dtSec);
+      return null;
+    }
+
+    const idx = QUALITY_LEVELS.indexOf(this.level);
+    if (this.emaMs > this.downgradeMs && idx > 0) {
+      this.slowSec += dtSec;
+      this.fastSec = 0;
+      if (this.slowSec >= this.downgradeHoldSec) {
+        this.level = QUALITY_LEVELS[idx - 1];
+        this.slowSec = 0;
+        this.cooldown = this.cooldownSec;
+        return this.level;
+      }
+    } else if (this.emaMs < this.upgradeMs && idx < QUALITY_LEVELS.length - 1) {
+      this.fastSec += dtSec;
+      this.slowSec = 0;
+      if (this.fastSec >= this.upgradeHoldSec) {
+        this.level = QUALITY_LEVELS[idx + 1];
+        this.fastSec = 0;
+        this.cooldown = this.cooldownSec;
+        return this.level;
+      }
+    } else {
+      this.slowSec = Math.max(0, this.slowSec - dtSec * 0.5);
+      this.fastSec = Math.max(0, this.fastSec - dtSec * 0.5);
+    }
+    return null;
+  }
+}
