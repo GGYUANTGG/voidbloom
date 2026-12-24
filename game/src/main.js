@@ -3,18 +3,18 @@
 // pause, game over and victory. Simulation runs at a fixed 60 Hz step so a
 // run plays the same on every display.
 
-import { VIEW, RUN } from './config.js';
-import { Input } from './input.js';
-import { sound } from './audio.js';
-import { createWorld, startRun, beginWave, updateWorld, updateAmbient, seedAmbient } from './world.js';
-import { updateEnemies, spawnEnemy } from './enemies.js';
-import { drawWorld } from './render.js';
-import { setQuality, getQuality, isQualityLocked, QualityMonitor } from './backdrop.js';
-import { drawHud } from './hud.js';
-import { drawTitle, drawPause, drawLevelUp, drawGameOver, drawVictory } from './screens.js';
-import { rollChoices, applyChoice } from './upgrades.js';
-import { setupShot } from './shots.js';
-import { rng } from './random.js';
+import { VIEW, RUN } from './config.js?v=20261225c';
+import { Input } from './input.js?v=20261225c';
+import { sound } from './audio.js?v=20261225c';
+import { createWorld, startRun, beginWave, updateWorld, updateAmbient, seedAmbient } from './world.js?v=20261225c';
+import { updateEnemies, spawnEnemy } from './enemies.js?v=20261225c';
+import { drawWorld } from './render.js?v=20261225c';
+import { setQuality, getQuality, isQualityLocked, QualityMonitor } from './backdrop.js?v=20261225c';
+import { drawHud } from './hud.js?v=20261225c';
+import { drawTitle, drawPause, drawLevelUp, drawGameOver, drawVictory } from './screens.js?v=20261225c';
+import { rollChoices, applyChoice } from './upgrades.js?v=20261225c';
+import { setupShot } from './shots.js?v=20261225c';
+import { rng } from './random.js?v=20261225c';
 
 const canvas = document.getElementById('game');
 const ctx = canvas.getContext('2d');

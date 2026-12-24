@@ -2,9 +2,9 @@
 // Nova Missiles, orbiting Wraith Blades and the chaining Arc Coil. Firing,
 // bullet flight and bullet-vs-enemy hits all live here.
 
-import { rng } from './random.js';
-import { damageEnemy } from './enemies.js';
-import { sound } from './audio.js';
+import { rng } from './random.js?v=20261225c';
+import { damageEnemy } from './enemies.js?v=20261225c';
+import { sound } from './audio.js?v=20261225c';
 
 export const WEAPONS = {
   pulse: { name: 'Pulse Blaster', color: '#fde68a', maxLevel: 5 },

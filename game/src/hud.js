@@ -2,8 +2,8 @@
 // the dash cooldown, carried weapons and the wave banner. Drawn on canvas so
 // screenshots show the full game, chrome and all.
 
-import { WEAPONS } from './weapons.js';
-import { biomeForWave } from './world.js';
+import { WEAPONS } from './weapons.js?v=20261225c';
+import { biomeForWave } from './world.js?v=20261225c';
 
 // Angled crystal-frame bar: slanted ends, dark glass track, gradient fill
 // with segment ticks, bright leading edge. No plain rectangles.
