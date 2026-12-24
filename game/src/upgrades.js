@@ -2,8 +2,8 @@
 // weapon the Warden already carries, or a passive boon. The draft always
 // offers three distinct cards, preferring choices that are not maxed out.
 
-import { rng } from './random.js?v=20261225e';
-import { WEAPONS, giveWeapon } from './weapons.js?v=20261225e';
+import { rng } from './random.js?v=20261225f';
+import { WEAPONS, giveWeapon } from './weapons.js?v=20261225f';
 
 export const PASSIVES = {
   swift: { name: 'Swift Petals', describe: () => '+12% move speed', apply: (p) => { p.speedBonus += 0.12; } },

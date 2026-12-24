@@ -2,8 +2,8 @@
 // behaviour, plus the Hollow Bloom boss with three phases: radial petal
 // bursts, minion blooms and a charging slam.
 
-import { rng } from './random.js?v=20261225e';
-import { sound } from './audio.js?v=20261225e';
+import { rng } from './random.js?v=20261225f';
+import { sound } from './audio.js?v=20261225f';
 
 export const ENEMY_KINDS = {
   drifter: { hp: 18, speed: 74, radius: 15, damage: 10, score: 10, xp: 1, sprite: 'drifter' },
@@ -185,6 +185,7 @@ function updateBoss(world, boss, dt) {
 export function damageEnemy(world, enemy, amount, angle, knockback = 130) {
   enemy.hp -= amount;
   enemy.flash = 1;
+  enemy.hitAngle = angle;
   if (!enemy.isBoss) {
     enemy.knockX += Math.cos(angle) * knockback;
     enemy.knockY += Math.sin(angle) * knockback;

@@ -2,8 +2,8 @@
 // blooms. Particles are plain data in one array, recycled in place, and drawn
 // as pre-rendered glow sprites so big bursts stay cheap.
 
-import { rng } from './random.js?v=20261225e';
-import { sprites } from './sprites.js?v=20261225e';
+import { rng } from './random.js?v=20261225f';
+import { sprites } from './sprites.js?v=20261225f';
 
 const MAX_PARTICLES = 900;
 

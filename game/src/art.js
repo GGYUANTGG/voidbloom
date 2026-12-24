@@ -7,8 +7,8 @@
 // violet-magenta-organic with one accent hue per kind. Backgrounds stay
 // darker and less saturated than anything that can hurt you.
 
-import { sprite, spriteWhite } from './painted.js?v=20261225e';
-import { drawRiggedPlayer, drawRiggedDrifter, drawRiggedDarter } from './rigged.js?v=20261225e';
+import { sprite, spriteWhite } from './painted.js?v=20261225f';
+import { drawRiggedPlayer, drawRiggedDrifter, drawRiggedDarter, drawRiggedSpitter, drawRiggedWeaver, drawRiggedBrute, drawRiggedBoss } from './rigged.js?v=20261225f';
 
 let lastDrawT = 0;
 function frameDt(world) {
@@ -648,6 +648,10 @@ const KIND_ART = {
 export function drawEnemyBody(ctx, world, enemy) {
   if (enemy.kind === 'drifter' && drawRiggedDrifter(ctx, world, enemy, frameDt(world), { flash: enemy.flash })) return;
   if (enemy.kind === 'darter' && drawRiggedDarter(ctx, world, enemy, frameDt(world), { flash: enemy.flash })) return;
+  if (enemy.kind === 'spitter' && drawRiggedSpitter(ctx, world, enemy, frameDt(world), { flash: enemy.flash })) return;
+  if (enemy.kind === 'weaver' && drawRiggedWeaver(ctx, world, enemy, frameDt(world), { flash: enemy.flash })) return;
+  if (enemy.kind === 'brute' && drawRiggedBrute(ctx, world, enemy, frameDt(world), { flash: enemy.flash })) return;
+  if (enemy.kind === 'boss' && drawRiggedBoss(ctx, world, enemy, frameDt(world), { flash: enemy.flash })) return;
   const frame = SPRITE_FRAME[enemy.kind];
   if (frame && sprite(enemy.kind)) {
     const t = world.time;
@@ -719,4 +723,35 @@ export function drawBolt(ctx, bullet, friendly) {
   ctx.arc(len * 0.25, 0, bullet.radius * 0.42, 0, TAU);
   ctx.fill();
   ctx.restore();
+}
+
+// Death disassembly: sectors of the painted body separate, spin, dissolve.
+export function drawDeathParts(ctx, world) {
+  if (!world.deaths) return;
+  const dt = frameDt(world);
+  for (let i = world.deaths.length - 1; i >= 0; i--) {
+    const d = world.deaths[i];
+    d.life -= dt;
+    if (d.life <= 0) { world.deaths.splice(i, 1); continue; }
+    d.x += d.vx * dt; d.y += d.vy * dt;
+    d.vx *= 0.92; d.vy *= 0.92;
+    d.angle += d.spin * dt;
+    const img = sprite(d.kind);
+    if (!img) continue;
+    const frac = d.life / d.maxLife;
+    ctx.save();
+    ctx.translate(d.x, d.y);
+    ctx.globalAlpha = Math.min(1, frac * 1.6);
+    ctx.rotate(d.angle);
+    const half = d.size;
+    const a0 = (d.sector / d.sectors) * TAU;
+    const a1 = ((d.sector + 1) / d.sectors) * TAU;
+    ctx.beginPath();
+    ctx.arc(0, 0, half, a0, a1);
+    ctx.lineTo(0, 0);
+    ctx.closePath();
+    ctx.clip();
+    ctx.drawImage(img, -half, -half, half * 2, half * 2);
+    ctx.restore();
+  }
 }

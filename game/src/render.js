@@ -2,11 +2,11 @@
 // hearts, lightning zaps, bullets, the brood, the Warden and the weather of
 // falling petals. Screen shake is applied here, around the whole scene.
 
-import { sprites, PETAL_BY_BIOME } from './sprites.js?v=20261225e';
-import { drawPlayerBody, drawEnemyBody, drawBolt } from './art.js?v=20261225e';
-import { drawBackdrop, drawForeground } from './backdrop.js?v=20261225e';
-import { biomeForWave } from './world.js?v=20261225e';
-import { rng } from './random.js?v=20261225e';
+import { sprites, PETAL_BY_BIOME } from './sprites.js?v=20261225f';
+import { drawPlayerBody, drawEnemyBody, drawBolt, drawDeathParts } from './art.js?v=20261225f';
+import { drawBackdrop, drawForeground } from './backdrop.js?v=20261225f';
+import { biomeForWave } from './world.js?v=20261225f';
+import { rng } from './random.js?v=20261225f';
 
 let vignette = null;
 let vignetteKey = '';
@@ -97,6 +97,7 @@ export function drawWorld(ctx, world) {
     ctx.restore();
   }
 
+  drawDeathParts(ctx, world);
   for (const enemy of world.enemies) {
     drawEnemyBody(ctx, world, enemy);
     if (!enemy.isBoss && enemy.hp < enemy.maxHp) {

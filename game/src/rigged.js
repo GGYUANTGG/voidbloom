@@ -2,7 +2,7 @@
 // ribbons) that move relative to each other — petals open on their own
 // pivots, jellyfish tentacles are verlet chains, armor plates hinge.
 // Whole-image translation/rotation only places the rig; it is not the motion.
-import { sprite, spriteWhite } from './painted.js?v=20261225e';
+import { sprite, spriteWhite } from './painted.js?v=20261225f';
 
 const TAU = Math.PI * 2;
 export const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -327,6 +327,192 @@ export function drawRiggedDarter(ctx, world, e, dt, opts = {}) {
   ctx.save();
   ctx.translate(e.x, e.y);
   flashOverlay(ctx, 'darter', size, heading, opts.flash ?? 0);
+  ctx.restore();
+  return true;
+}
+
+// ---------- Spitter: venom sac beast ----------
+export function drawRiggedSpitter(ctx, world, e, dt, opts = {}) {
+  const img = sprite('spitter');
+  if (!img) return false;
+  const rig = rigState(e);
+  rig.t += dt;
+  const speed = trackVelocity(rig, e, dt);
+  const size = e.radius * 2 * 2.7;
+  const heading = rig.heading;
+  // charge from fireTimer: sac inflates, then recoil spring on shot
+  const charge = e.fireTimer !== undefined && e.fireTimer < 0.6
+    ? 1 - e.fireTimer / 0.6 : 0;
+  if (rig.lastFire !== undefined && e.fireTimer > rig.lastFire + 0.5) rig.plate.kick(-9);
+  rig.lastFire = e.fireTimer;
+  const recoil = rig.plate.step(0, dt);
+  const breathe = 1 + Math.sin(rig.t * Math.PI) * 0.05; // 2s cycle
+  const sac = breathe * (1 + charge * 0.2) + recoil * 0.03;
+
+  ctx.save();
+  ctx.translate(e.x, e.y);
+  ctx.rotate(heading);
+  // root tendrils: alternating crawl
+  for (let i = 0; i < 6; i++) {
+    const side = i % 2 ? 1 : -1;
+    const phase = Math.sin(rig.t * 9 + i * Math.PI) * (speed > 10 ? 0.35 : 0.1);
+    crop(ctx, img, 0.05 + i * 0.13, 0.62, 0.16, 0.38,
+      -size * 0.28 + Math.cos(phase) * size * 0.05,
+      side * size * (0.22 + (i >> 1) * 0.1) + Math.sin(phase) * size * 0.06,
+      size * 0.34, size * 0.4, side * (0.7 + phase * 0.4));
+  }
+  // sac body with liquid lag: inner layer offsets against movement
+  ctx.save();
+  ctx.scale(sac, 2 - sac > 0.8 ? 1 / Math.sqrt(sac) : 1);
+  ctx.rotate(Math.sin(rig.t * 2.2) * 0.07);
+  crop(ctx, img, 0.08, 0.08, 0.72, 0.72, 0, 0, size * 0.92, size * 0.92);
+  crop(ctx, img, 0.3, 0.3, 0.4, 0.4,
+    rig.lagX * 0.9, rig.lagY * 0.9, size * 0.5, size * 0.5, rig.t * 0.5);
+  ctx.restore();
+  // bone nozzle aims and recoils
+  crop(ctx, img, 0.62, 0.34, 0.38, 0.32,
+    size * (0.4 - charge * 0.04) + recoil * 1.2, 0,
+    size * 0.46, size * 0.4, recoil * 0.04);
+  ctx.restore();
+  ctx.save();
+  ctx.translate(e.x, e.y);
+  flashOverlay(ctx, 'spitter', size, heading, opts.flash ?? 0);
+  ctx.restore();
+  return true;
+}
+
+// ---------- Weaver: crescent moth ----------
+export function drawRiggedWeaver(ctx, world, e, dt, opts = {}) {
+  const img = sprite('weaver');
+  if (!img) return false;
+  const rig = rigState(e);
+  rig.t += dt;
+  const speed = trackVelocity(rig, e, dt);
+  const size = e.radius * 2 * 2.9;
+  const heading = rig.heading;
+  const flap = Math.sin(rig.t * (Math.PI * 2 / 0.45) + (e.seed ?? 0));
+  const flapBack = Math.sin(rig.t * (Math.PI * 2 / 0.45) - 1.1 + (e.seed ?? 0));
+  const bob = flap * size * 0.06;
+
+  ctx.save();
+  ctx.translate(e.x, e.y + bob * 0.4);
+  ctx.rotate(heading);
+  // bank into turns
+  ctx.rotate(clamp(rig.lagX * Math.sin(heading) - rig.lagY * Math.cos(heading), -8, 8) * 0.03);
+  for (const [side, f, back] of [[-1, flap, 0], [1, flap, 0], [-1, flapBack, 1], [1, flapBack, 1]]) {
+    ctx.save();
+    ctx.translate(-size * (0.05 + back * 0.14), side * size * 0.08);
+    ctx.scale(1, 0.55 + 0.45 * Math.abs(f));
+    ctx.rotate(side * (0.25 + f * 0.3));
+    crop(ctx, img, back ? 0.05 : 0.3, side < 0 ? 0.02 : 0.52, 0.5, 0.46,
+      -size * 0.1, side * size * (back ? 0.3 : 0.38),
+      size * (back ? 0.55 : 0.72), size * (back ? 0.5 : 0.66), side * 0.9);
+    ctx.restore();
+  }
+  // abdomen with spinneret, pulses when weaving
+  const weave = 1 + Math.sin(rig.t * 7.8) * 0.06;
+  crop(ctx, img, 0.34, 0.3, 0.4, 0.4, -size * 0.22, 0, size * 0.5 * weave, size * 0.46);
+  crop(ctx, img, 0.55, 0.34, 0.42, 0.32, size * 0.16, Math.sin(rig.t * 5) * size * 0.015,
+    size * 0.52, size * 0.44);
+  ctx.restore();
+  ctx.save();
+  ctx.translate(e.x, e.y);
+  flashOverlay(ctx, 'weaver', size, heading, opts.flash ?? 0);
+  ctx.restore();
+  return true;
+}
+
+// ---------- Brute: armored golem beetle ----------
+export function drawRiggedBrute(ctx, world, e, dt, opts = {}) {
+  const img = sprite('brute');
+  if (!img) return false;
+  const rig = rigState(e);
+  rig.t += dt;
+  const speed = trackVelocity(rig, e, dt);
+  const size = e.radius * 2 * 2.05;
+  const heading = rig.heading;
+  const stepPhase = rig.t * (speed > 8 ? 5.2 : 1.6);
+
+  ctx.save();
+  ctx.translate(e.x, e.y);
+  ctx.rotate(heading);
+  // heavy legs alternate, body rocks side to side
+  for (let i = 0; i < 6; i++) {
+    const side = i % 2 ? 1 : -1;
+    const lift = Math.max(0, Math.sin(stepPhase + i * Math.PI * 0.66));
+    crop(ctx, img, 0.04 + (i % 3) * 0.3, side < 0 ? 0.55 : 0.05, 0.3, 0.4,
+      size * (0.26 - (i >> 1) * 0.26), side * size * (0.4 + lift * 0.05),
+      size * 0.42, size * 0.42, side * (0.5 + lift * 0.25));
+  }
+  ctx.rotate(Math.sin(stepPhase) * 0.045);
+  ctx.translate(0, Math.abs(Math.sin(stepPhase)) * -size * 0.015);
+  // layered shell plates shift against each other
+  for (let i = 0; i < 3; i++) {
+    const shift = Math.sin(stepPhase + i * 1.1) * size * 0.012;
+    crop(ctx, img, 0.12 + i * 0.24, 0.14, 0.34, 0.72,
+      size * (0.22 - i * 0.22) + shift, 0, size * 0.52, size * 0.94);
+  }
+  // head / maw
+  crop(ctx, img, 0.66, 0.3, 0.34, 0.4, size * 0.42, Math.sin(rig.t * 3) * size * 0.01,
+    size * 0.44, size * 0.5);
+  ctx.restore();
+  ctx.save();
+  ctx.translate(e.x, e.y);
+  flashOverlay(ctx, 'brute', size, heading, opts.flash ?? 0);
+  ctx.restore();
+  return true;
+}
+
+// ---------- Boss: Hollow Bloom ----------
+export function drawRiggedBoss(ctx, world, e, dt, opts = {}) {
+  const img = sprite('boss');
+  if (!img) return false;
+  const rig = rigState(e);
+  rig.t += dt;
+  trackVelocity(rig, e, dt);
+  const size = e.radius * 2 * 2.7;
+  const hpFrac = e.maxHp ? e.hp / e.maxHp : 1;
+  const phase = hpFrac > 0.66 ? 0 : hpFrac > 0.33 ? 1 : 2;
+  const open = rig.open.step(0.35 + phase * 0.3 + Math.sin(rig.t * 1.1) * 0.06, dt);
+
+  ctx.save();
+  ctx.translate(e.x, e.y);
+  // tendril chains around the rim
+  if (!rig.chains) {
+    rig.chains = Array.from({ length: 8 }, () => new Chain(e.x, e.y, 6, size * 0.1));
+  }
+  rig.chains.forEach((chain, i) => {
+    const a = (i / 8) * TAU + rig.t * 0.15;
+    chain.step(e.x + Math.cos(a) * size * 0.34, e.y + Math.sin(a) * size * 0.34,
+      dt, 0.85, 18, rig.t, i * 1.7);
+    const pts = chain.nodes;
+    ctx.beginPath();
+    pts.forEach((n, j) => (j ? ctx.lineTo(n.x, n.y) : ctx.moveTo(n.x, n.y)));
+    ctx.strokeStyle = 'rgba(190,90,200,0.55)';
+    ctx.lineWidth = size * 0.035;
+    ctx.lineCap = 'round';
+    ctx.stroke();
+  });
+  // outer petals open wider each phase; phase 2 sheds outer ring faster
+  for (let i = 0; i < 10; i++) {
+    const a = (i / 10) * TAU;
+    const wave = Math.sin(rig.t * 1.6 + i * 0.8) * 0.04;
+    sector(ctx, img, size, a - TAU / 20 - 0.02, a + TAU / 20 + 0.02, 0.5, 1.02,
+      rig.t * (phase === 2 ? 0.3 : 0.12) + wave, (open - 0.35) * size * 0.12);
+  }
+  for (let i = 0; i < 7; i++) {
+    const a = (i / 7) * TAU;
+    sector(ctx, img, size * 0.92, a - TAU / 14 - 0.02, a + TAU / 14 + 0.02, 0.24, 0.58,
+      -rig.t * 0.18 + Math.sin(rig.t * 2.2 + i) * 0.05, (open - 0.35) * size * 0.06);
+  }
+  // great eye tracks the player, dilates before attacks
+  const look = world && world.player
+    ? Math.atan2(world.player.y - e.y, world.player.x - e.x) : 0;
+  const dilate = e.fireTimer !== undefined && e.fireTimer < 0.5 ? 1.18 : 1;
+  crop(ctx, img, 0.32, 0.32, 0.36, 0.36,
+    Math.cos(look) * size * 0.04, Math.sin(look) * size * 0.04,
+    size * 0.42 * dilate, size * 0.42 * dilate, rig.t * 0.1);
+  flashOverlay(ctx, 'boss', size, 0, opts.flash ?? 0);
   ctx.restore();
   return true;
 }

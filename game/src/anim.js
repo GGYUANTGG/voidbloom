@@ -1,7 +1,7 @@
 // Animation lab: grey background, no particles/glow by default, 3x zoom.
 // States loop movement patterns so part motion, inertia and turning can be
 // judged without the game around them.
-import { drawRiggedPlayer, drawRiggedDrifter, drawRiggedDarter } from './rigged.js?v=20261225e';
+import { drawRiggedPlayer, drawRiggedDrifter, drawRiggedDarter, drawRiggedSpitter, drawRiggedWeaver, drawRiggedBrute, drawRiggedBoss } from './rigged.js?v=20261225f';
 
 const canvas = document.getElementById('c');
 const ctx = canvas.getContext('2d');
@@ -19,11 +19,15 @@ const state = {
 };
 
 const chars = {
-  player: { x: 320, y: 360, radius: 14, aimAngle: 0, dashTimer: 0, seed: 0.2 },
-  drifter: { x: 640, y: 360, radius: 15, seed: 0.4 },
-  darter: { x: 960, y: 360, radius: 11, seed: 0.7 },
+  player: { x: 320, y: 300, radius: 14, aimAngle: 0, dashTimer: 0, seed: 0.2 },
+  drifter: { x: 640, y: 300, radius: 15, seed: 0.4 },
+  darter: { x: 960, y: 300, radius: 11, seed: 0.7 },
+  spitter: { x: 200, y: 560, radius: 14, seed: 0.3, fireTimer: 1 },
+  weaver: { x: 480, y: 560, radius: 13, seed: 0.5 },
+  brute: { x: 760, y: 560, radius: 26, seed: 0.1 },
+  boss: { x: 1040, y: 560, radius: 54, seed: 0, hp: 60, maxHp: 100, fireTimer: 1 },
 };
-const homes = { player: [320, 360], drifter: [640, 360], darter: [960, 360] };
+const homes = { player: [320, 300], drifter: [640, 300], darter: [960, 300], spitter: [200, 560], weaver: [480, 560], brute: [760, 560], boss: [1040, 540] };
 
 function pattern(e, home, t, mode) {
   const [hx, hy] = home;
@@ -84,7 +88,11 @@ function frame(now) {
     };
     if (name === 'player') drawRiggedPlayer(ctx, world, e, dt, opts);
     else if (name === 'drifter') drawRiggedDrifter(ctx, world, e, dt, opts);
-    else drawRiggedDarter(ctx, world, e, dt, opts);
+    else if (name === 'darter') drawRiggedDarter(ctx, world, e, dt, opts);
+    else if (name === 'spitter') { e.fireTimer = 1.2 - (state.t % 1.6); drawRiggedSpitter(ctx, world, e, dt, opts); }
+    else if (name === 'weaver') drawRiggedWeaver(ctx, world, e, dt, opts);
+    else if (name === 'brute') drawRiggedBrute(ctx, world, e, dt, opts);
+    else if (name === 'boss') drawRiggedBoss(ctx, { ...world, player: chars.player }, e, dt, opts);
     ctx.restore();
     ctx.fillStyle = '#222';
     ctx.font = '600 15px system-ui';
@@ -117,7 +125,7 @@ function group(label, values, key, fmt = (v) => v) {
   }
   const sep = document.createElement('span'); sep.className = 'sep'; bar.append(sep);
 }
-group('char', ['all', 'player', 'drifter', 'darter'], 'character');
+group('char', ['all', 'player', 'drifter', 'darter', 'spitter', 'weaver', 'brute', 'boss'], 'character');
 group('state', ['idle', 'move', 'turn-stop', 'attack', 'hurt', 'dash'], 'mode');
 group('speed', [0.25, 0.5, 1], 'speed', (v) => `${v}x`);
 group('zoom', [1.6, 3, 4.5], 'zoom', (v) => `${v}x`);

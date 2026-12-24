@@ -2,14 +2,14 @@
 // spawning, kills and their rewards, experience shards, hearts, collisions
 // and the win/lose edges of a run. Rendering and input live elsewhere.
 
-import { RUN, STORAGE_KEY, isBossWave, enemyHpScale, biomeForWave } from './config.js?v=20261225e';
+import { RUN, STORAGE_KEY, isBossWave, enemyHpScale, biomeForWave } from './config.js?v=20261225f';
 export { isBossWave, enemyHpScale, biomeForWave };
-import { ParticleField } from './particles.js?v=20261225e';
-import { createPlayer, updatePlayer, damagePlayer, playerMagnet } from './player.js?v=20261225e';
-import { spawnEnemy, spawnBoss, updateEnemies } from './enemies.js?v=20261225e';
-import { updateWeapons, updateBullets, giveWeapon } from './weapons.js?v=20261225e';
-import { rng } from './random.js?v=20261225e';
-import { sound } from './audio.js?v=20261225e';
+import { ParticleField } from './particles.js?v=20261225f';
+import { createPlayer, updatePlayer, damagePlayer, playerMagnet } from './player.js?v=20261225f';
+import { spawnEnemy, spawnBoss, updateEnemies } from './enemies.js?v=20261225f';
+import { updateWeapons, updateBullets, giveWeapon } from './weapons.js?v=20261225f';
+import { rng } from './random.js?v=20261225f';
+import { sound } from './audio.js?v=20261225f';
 
 export function createWorld(width, height) {
   return {
@@ -18,6 +18,7 @@ export function createWorld(width, height) {
     endless: false,
     player: createPlayer(width / 2, height / 2),
     enemies: [],
+    deaths: [],
     bullets: [],
     enemyBullets: [],
     shards: [],
@@ -70,6 +71,18 @@ export function createWorld(width, height) {
       this.kills += 1;
       this.score += enemy.score;
       const sprite = enemy.isBoss ? 'boss' : enemy.sprite;
+      // body disassembly: painted parts fly apart, spin and dissolve
+      const partCount = enemy.isBoss ? 14 : enemy.kind === 'brute' ? 9 : 6;
+      for (let i = 0; i < partCount; i++) {
+        const a = (i / partCount) * Math.PI * 2 + rng.range(-0.3, 0.3);
+        this.deaths.push({
+          kind: enemy.isBoss ? 'boss' : enemy.kind,
+          x: enemy.x, y: enemy.y,
+          vx: Math.cos(a) * rng.range(40, 190), vy: Math.sin(a) * rng.range(40, 190),
+          angle: a, spin: rng.range(-4, 4), size: enemy.radius * rng.range(1.6, 2.6),
+          sector: i, sectors: partCount, life: rng.range(0.55, 0.95), maxLife: 0.95,
+        });
+      }
       this.particles.burst(enemy.x, enemy.y, {
         count: enemy.isBoss ? 70 : enemy.kind === 'brute' ? 30 : 14,
         color: sprite, speed: enemy.isBoss ? 380 : 240, size: enemy.isBoss ? 22 : 14,
