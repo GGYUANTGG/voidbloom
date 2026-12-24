@@ -7,7 +7,15 @@
 // violet-magenta-organic with one accent hue per kind. Backgrounds stay
 // darker and less saturated than anything that can hurt you.
 
-import { sprite, spriteWhite } from './painted.js?v=20261225d';
+import { sprite, spriteWhite } from './painted.js?v=20261225e';
+import { drawRiggedPlayer, drawRiggedDrifter, drawRiggedDarter } from './rigged.js?v=20261225e';
+
+let lastDrawT = 0;
+function frameDt(world) {
+  const dt = Math.min(0.05, Math.max(0, world.time - lastDrawT));
+  lastDrawT = world.time;
+  return dt || 1 / 60;
+}
 
 const TAU = Math.PI * 2;
 
@@ -96,10 +104,6 @@ function drawSprite(ctx, name, size, rotation, flash = 0, alpha = 1) {
   const w = size * (img.naturalWidth / img.naturalHeight);
   ctx.save();
   ctx.globalAlpha = alpha;
-  ctx.fillStyle = 'rgba(2,0,10,0.45)';
-  ctx.beginPath();
-  ctx.ellipse(0, size * 0.34, size * 0.34, size * 0.13, 0, 0, TAU);
-  ctx.fill();
   ctx.rotate(rotation);
   ctx.drawImage(img, -w / 2, -size / 2, w, size);
   if (flash > 0) {
@@ -150,7 +154,12 @@ export function drawPlayerBody(ctx, world) {
       ctx.lineTo(Math.cos(a) * len, Math.sin(a) * len);
       ctx.stroke();
     }
-    drawSprite(ctx, 'player', p.radius * 2 * 2.7 * breathe, t * 0.25, 0, blink ? 0.45 : 1);
+    ctx.restore();
+    drawRiggedPlayer(ctx, world, p, frameDt(world),
+      { alpha: blink ? 0.45 : 1, firing: world.firing, fired: world.justFired });
+    world.justFired = false;
+    ctx.save();
+    ctx.translate(p.x, p.y);
     if (p.dashTime > 0) ringSegments(ctx, p.radius * 2.3, 6, 0.45, -t * 9, 2.5, '#7dd3fc', 0.7);
     ctx.restore();
     return;
@@ -637,6 +646,8 @@ const KIND_ART = {
 };
 
 export function drawEnemyBody(ctx, world, enemy) {
+  if (enemy.kind === 'drifter' && drawRiggedDrifter(ctx, world, enemy, frameDt(world), { flash: enemy.flash })) return;
+  if (enemy.kind === 'darter' && drawRiggedDarter(ctx, world, enemy, frameDt(world), { flash: enemy.flash })) return;
   const frame = SPRITE_FRAME[enemy.kind];
   if (frame && sprite(enemy.kind)) {
     const t = world.time;

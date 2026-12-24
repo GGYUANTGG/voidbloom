@@ -2,9 +2,9 @@
 // Nova Missiles, orbiting Wraith Blades and the chaining Arc Coil. Firing,
 // bullet flight and bullet-vs-enemy hits all live here.
 
-import { rng } from './random.js?v=20261225d';
-import { damageEnemy } from './enemies.js?v=20261225d';
-import { sound } from './audio.js?v=20261225d';
+import { rng } from './random.js?v=20261225e';
+import { damageEnemy } from './enemies.js?v=20261225e';
+import { sound } from './audio.js?v=20261225e';
 
 export const WEAPONS = {
   pulse: { name: 'Pulse Blaster', color: '#fde68a', maxLevel: 5 },
@@ -44,6 +44,7 @@ export function updateWeapons(world, input, dt) {
     if (weapon.id === 'pulse') {
       const interval = 0.24 - weapon.level * 0.018;
       const firing = input.isFiring ? input.isFiring() : input.mouseDown;
+      world.firing = firing;
       if (firing && weapon.cooldown <= 0) {
         weapon.cooldown = interval;
         const shots = 1 + Math.floor((weapon.level - 1) / 2);
@@ -51,13 +52,14 @@ export function updateWeapons(world, input, dt) {
           const spread = (i - (shots - 1) / 2) * 0.09;
           const angle = player.aimAngle + spread;
           world.bullets.push({
-            x: player.x + Math.cos(player.aimAngle) * 18,
-            y: player.y + Math.sin(player.aimAngle) * 18,
+            x: player.x + Math.cos(player.aimAngle) * 34,
+            y: player.y + Math.sin(player.aimAngle) * 34,
             vx: Math.cos(angle) * 640, vy: Math.sin(angle) * 640,
             radius: 5, damage: (11 + weapon.level * 3) * (1 + player.damageBonus),
             pierce: weapon.level >= 4 ? 1 : 0, life: 0.9, homing: 0, sprite: 'bullet',
           });
         }
+        world.justFired = true;
         sound.shoot();
       }
     } else if (weapon.id === 'nova') {

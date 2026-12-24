@@ -2,11 +2,11 @@
 // hearts, lightning zaps, bullets, the brood, the Warden and the weather of
 // falling petals. Screen shake is applied here, around the whole scene.
 
-import { sprites, PETAL_BY_BIOME } from './sprites.js?v=20261225d';
-import { drawPlayerBody, drawEnemyBody, drawBolt } from './art.js?v=20261225d';
-import { drawBackdrop, drawForeground } from './backdrop.js?v=20261225d';
-import { biomeForWave } from './world.js?v=20261225d';
-import { rng } from './random.js?v=20261225d';
+import { sprites, PETAL_BY_BIOME } from './sprites.js?v=20261225e';
+import { drawPlayerBody, drawEnemyBody, drawBolt } from './art.js?v=20261225e';
+import { drawBackdrop, drawForeground } from './backdrop.js?v=20261225e';
+import { biomeForWave } from './world.js?v=20261225e';
+import { rng } from './random.js?v=20261225e';
 
 let vignette = null;
 let vignetteKey = '';

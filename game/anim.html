@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>voidbloom — animation lab</title>
+<style>
+  body { margin:0; background:#2a2a2a; color:#e8e3d5; font:14px system-ui, sans-serif; }
+  #bar { display:flex; flex-wrap:wrap; gap:6px; padding:8px; background:#1c1c1c; align-items:center; }
+  button { background:#333; color:#e8e3d5; border:1px solid #555; border-radius:6px; padding:6px 10px; cursor:pointer; }
+  button.on { background:#5b4a8a; border-color:#8b7cff; }
+  canvas { display:block; margin:0 auto; background:#808080; }
+  .sep { width:1px; height:22px; background:#555; margin:0 4px; }
+</style>
+</head>
+<body>
+<div id="bar"></div>
+<canvas id="c" width="1280" height="720"></canvas>
+<script type="module" src="./src/anim.js?v=20261225e"></script>
+</body>
+</html>
