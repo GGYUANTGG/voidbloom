@@ -23,7 +23,7 @@ export class SoundEngine {
     }
     const AudioContextClass = window.AudioContext || window.webkitAudioContext;
     if (!AudioContextClass) return;
-    this.context = new AudioContext();
+    this.context = new AudioContextClass();
     this.master = this.context.createGain();
     this.master.gain.value = this.muted ? 0 : 0.5;
     this.master.connect(this.context.destination);
@@ -33,13 +33,17 @@ export class SoundEngine {
     this.startMusic();
   }
 
+  suspend() {
+    if (this.context && this.context.state === 'running') this.context.suspend();
+  }
+
   setMuted(muted) {
     this.muted = muted;
     if (this.master) this.master.gain.value = muted ? 0 : 0.5;
   }
 
   tone({ frequency = 440, end = null, type = 'square', duration = 0.12, volume = 0.2, when = 0, destination = null }) {
-    if (!this.context) return;
+    if (!this.context || this.muted) return;
     const start = this.context.currentTime + when;
     const oscillator = this.context.createOscillator();
     const gain = this.context.createGain();
@@ -55,7 +59,7 @@ export class SoundEngine {
   }
 
   noise({ duration = 0.2, volume = 0.25, when = 0 }) {
-    if (!this.context) return;
+    if (!this.context || this.muted) return;
     const start = this.context.currentTime + when;
     const length = Math.max(1, Math.floor(this.context.sampleRate * duration));
     const buffer = this.context.createBuffer(1, length, this.context.sampleRate);
