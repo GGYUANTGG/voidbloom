@@ -85,7 +85,7 @@ export function updateWeapons(world, input, dt) {
         const angle = weapon.orbitAngle + (i / blades) * Math.PI * 2;
         const bx = player.x + Math.cos(angle) * orbitRadius;
         const by = player.y + Math.sin(angle) * orbitRadius;
-        for (const enemy of world.enemies) {
+        for (const enemy of [...world.enemies]) {
           if (enemy.bladeHitAt && world.time - enemy.bladeHitAt < 0.28) continue;
           if (Math.hypot(enemy.x - bx, enemy.y - by) < enemy.radius + 13) {
             enemy.bladeHitAt = world.time;
@@ -159,12 +159,14 @@ export function updateBullets(world, dt) {
     }
     for (const enemy of world.enemies) {
       if (enemy.hp <= 0) continue;
+      if (bullet.hit && bullet.hit.has(enemy)) continue;
       if (Math.hypot(enemy.x - bullet.x, enemy.y - bullet.y) < enemy.radius + bullet.radius) {
         const angle = Math.atan2(bullet.vy, bullet.vx);
         const crit = rng.chance(world.player.critChance);
         const amount = bullet.damage * (crit ? 2 : 1);
         world.addFloater(enemy.x, enemy.y - enemy.radius - 6, `${Math.round(amount)}`, crit ? '#fde68a' : '#fef9c3');
         if (damageEnemy(world, enemy, amount, angle, 150)) world.killEnemy(enemy);
+        (bullet.hit ??= new Set()).add(enemy);
         sound.hit();
         if (bullet.pierce > 0) bullet.pierce -= 1;
         else { bullets.splice(i, 1); }
