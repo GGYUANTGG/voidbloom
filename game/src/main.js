@@ -28,18 +28,27 @@ const input = new Input(canvas);
 // A small handle for automated playtests and debugging in dev tools.
 window.__voidbloom = { world, startRun };
 
+let dpr = 1;
 function fitCanvas() {
   if (shotName) {
+    dpr = 1;
     canvas.width = VIEW.width;
     canvas.height = VIEW.height;
+    world.width = VIEW.width;
+    world.height = VIEW.height;
   } else {
-    canvas.width = window.innerWidth;
-    canvas.height = window.innerHeight;
+    dpr = Math.min(window.devicePixelRatio || 1, 2);
+    canvas.width = Math.round(window.innerWidth * dpr);
+    canvas.height = Math.round(window.innerHeight * dpr);
+    world.width = window.innerWidth;
+    world.height = window.innerHeight;
   }
-  world.width = canvas.width;
-  world.height = canvas.height;
   world.player.x = Math.min(world.player.x, world.width - 20);
   world.player.y = Math.min(world.player.y, world.height - 20);
+  for (const thing of [...world.enemies, ...world.bullets, ...world.enemyBullets]) {
+    thing.x = Math.max(10, Math.min(world.width - 10, thing.x));
+    thing.y = Math.max(10, Math.min(world.height - 10, thing.y));
+  }
 }
 
 function resetTitleScene() {
@@ -76,6 +85,8 @@ function handleAction(action) {
   } else if (action === 'sound') {
     world.soundOn = !world.soundOn;
     sound.setMuted(!world.soundOn);
+  } else if (action === 'pause') {
+    if (world.state === 'playing') world.state = 'paused';
   } else if (action === 'resume') {
     world.state = 'playing';
   } else if (action === 'title') {
@@ -94,6 +105,10 @@ function handleAction(action) {
 }
 
 function handleKeys() {
+  if (world.showHelp) {
+    if (input.tapped('Escape', 'Enter', 'Space')) world.showHelp = false;
+    return;
+  }
   if (input.tapped('KeyM')) handleAction('sound');
   if (world.state === 'title') {
     if (input.tapped('Enter', 'Space')) handleAction('start');
@@ -157,6 +172,7 @@ function update(dt) {
 }
 
 function draw() {
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   world.buttons = [];
   drawWorld(ctx, world);
   if (world.state === 'playing' || world.state === 'levelup' || world.state === 'paused') drawHud(ctx, world);
@@ -170,6 +186,17 @@ function draw() {
 
 fitCanvas();
 window.addEventListener('resize', fitCanvas);
+// Browsers only unlock audio inside a real gesture handler, so create the
+// context here instead of waiting for the next animation frame.
+for (const type of ['pointerdown', 'touchstart', 'keydown']) {
+  window.addEventListener(type, () => sound.ensure(), { passive: true });
+}
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) {
+    if (world.state === 'playing') world.state = 'paused';
+    sound.suspend();
+  }
+});
 seedAmbient(world);
 
 if (shotName) {
