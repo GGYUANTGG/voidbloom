@@ -7,6 +7,8 @@
 // violet-magenta-organic with one accent hue per kind. Backgrounds stay
 // darker and less saturated than anything that can hurt you.
 
+import { sprite, spriteWhite } from './painted.js?v=20261225d';
+
 const TAU = Math.PI * 2;
 
 function petal(ctx, len, wid) {
@@ -84,10 +86,75 @@ function facingOf(entity, fallback = 0) {
   return speed > 4 ? Math.atan2(entity.vy, entity.vx) : fallback;
 }
 
+
+// Painted sprite rendering: soft ground shadow, breathing pulse, hit flash
+// from the pre-rendered white silhouette. Returns false when the image has
+// not loaded yet so callers fall back to procedural art.
+function drawSprite(ctx, name, size, rotation, flash = 0, alpha = 1) {
+  const img = sprite(name);
+  if (!img) return false;
+  const w = size * (img.naturalWidth / img.naturalHeight);
+  ctx.save();
+  ctx.globalAlpha = alpha;
+  ctx.fillStyle = 'rgba(2,0,10,0.45)';
+  ctx.beginPath();
+  ctx.ellipse(0, size * 0.34, size * 0.34, size * 0.13, 0, 0, TAU);
+  ctx.fill();
+  ctx.rotate(rotation);
+  ctx.drawImage(img, -w / 2, -size / 2, w, size);
+  if (flash > 0) {
+    const white = spriteWhite(name);
+    if (white) {
+      ctx.globalAlpha = alpha * Math.min(0.85, flash * 1.4);
+      ctx.drawImage(white, -w / 2, -size / 2, w, size);
+    }
+  }
+  ctx.restore();
+  return true;
+}
+
+// Per-kind sprite framing: size multiplier over hit diameter, and the angle
+// the painted creature faces in its source image.
+const SPRITE_FRAME = {
+  drifter: { scale: 2.7, base: Math.PI / 2 },
+  darter: { scale: 3.0, base: -0.85 },
+  spitter: { scale: 2.7, base: -0.45 },
+  weaver: { scale: 2.9, base: -Math.PI / 2 },
+  brute: { scale: 2.5, base: -Math.PI / 2 },
+  boss: { scale: 2.7, base: 0 },
+};
+
 // ---------------------------------------------------------------- player
 
 export function drawPlayerBody(ctx, world) {
   const p = world.player;
+  if (sprite('player')) {
+    const t = world.time;
+    const speed = Math.hypot(p.vx, p.vy);
+    const breathe = 1 + Math.sin(t * 3.2) * 0.03 + Math.min(0.06, speed / 6000);
+    const blink = p.invulnerable > 0 && p.dashTime <= 0 && Math.floor(t * 18) % 2 === 0;
+    ctx.save();
+    ctx.translate(p.x, p.y);
+    // Comet trail opposite movement.
+    if (speed > 40 && !world.fxOff) {
+      const a = Math.atan2(p.vy, p.vx) + Math.PI;
+      const len = Math.min(90, speed * 0.32);
+      const grad = ctx.createLinearGradient(0, 0, Math.cos(a) * len, Math.sin(a) * len);
+      grad.addColorStop(0, 'rgba(103,232,249,0.5)');
+      grad.addColorStop(1, 'rgba(103,232,249,0)');
+      ctx.strokeStyle = grad;
+      ctx.lineWidth = p.radius * 0.9;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.lineTo(Math.cos(a) * len, Math.sin(a) * len);
+      ctx.stroke();
+    }
+    drawSprite(ctx, 'player', p.radius * 2 * 2.7 * breathe, t * 0.25, 0, blink ? 0.45 : 1);
+    if (p.dashTime > 0) ringSegments(ctx, p.radius * 2.3, 6, 0.45, -t * 9, 2.5, '#7dd3fc', 0.7);
+    ctx.restore();
+    return;
+  }
   const t = world.time;
   const r = p.radius * 1.38; // visual shell larger than the hit circle, spike marks aim
   const speed = Math.hypot(p.vx, p.vy);
@@ -570,6 +637,26 @@ const KIND_ART = {
 };
 
 export function drawEnemyBody(ctx, world, enemy) {
+  const frame = SPRITE_FRAME[enemy.kind];
+  if (frame && sprite(enemy.kind)) {
+    const t = world.time;
+    const face = enemy.kind === 'boss'
+      ? t * 0.12
+      : facingOf(enemy, Math.atan2(world.player.y - enemy.y, world.player.x - enemy.x));
+    const pulse = 1 + Math.sin(enemy.wobble * 2.4) * 0.035;
+    const charge = enemy.kind === 'spitter' && enemy.fireTimer < 0.55
+      ? 1 + (1 - enemy.fireTimer / 0.55) * 0.14 : 1;
+    ctx.save();
+    ctx.translate(enemy.x, enemy.y);
+    if (enemy.flash > 0) {
+      const squash = 1 + enemy.flash * 0.14;
+      ctx.scale(squash, 1 / squash);
+    }
+    drawSprite(ctx, enemy.kind, enemy.radius * 2 * frame.scale * pulse * charge,
+      face - frame.base, enemy.flash);
+    ctx.restore();
+    return;
+  }
   const draw = KIND_ART[enemy.kind] || KIND_ART.drifter;
   ctx.save();
   ctx.translate(enemy.x, enemy.y);

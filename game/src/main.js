@@ -3,18 +3,19 @@
 // pause, game over and victory. Simulation runs at a fixed 60 Hz step so a
 // run plays the same on every display.
 
-import { VIEW, RUN } from './config.js?v=20261225c';
-import { Input } from './input.js?v=20261225c';
-import { sound } from './audio.js?v=20261225c';
-import { createWorld, startRun, beginWave, updateWorld, updateAmbient, seedAmbient } from './world.js?v=20261225c';
-import { updateEnemies, spawnEnemy } from './enemies.js?v=20261225c';
-import { drawWorld } from './render.js?v=20261225c';
-import { setQuality, getQuality, isQualityLocked, QualityMonitor } from './backdrop.js?v=20261225c';
-import { drawHud } from './hud.js?v=20261225c';
-import { drawTitle, drawPause, drawLevelUp, drawGameOver, drawVictory } from './screens.js?v=20261225c';
-import { rollChoices, applyChoice } from './upgrades.js?v=20261225c';
-import { setupShot } from './shots.js?v=20261225c';
-import { rng } from './random.js?v=20261225c';
+import { VIEW, RUN } from './config.js?v=20261225d';
+import { Input } from './input.js?v=20261225d';
+import { sound } from './audio.js?v=20261225d';
+import { createWorld, startRun, beginWave, updateWorld, updateAmbient, seedAmbient } from './world.js?v=20261225d';
+import { updateEnemies, spawnEnemy } from './enemies.js?v=20261225d';
+import { drawWorld } from './render.js?v=20261225d';
+import { setQuality, getQuality, isQualityLocked, QualityMonitor } from './backdrop.js?v=20261225d';
+import { drawHud } from './hud.js?v=20261225d';
+import { toggleFullscreen, bindFullscreenSync } from './fullscreen.js?v=20261225d';
+import { drawTitle, drawPause, drawLevelUp, drawGameOver, drawVictory } from './screens.js?v=20261225d';
+import { rollChoices, applyChoice } from './upgrades.js?v=20261225d';
+import { setupShot } from './shots.js?v=20261225d';
+import { rng } from './random.js?v=20261225d';
 
 const canvas = document.getElementById('game');
 const ctx = canvas.getContext('2d');
@@ -99,6 +100,10 @@ function handleAction(action) {
   } else if (action === 'sound') {
     world.soundOn = !world.soundOn;
     sound.setMuted(!world.soundOn);
+  } else if (action === 'fullscreen') {
+    if (performance.now() - lastFullscreenGestureAt > 150) {
+      toggleFullscreen(document);
+    }
   } else if (action === 'pause') {
     if (world.state === 'playing') world.state = 'paused';
   } else if (action === 'resume') {
@@ -207,6 +212,32 @@ function draw() {
 
 fitCanvas();
 window.addEventListener('resize', fitCanvas);
+bindFullscreenSync(document, (active) => {
+  world.isFullscreen = active;
+  fitCanvas();
+});
+
+// Fullscreen requests require a live user gesture on mobile/tablet browsers,
+// so handle hits on the fullscreen HUD button directly inside pointer/touch events.
+let lastFullscreenGestureAt = -Infinity;
+function tryFullscreenGesture(clientX, clientY) {
+  const rect = canvas.getBoundingClientRect();
+  const x = clientX - rect.left;
+  const y = clientY - rect.top;
+  for (const button of world.buttons) {
+    if (button.action === 'fullscreen'
+      && x >= button.x && x <= button.x + button.w
+      && y >= button.y && y <= button.y + button.h) {
+      lastFullscreenGestureAt = performance.now();
+      toggleFullscreen(document);
+      break;
+    }
+  }
+}
+canvas.addEventListener('mousedown', (event) => tryFullscreenGesture(event.clientX, event.clientY));
+canvas.addEventListener('touchend', (event) => {
+  for (const touch of event.changedTouches) tryFullscreenGesture(touch.clientX, touch.clientY);
+});
 // Browsers only unlock audio inside a real gesture handler, so create the
 // context here instead of waiting for the next animation frame.
 for (const type of ['pointerdown', 'touchstart', 'keydown']) {
@@ -223,6 +254,8 @@ seedAmbient(world);
 if (shotName) {
   setupShot(world, shotName, shotSeed);
   draw();
+  let redraws = 0;
+  const timer = setInterval(() => { draw(); if (++redraws > 50) clearInterval(timer); }, 100);
   window.__shotReady = true;
 } else {
   world.player.x = world.width / 2;

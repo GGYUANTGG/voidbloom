@@ -17,7 +17,8 @@
 // All static layers are pre-rendered into offscreen canvases keyed by
 // dimensions + biome + quality tier so per-frame cost stays minimal.
 
-import { Random } from './random.js?v=20261225c';
+import { Random } from './random.js?v=20261225d';
+import { backgroundImage } from './painted.js?v=20261225d';
 
 const QUALITY_LEVELS = ['low', 'medium', 'high'];
 let currentQuality = 'high';
@@ -1391,7 +1392,25 @@ export function drawBackdrop(ctx, world, biome) {
   ctx.fillRect(-24, -24, width + 48, height + 48);
 
   const cached = getStaticLayer(width, height, biome, palette, quality);
-  if (cached && cached.canvas) {
+  const painting = backgroundImage();
+  if (painting) {
+    // Painted nebula/planet backdrop, cover-fit with slow parallax drift,
+    // tinted toward the biome so each region keeps its identity.
+    const scale = Math.max((width + 64) / painting.naturalWidth, (height + 64) / painting.naturalHeight);
+    const dw = painting.naturalWidth * scale;
+    const dh = painting.naturalHeight * scale;
+    const dx = (width - dw) / 2 + Math.sin(time * 0.03) * 10;
+    const dy = (height - dh) / 2 + Math.cos(time * 0.024) * 7;
+    ctx.drawImage(painting, dx, dy, dw, dh);
+    ctx.save();
+    ctx.globalCompositeOperation = 'overlay';
+    ctx.globalAlpha = 0.35;
+    ctx.fillStyle = biome?.glow || '#8b5cf6';
+    ctx.fillRect(-24, -24, width + 48, height + 48);
+    ctx.restore();
+    ctx.fillStyle = 'rgba(4,2,14,0.34)';
+    ctx.fillRect(-24, -24, width + 48, height + 48);
+  } else if (cached && cached.canvas) {
     ctx.drawImage(cached.canvas, 0, 0);
   }
 
@@ -1414,9 +1433,13 @@ export function drawBackdrop(ctx, world, biome) {
     if (quality === 'high') {
       drawTwinkleStars(ctx, time, palette, meta.twinkleStars);
     }
-    drawVoidCreatures(ctx, width, height, time, palette, meta.creatures, quality);
-    drawSpatialRifts(ctx, time, palette, meta.rifts, quality);
-    drawRotatingStructures(ctx, width, height, time, palette, meta.ruins, quality);
+    if (!painting) {
+      // Procedural debris/rifts only when no painted backdrop: the painting
+      // already carries asteroids, rift and ring structure.
+      drawVoidCreatures(ctx, width, height, time, palette, meta.creatures, quality);
+      drawSpatialRifts(ctx, time, palette, meta.rifts, quality);
+      drawRotatingStructures(ctx, width, height, time, palette, meta.ruins, quality);
+    }
   }
 
   // Dynamic energy boundary (always drawn; flowing light disabled on low)

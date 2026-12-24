@@ -2,14 +2,14 @@
 // spawning, kills and their rewards, experience shards, hearts, collisions
 // and the win/lose edges of a run. Rendering and input live elsewhere.
 
-import { BIOMES, RUN, STORAGE_KEY, isBossWave, enemyHpScale } from './config.js?v=20261225c';
-export { isBossWave, enemyHpScale };
-import { ParticleField } from './particles.js?v=20261225c';
-import { createPlayer, updatePlayer, damagePlayer, playerMagnet } from './player.js?v=20261225c';
-import { spawnEnemy, spawnBoss, updateEnemies } from './enemies.js?v=20261225c';
-import { updateWeapons, updateBullets, giveWeapon } from './weapons.js?v=20261225c';
-import { rng } from './random.js?v=20261225c';
-import { sound } from './audio.js?v=20261225c';
+import { RUN, STORAGE_KEY, isBossWave, enemyHpScale, biomeForWave } from './config.js?v=20261225d';
+export { isBossWave, enemyHpScale, biomeForWave };
+import { ParticleField } from './particles.js?v=20261225d';
+import { createPlayer, updatePlayer, damagePlayer, playerMagnet } from './player.js?v=20261225d';
+import { spawnEnemy, spawnBoss, updateEnemies } from './enemies.js?v=20261225d';
+import { updateWeapons, updateBullets, giveWeapon } from './weapons.js?v=20261225d';
+import { rng } from './random.js?v=20261225d';
+import { sound } from './audio.js?v=20261225d';
 
 export function createWorld(width, height) {
   return {
@@ -43,6 +43,7 @@ export function createWorld(width, height) {
     pendingLevels: 0,
     best: loadBest(),
     soundOn: true,
+    isFullscreen: false,
     showHelp: false,
 
     addFloater(x, y, text, color) {
@@ -132,10 +133,6 @@ function saveBest(best) {
   } catch {
     // Private mode: the best score simply does not persist.
   }
-}
-
-export function biomeForWave(wave) {
-  return BIOMES[Math.floor((wave - 1) / 3) % BIOMES.length];
 }
 
 export function startRun(world) {

@@ -1,0 +1,11 @@
+{
+  "name": "Voidbloom",
+  "short_name": "Voidbloom",
+  "description": "Twin-stick arena survival shooter \u2014 Arena of the Last Garden.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "landscape",
+  "theme_color": "#120a24",
+  "background_color": "#0d071c"
+}

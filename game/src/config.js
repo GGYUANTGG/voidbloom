@@ -45,3 +45,8 @@ export function isBossWave(wave, endless = false) {
 export function enemyHpScale(wave) {
   return Math.min(MAX_ENEMY_HP_SCALE, 1 + Math.max(0, wave - 1) * 0.21);
 }
+
+/** Biome palette for a 1-indexed wave number (rotates every 3 waves). */
+export function biomeForWave(wave) {
+  return BIOMES[Math.floor((wave - 1) / 3) % BIOMES.length];
+}

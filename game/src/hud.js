@@ -2,8 +2,9 @@
 // the dash cooldown, carried weapons and the wave banner. Drawn on canvas so
 // screenshots show the full game, chrome and all.
 
-import { WEAPONS } from './weapons.js?v=20261225c';
-import { biomeForWave } from './world.js?v=20261225c';
+import { WEAPONS } from './weapons.js?v=20261225d';
+import { biomeForWave } from './config.js?v=20261225d';
+import { ICON_COLOR, drawIcon, traceCutRect, traceCutDiamond } from './icons.js?v=20261225d';
 
 // Angled crystal-frame bar: slanted ends, dark glass track, gradient fill
 // with segment ticks, bright leading edge. No plain rectangles.
@@ -51,100 +52,156 @@ function formatTime(seconds) {
 }
 
 export function drawHud(ctx, world) {
-  const { width } = world;
+  const { width, height } = world;
   const player = world.player;
+  const pad = Math.max(16, Math.min(24, Math.round(width * 0.02)));
+  const wave = Math.max(1, world.wave);
+  const biome = biomeForWave(wave);
+
   ctx.save();
+
+  // Top-left: Health bar + Dash cooldown (kept compact within top-left corner).
+  const hpW = Math.min(228, Math.max(150, Math.round(width * 0.18)));
+  const hpRatio = player.hp / player.maxHp;
+  bar(ctx, pad, 20, hpW, 15, hpRatio, hpRatio > 0.3 ? '#4ade80' : '#fb7185');
   ctx.textAlign = 'left';
-  ctx.font = '600 13px system-ui, sans-serif';
+  ctx.font = '700 13px system-ui, sans-serif';
+  ctx.fillStyle = ICON_COLOR;
+  ctx.fillText(`HP ${Math.ceil(player.hp)} / ${player.maxHp}`, pad, 51);
 
-  bar(ctx, 22, 20, 240, 14, player.hp / player.maxHp, player.hp / player.maxHp > 0.3 ? '#4ade80' : '#fb7185');
-  ctx.fillStyle = '#e2e8f0';
-  ctx.fillText(`HP ${Math.ceil(player.hp)} / ${player.maxHp}`, 22, 50);
+  const dashFraction = 1 - Math.max(0, player.dashCooldown) / 1.6;
+  ctx.font = '700 11px system-ui, sans-serif';
+  ctx.fillStyle = '#94a3b8';
+  ctx.fillText('DASH', pad, 72);
+  bar(ctx, pad + 42, 63, 76, 8, dashFraction, '#7dd3fc');
 
-  bar(ctx, 22, world.height - 18, width - 44, 8, player.xp / player.xpNext, '#67e8f9', 'rgba(255,255,255,0.10)');
-  ctx.fillStyle = '#a5f3fc';
-  ctx.fillText(`Lv ${player.level}`, 22, world.height - 26);
-
+  // Top-center: Wave header + biome subtitle + centered boss bar.
   ctx.textAlign = 'center';
-  ctx.font = '800 21px system-ui, sans-serif';
-  ctx.fillStyle = '#f8fafc';
-  ctx.fillText(world.endless ? `Wave ${world.wave} ∞` : `Wave ${Math.max(1, world.wave)}`, width / 2, 34);
+  ctx.font = '800 22px system-ui, sans-serif';
+  ctx.fillStyle = ICON_COLOR;
+  ctx.fillText(world.endless ? `Wave ${world.wave} ∞` : `Wave ${wave}`, width / 2, 34);
   ctx.font = '600 12px system-ui, sans-serif';
-  ctx.fillStyle = biomeForWave(Math.max(1, world.wave)).petal;
-  ctx.fillText(biomeForWave(Math.max(1, world.wave)).name, width / 2, 52);
-
-  ctx.textAlign = 'right';
-  ctx.font = '800 19px system-ui, sans-serif';
-  ctx.fillStyle = '#fde68a';
-  ctx.fillText(`${world.score}`, width - 22, 32);
-  ctx.font = '600 12px system-ui, sans-serif';
-  ctx.fillStyle = '#cbd5e1';
-  ctx.fillText(`${world.kills} kills · ${formatTime(world.runTime)}`, width - 22, 50);
+  ctx.fillStyle = biome.petal;
+  ctx.fillText(biome.name, width / 2, 52);
 
   if (world.boss && world.boss.hp > 0) {
     const boss = world.boss;
+    const bossW = Math.min(380, Math.max(180, width - 360));
     ctx.textAlign = 'center';
-    ctx.font = '700 13px system-ui, sans-serif';
+    ctx.font = '700 12px system-ui, sans-serif';
     ctx.fillStyle = '#f0abfc';
-    ctx.fillText('THE HOLLOW BLOOM', (width - 110) / 2, 74);
-    const bossW = Math.min(420, width - 190);
-    bar(ctx, (width - 110) / 2 - bossW / 2, 82, bossW, 10, boss.hp / boss.maxHp, '#e879f9');
+    ctx.fillText('THE HOLLOW BLOOM', width / 2, 74);
+    bar(ctx, width / 2 - bossW / 2, 81, bossW, 10, boss.hp / boss.maxHp, '#e879f9');
   }
 
-  const dashFraction = 1 - Math.max(0, world.player.dashCooldown) / 1.6;
-  ctx.textAlign = 'left';
-  ctx.font = '600 11px system-ui, sans-serif';
-  ctx.fillStyle = '#94a3b8';
-  ctx.fillText('DASH', 22, 74);
-  bar(ctx, 58, 66, 64, 7, dashFraction, '#7dd3fc');
+  // Top-right: Score + kills/time telemetry.
+  ctx.textAlign = 'right';
+  ctx.font = '800 22px system-ui, sans-serif';
+  ctx.fillStyle = '#fde68a';
+  ctx.fillText(`${world.score}`, width - pad, 32);
+  ctx.font = '600 12px system-ui, sans-serif';
+  ctx.fillStyle = '#cbd5e1';
+  ctx.fillText(`${world.kills} kills · ${formatTime(world.runTime)}`, width - pad, 50);
 
-  let wx = width - 22;
-  ctx.textAlign = 'center';
-  for (const weapon of [...player.weapons].reverse()) {
-    wx -= 40;
-    ctx.save();
-    ctx.translate(wx + 17, world.height - 41);
-    ctx.rotate(Math.PI / 4);
-    ctx.fillStyle = 'rgba(10,6,26,0.72)';
-    ctx.strokeStyle = WEAPONS[weapon.id].color;
-    ctx.lineWidth = 1.4;
-    ctx.beginPath();
-    ctx.roundRect(-15, -15, 30, 30, 5);
-    ctx.fill();
-    ctx.stroke();
-    ctx.restore();
-    ctx.fillStyle = WEAPONS[weapon.id].color;
-    ctx.beginPath();
-    ctx.arc(wx + 17, world.height - 52, 3, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.font = '700 11px system-ui, sans-serif';
-    ctx.fillStyle = '#e2e8f0';
-    ctx.fillText(`${weapon.id.slice(0, 2).toUpperCase()} ${weapon.level}`, wx + 17, world.height - 36);
-  }
-
+  // Top-right utility icon buttons: Pause, Sound, Fullscreen.
   if (world.state === 'playing') {
-    // Touch players have no P or M key, so pause and mute live on screen.
-    for (const [i, label, action] of [[0, 'II', 'pause'], [1, world.soundOn ? 'SND' : 'MUTE', 'sound']]) {
-      const bx = width - 58 - i * 48;
-      const by = 62;
-      ctx.fillStyle = 'rgba(255,255,255,0.10)';
-      ctx.strokeStyle = 'rgba(255,255,255,0.35)';
-      ctx.lineWidth = 1;
-      ctx.beginPath();
-      ctx.roundRect(bx, by, 40, 36, 8);
+    const bw = 38;
+    const bh = 36;
+    const gap = 8;
+    const by = 60;
+    const controls = [
+      {
+        action: 'pause',
+        icon: 'pause',
+        color: ICON_COLOR,
+        accent: null,
+        active: false,
+      },
+      {
+        action: 'sound',
+        icon: world.soundOn ? 'sound-on' : 'sound-off',
+        color: world.soundOn ? ICON_COLOR : 'rgba(232,227,213,0.55)',
+        accent: world.soundOn ? '#c4b5fd' : '#fb7185',
+        active: !world.soundOn,
+      },
+      {
+        action: 'fullscreen',
+        icon: world.isFullscreen ? 'fullscreen-exit' : 'fullscreen-enter',
+        color: ICON_COLOR,
+        accent: world.isFullscreen ? '#a5b4fc' : '#c4b5fd',
+        active: Boolean(world.isFullscreen),
+      },
+    ];
+    controls.forEach((ctrl, i) => {
+      const bx = width - pad - bw - i * (bw + gap);
+      const hover = world.mouseX >= bx && world.mouseX <= bx + bw
+        && world.mouseY >= by && world.mouseY <= by + bh;
+      traceCutRect(ctx, bx, by, bw, bh, 6);
+      ctx.fillStyle = hover
+        ? 'rgba(30,22,58,0.9)'
+        : ctrl.active ? 'rgba(22,14,44,0.82)' : 'rgba(10,6,26,0.72)';
       ctx.fill();
+      ctx.strokeStyle = hover
+        ? 'rgba(232,227,213,0.75)'
+        : ctrl.active ? 'rgba(196,181,253,0.6)' : 'rgba(196,181,253,0.36)';
+      ctx.lineWidth = hover ? 1.5 : 1.1;
       ctx.stroke();
-      ctx.fillStyle = '#e2e8f0';
-      ctx.font = '700 12px system-ui, sans-serif';
-      ctx.textAlign = 'center';
-      ctx.fillText(label, bx + 20, by + 24);
-      world.buttons.push({ x: bx, y: by, w: 40, h: 36, action });
-    }
+      drawIcon(ctx, ctrl.icon, bx + bw / 2, by + bh / 2, 18, {
+        color: ctrl.color,
+        accent: ctrl.accent,
+      });
+      world.buttons.push({ x: bx, y: by, w: bw, h: bh, action: ctrl.action });
+    });
   }
 
-  if (player.hp / player.maxHp < 0.28 && world.state === 'playing') {
+  // Bottom: Full-width slim XP bar + level indicator on the left.
+  bar(ctx, pad, height - 18, width - pad * 2, 8, player.xp / player.xpNext, '#67e8f9', 'rgba(255,255,255,0.10)');
+  ctx.textAlign = 'left';
+  ctx.font = '700 13px system-ui, sans-serif';
+  ctx.fillStyle = '#a5f3fc';
+  ctx.fillText(`Lv ${player.level}`, pad, height - 27);
+
+  // Bottom-right: Carried weapon diamond slots (vector icon + level digit).
+  const weapons = [...player.weapons].reverse();
+  const slotStep = 50;
+  const slotY = height - 52;
+  weapons.forEach((weapon, i) => {
+    const spec = WEAPONS[weapon.id];
+    const color = spec ? spec.color : ICON_COLOR;
+    const cx = width - pad - 22 - i * slotStep;
+
+    traceCutDiamond(ctx, cx, slotY, 22, 4.5);
+    ctx.fillStyle = 'rgba(10,6,26,0.78)';
+    ctx.fill();
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+
+    traceCutDiamond(ctx, cx, slotY, 18, 3.5);
+    ctx.strokeStyle = 'rgba(232,227,213,0.16)';
+    ctx.lineWidth = 1;
+    ctx.stroke();
+
+    drawIcon(ctx, weapon.id, cx, slotY, 18, { color: ICON_COLOR, accent: color });
+
+    // Level digit badge anchored on the lower-right facet.
+    const badgeX = cx + 13;
+    const badgeY = slotY + 13;
+    traceCutDiamond(ctx, badgeX, badgeY, 9, 2);
+    ctx.fillStyle = 'rgba(10,6,26,0.94)';
+    ctx.fill();
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 1.2;
+    ctx.stroke();
+    ctx.textAlign = 'center';
+    ctx.font = '800 11px system-ui, sans-serif';
+    ctx.fillStyle = ICON_COLOR;
+    ctx.fillText(`${weapon.level}`, badgeX, badgeY + 4);
+  });
+
+  if (hpRatio < 0.28 && world.state === 'playing') {
     ctx.fillStyle = `rgba(190, 18, 60, ${0.10 + 0.06 * Math.sin(world.time * 7)})`;
-    ctx.fillRect(0, 0, width, world.height);
+    ctx.fillRect(0, 0, width, height);
   }
 
   if (world.banner) {
@@ -152,11 +209,11 @@ export function drawHud(ctx, world) {
     ctx.globalAlpha = alpha;
     ctx.textAlign = 'center';
     ctx.font = '900 44px system-ui, sans-serif';
-    ctx.fillStyle = '#f8fafc';
-    ctx.fillText(world.banner.text, width / 2, world.height * 0.3);
+    ctx.fillStyle = ICON_COLOR;
+    ctx.fillText(world.banner.text, width / 2, height * 0.3);
     ctx.font = '600 17px system-ui, sans-serif';
-    ctx.fillStyle = biomeForWave(Math.max(1, world.wave)).petal;
-    ctx.fillText(world.banner.sub, width / 2, world.height * 0.3 + 30);
+    ctx.fillStyle = biome.petal;
+    ctx.fillText(world.banner.sub, width / 2, height * 0.3 + 30);
     ctx.globalAlpha = 1;
   }
   ctx.restore();
