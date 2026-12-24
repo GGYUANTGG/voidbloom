@@ -7,7 +7,7 @@
 // Run it the way the grader does, with MAKEFUN_OUTPUT_DIR standing in for
 // /output outside the grader's container:
 //   mkdir -p out && MAKEFUN_OUTPUT_DIR=out node main.ts
-// Serve the game locally with `node serve.ts`, then open
+// Serve the game locally with `node serve.mjs`, then open
 // http://localhost:8080.
 
 import { cpSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
