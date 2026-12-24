@@ -48,7 +48,7 @@ export function drawWorld(ctx, world) {
   drawBackdrop(ctx, world, biome);
 
   const petalSprite = sprites[PETAL_BY_BIOME[Math.floor((Math.max(1, world.wave) - 1) / 3) % 4]];
-  for (const petal of world.ambient) {
+  for (const petal of world.fxOff ? [] : world.ambient) {
     drawSprite(ctx, petalSprite, petal.x, petal.y, petal.size, 0.5, petal.rotation);
   }
 
@@ -127,7 +127,7 @@ export function drawWorld(ctx, world) {
     }
   }
 
-  world.particles.draw(ctx);
+  if (!world.fxOff) world.particles.draw(ctx);
 
   ctx.font = '700 13px system-ui, sans-serif';
   ctx.textAlign = 'center';

@@ -26,6 +26,7 @@ const qualityParam = params.get('quality');
 if (qualityParam) setQuality(qualityParam, { lock: true });
 
 const world = createWorld(VIEW.width, VIEW.height);
+world.fxOff = params.get('fx') === 'off'; // ?fx=off strips particles/petals for art review
 const input = new Input(canvas);
 
 // A small handle for automated playtests and debugging in dev tools.
