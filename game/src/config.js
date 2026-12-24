@@ -32,3 +32,16 @@ export const BIOMES = [
 ];
 
 export const STORAGE_KEY = 'voidbloom-best-v1';
+
+export const MAX_ENEMY_HP_SCALE = 8;
+
+/** Whether a wave spawns the Hollow Bloom boss (every 5 waves in endless mode). */
+export function isBossWave(wave, endless = false) {
+  if (endless) return wave > 0 && wave % 5 === 0;
+  return RUN.bossWaves.includes(wave);
+}
+
+/** Linear +21% HP scaling per wave, capped so deep endless waves stay playable. */
+export function enemyHpScale(wave) {
+  return Math.min(MAX_ENEMY_HP_SCALE, 1 + Math.max(0, wave - 1) * 0.21);
+}

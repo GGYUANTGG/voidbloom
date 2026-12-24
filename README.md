@@ -22,6 +22,11 @@ minutes.
 | Mute | M | ♪ button, top right |
 | Pick an upgrade | Click, or press 1 / 2 / 3 | Tap a card |
 
+A gamepad works too: left stick moves, right stick aims and fires
+(RT also fires), A dashes, Start pauses, and X / Y / B pick the
+three upgrade cards. Clear wave 10 and the victory screen offers
+Endless mode — same run, waves keep coming, boss every five.
+
 Dashing makes you untouchable for a moment, so save it for when a
 Darter is already in your face. Dead enemies drop light shards; walking
 over them fills your level bar. Each level offers three cards — a new
@@ -92,7 +97,8 @@ upgrade cards running off the edge of phone screens), and put it online
 properly.
 
 Known rough edges: on a narrow phone screen the upgrade cards get
-small, and there is no gamepad support yet. If something breaks for
+small, and the arena is the size of your window, so a big monitor
+is an easier game than a phone. If something breaks for
 you, open an issue with your browser and screen size.
 
 ## 中文说明

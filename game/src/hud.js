@@ -36,7 +36,7 @@ export function drawHud(ctx, world) {
   ctx.textAlign = 'center';
   ctx.font = '800 21px system-ui, sans-serif';
   ctx.fillStyle = '#f8fafc';
-  ctx.fillText(`Wave ${Math.max(1, world.wave)}`, width / 2, 34);
+  ctx.fillText(world.endless ? `Wave ${world.wave} ∞` : `Wave ${Math.max(1, world.wave)}`, width / 2, 34);
   ctx.font = '600 12px system-ui, sans-serif';
   ctx.fillStyle = biomeForWave(Math.max(1, world.wave)).petal;
   ctx.fillText(biomeForWave(Math.max(1, world.wave)).name, width / 2, 52);

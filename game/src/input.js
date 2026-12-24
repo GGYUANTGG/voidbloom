@@ -1,6 +1,44 @@
-// Keyboard and mouse state, read by the player and the screen router. Keys
-// are stored by code (KeyW, ArrowUp, ...) so layout never matters, and every
-// press is also queued once so menus can react to a tap, not a hold.
+// Keyboard, mouse, touch and gamepad state, read by the player and the screen
+// router. Keys are stored by code (KeyW, ArrowUp, ...) so layout never matters,
+// and every press is also queued once so menus can react to a tap, not a hold.
+
+export const GAMEPAD_DEADZONE = 0.18;
+
+/** Read standard-mapped gamepad state with radial deadzone applied. */
+export function readGamepadState(pad, deadzone = GAMEPAD_DEADZONE) {
+  if (!pad || pad.connected === false) {
+    return { move: null, aim: null, fire: false, dash: false, pause: false, choices: [false, false, false] };
+  }
+  const axes = pad.axes || [];
+  const buttons = pad.buttons || [];
+
+  const lx = axes[0] ?? 0;
+  const ly = axes[1] ?? 0;
+  const lMag = Math.hypot(lx, ly);
+  let move = null;
+  if (lMag > deadzone) {
+    const clamped = Math.min(1, lMag);
+    const scaled = (clamped - deadzone) / (1 - deadzone);
+    move = { x: (lx / lMag) * scaled, y: (ly / lMag) * scaled, active: true };
+  }
+
+  const rx = axes[2] ?? 0;
+  const ry = axes[3] ?? 0;
+  const rMag = Math.hypot(rx, ry);
+  let aim = null;
+  if (rMag > deadzone) {
+    aim = { x: rx / rMag, y: ry / rMag };
+  }
+
+  const rtBtn = buttons[7];
+  const rt = Boolean(rtBtn && (rtBtn.pressed || rtBtn.value > 0.25));
+  const dash = Boolean(buttons[0]?.pressed);
+  const pause = Boolean(buttons[9]?.pressed);
+  // X / Y / B pick the three level-up cards, left to right.
+  const choices = [Boolean(buttons[2]?.pressed), Boolean(buttons[3]?.pressed), Boolean(buttons[1]?.pressed)];
+
+  return { move, aim, fire: rMag > 0.4 || rt, dash, pause, choices };
+}
 
 export class Input {
   constructor(canvas) {
@@ -11,6 +49,10 @@ export class Input {
     this.mouseY = 0;
     this.mouseDown = false;
     this.clicks = [];
+    this.gamepadMove = null;
+    this.gamepadAim = null;
+    this.gamepadFire = false;
+    this.prevPadButtons = { dash: false, pause: false, choices: [false, false, false] };
 
     window.addEventListener('keydown', (event) => {
       if (!event.repeat) this.pressed.add(event.code);
@@ -23,6 +65,7 @@ export class Input {
     window.addEventListener('blur', () => {
       this.keys.clear();
       this.mouseDown = false;
+      this.gamepadFire = false;
     });
     canvas.addEventListener('mousemove', (event) => {
       const rect = canvas.getBoundingClientRect();
@@ -96,6 +139,42 @@ export class Input {
     canvas.addEventListener('touchcancel', releaseTouch, { passive: false });
   }
 
+  /** Poll the first connected gamepad (standard mapping) once per simulation step. */
+  pollGamepad(pads = null) {
+    let list = pads;
+    if (!list) {
+      if (typeof navigator === 'undefined' || typeof navigator.getGamepads !== 'function') return;
+      try {
+        list = navigator.getGamepads();
+      } catch {
+        return;
+      }
+    }
+    let pad = null;
+    if (list) {
+      for (const candidate of list) {
+        if (candidate && candidate.connected !== false) { pad = candidate; break; }
+      }
+    }
+    const state = readGamepadState(pad);
+    this.gamepadMove = state.move;
+    this.gamepadAim = state.aim;
+    this.gamepadFire = state.fire;
+    if (state.dash && !this.prevPadButtons.dash) this.pressed.add('Space');
+    if (state.pause && !this.prevPadButtons.pause) this.pressed.add('KeyP');
+    state.choices.forEach((down, i) => {
+      if (down && !this.prevPadButtons.choices[i]) this.pressed.add(`Digit${i + 1}`);
+    });
+    this.prevPadButtons.dash = state.dash;
+    this.prevPadButtons.pause = state.pause;
+    this.prevPadButtons.choices = state.choices;
+  }
+
+  /** Whether the player is firing via mouse, touch aim stick, or gamepad. */
+  isFiring() {
+    return this.mouseDown || this.gamepadFire;
+  }
+
   /** The aim stick's direction while it is pushed past its deadzone, else null. */
   touchAimVector() {
     const stick = this.touchAim;
@@ -103,6 +182,11 @@ export class Input {
     const length = Math.hypot(stick.dx, stick.dy);
     if (length < 14) return null;
     return { x: stick.dx / length, y: stick.dy / length };
+  }
+
+  /** Unified aim vector (touch > gamepad), or null to fall back to mouse aim. */
+  aimVector() {
+    return this.touchAimVector() || this.gamepadAim;
   }
 
   /** Draw the two virtual sticks while a touch holds them (screen space). */
@@ -142,6 +226,9 @@ export class Input {
         return { x: (stick.dx / length) * magnitude, y: (stick.dy / length) * magnitude, active: true };
       }
       return { x: 0, y: 0, active: false };
+    }
+    if (this.gamepadMove) {
+      return { x: this.gamepadMove.x, y: this.gamepadMove.y, active: true };
     }
     const x = (this.down('KeyD', 'ArrowRight') ? 1 : 0) - (this.down('KeyA', 'ArrowLeft') ? 1 : 0);
     const y = (this.down('KeyS', 'ArrowDown') ? 1 : 0) - (this.down('KeyW', 'ArrowUp') ? 1 : 0);

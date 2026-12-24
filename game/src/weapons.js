@@ -43,7 +43,8 @@ export function updateWeapons(world, input, dt) {
     weapon.cooldown -= dt;
     if (weapon.id === 'pulse') {
       const interval = 0.24 - weapon.level * 0.018;
-      if (input.mouseDown && weapon.cooldown <= 0) {
+      const firing = input.isFiring ? input.isFiring() : input.mouseDown;
+      if (firing && weapon.cooldown <= 0) {
         weapon.cooldown = interval;
         const shots = 1 + Math.floor((weapon.level - 1) / 2);
         for (let i = 0; i < shots; i++) {

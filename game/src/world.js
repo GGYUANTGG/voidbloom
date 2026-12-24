@@ -2,7 +2,8 @@
 // spawning, kills and their rewards, experience shards, hearts, collisions
 // and the win/lose edges of a run. Rendering and input live elsewhere.
 
-import { BIOMES, RUN, STORAGE_KEY } from './config.js';
+import { BIOMES, RUN, STORAGE_KEY, isBossWave, enemyHpScale } from './config.js';
+export { isBossWave, enemyHpScale };
 import { ParticleField } from './particles.js';
 import { createPlayer, updatePlayer, damagePlayer, playerMagnet } from './player.js';
 import { spawnEnemy, spawnBoss, updateEnemies } from './enemies.js';
@@ -14,6 +15,7 @@ export function createWorld(width, height) {
   return {
     width, height,
     state: 'title',
+    endless: false,
     player: createPlayer(width / 2, height / 2),
     enemies: [],
     bullets: [],
@@ -89,7 +91,7 @@ export function createWorld(width, height) {
         });
       }
       if (enemy.kind === 'brute') {
-        const splitScale = 1 + (this.wave - 1) * 0.21;
+        const splitScale = enemyHpScale(this.wave);
         spawnEnemy(this, 'darter', enemy.x - 18, enemy.y, splitScale);
         spawnEnemy(this, 'darter', enemy.x + 18, enemy.y, splitScale);
       }
@@ -98,12 +100,13 @@ export function createWorld(width, height) {
       }
       if (enemy.isBoss) {
         this.boss = null;
-        if (this.wave >= RUN.finalWave) this.finishRun(true);
+        if (!this.endless && this.wave >= RUN.finalWave) this.finishRun(true);
         else this.banner = { text: 'The Bloom recoils…', sub: 'Wave cleared', life: 2.2 };
       }
     },
 
     finishRun(won) {
+      if (won && this.endless) return;
       this.state = won ? 'win' : 'over';
       if (this.score > this.best) {
         this.best = this.score;
@@ -152,6 +155,7 @@ export function startRun(world) {
   world.runTime = 0;
   world.boss = null;
   world.pendingLevels = 0;
+  world.endless = false;
   world.state = 'playing';
   beginWave(world, 1);
 }
@@ -159,13 +163,14 @@ export function startRun(world) {
 export function beginWave(world, wave) {
   world.wave = wave;
   const biome = biomeForWave(wave);
+  const bossWave = isBossWave(wave, world.endless);
   world.banner = {
-    text: RUN.bossWaves.includes(wave) ? `Wave ${wave} — The Hollow Bloom` : `Wave ${wave}`,
+    text: bossWave ? `Wave ${wave} — The Hollow Bloom` : `Wave ${wave}`,
     sub: biome.name,
     life: 2.4,
   };
   world.spawnQueue = [];
-  if (RUN.bossWaves.includes(wave)) {
+  if (bossWave) {
     spawnBoss(world);
     for (let i = 0; i < 4 + wave / 2; i++) world.spawnQueue.push(rng.pick(['drifter', 'darter']));
   } else {
@@ -190,7 +195,7 @@ function spawnFromEdge(world, kind) {
   if (side === 1) { x = rng.range(margin, world.width - margin); y = world.height - margin; }
   if (side === 2) { x = margin; y = rng.range(margin, world.height - margin); }
   if (side === 3) { x = world.width - margin; y = rng.range(margin, world.height - margin); }
-  const hpScale = 1 + (world.wave - 1) * 0.21;
+  const hpScale = enemyHpScale(world.wave);
   spawnEnemy(world, kind, x, y, hpScale);
 }
 
@@ -212,7 +217,7 @@ export function updateWorld(world, input, dt) {
   } else if (world.enemies.length === 0 && world.state === 'playing') {
     world.breather += dt;
     if (world.breather > RUN.waveBreather) {
-      if (world.wave >= RUN.finalWave) world.finishRun(true);
+      if (!world.endless && world.wave >= RUN.finalWave) world.finishRun(true);
       else beginWave(world, world.wave + 1);
     }
   }

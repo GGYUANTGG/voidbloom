@@ -3,10 +3,10 @@
 // pause, game over and victory. Simulation runs at a fixed 60 Hz step so a
 // run plays the same on every display.
 
-import { VIEW } from './config.js';
+import { VIEW, RUN } from './config.js';
 import { Input } from './input.js';
 import { sound } from './audio.js';
-import { createWorld, startRun, updateWorld, updateAmbient, seedAmbient } from './world.js';
+import { createWorld, startRun, beginWave, updateWorld, updateAmbient, seedAmbient } from './world.js';
 import { updateEnemies, spawnEnemy } from './enemies.js';
 import { drawWorld } from './render.js';
 import { drawHud } from './hud.js';
@@ -78,6 +78,16 @@ function handleAction(action) {
     world.showHelp = false;
     startRun(world);
     announce(`Run started. Wave 1.`);
+  } else if (action === 'endless') {
+    world.endless = true;
+    world.enemies = [];
+    world.enemyBullets = [];
+    world.bullets = [];
+    world.hitStop = 0;
+    world.shake = 0;
+    world.state = 'playing';
+    beginWave(world, RUN.finalWave + 1);
+    announce(`Endless mode started. Wave ${world.wave}.`);
   } else if (action === 'help') {
     world.showHelp = true;
   } else if (action === 'help-close') {
@@ -92,14 +102,15 @@ function handleAction(action) {
   } else if (action === 'title') {
     resetTitleScene();
   } else if (action.startsWith('choice-')) {
+    if (world.state !== 'levelup') return;
     const index = Number(action.slice('choice-'.length));
     const choice = world.choices[index];
     if (choice) {
       applyChoice(world.player, choice);
       sound.levelUp();
-      world.pendingLevels -= 1;
+      world.pendingLevels = Math.max(0, world.pendingLevels - 1);
       if (world.pendingLevels > 0) world.choices = rollChoices(world.player);
-      else world.state = 'playing';
+      else { world.choices = []; world.state = 'playing'; }
     }
   }
 }
@@ -120,8 +131,13 @@ function handleKeys() {
     if (input.tapped('Digit1')) handleAction('choice-0');
     if (input.tapped('Digit2')) handleAction('choice-1');
     if (input.tapped('Digit3')) handleAction('choice-2');
-  } else if (world.state === 'over' || world.state === 'win') {
-    if (input.tapped('Enter', 'KeyR')) handleAction('restart');
+  } else if (world.state === 'win') {
+    // Space is gamepad A, Digit3 is gamepad B: a pad-only player can
+    // reach Endless and Play Again without touching mouse or keyboard.
+    if (input.tapped('Space', 'KeyE')) handleAction('endless');
+    else if (input.tapped('Enter', 'KeyR', 'Digit3')) handleAction('restart');
+  } else if (world.state === 'over') {
+    if (input.tapped('Enter', 'KeyR', 'Space')) handleAction('restart');
   }
 }
 
@@ -139,6 +155,7 @@ function handleClicks() {
 
 let lastWave = 0;
 function update(dt) {
+  input.pollGamepad();
   world.mouseX = input.mouseX;
   world.mouseY = input.mouseY;
   handleClicks();

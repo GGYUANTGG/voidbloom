@@ -185,7 +185,8 @@ export function drawVictory(ctx, world) {
   ctx.fillStyle = '#cbd5e1';
   ctx.fillText('The Hollow Bloom is cut down. Dawn returns to the Last Garden.', cx, world.height * 0.32 + 34);
   statsLine(ctx, world, cx, world.height * 0.32 + 74);
-  button(ctx, world, cx - 110, world.height * 0.55, 220, 50, '↻  Play Again', 'restart', '#b45309');
-  button(ctx, world, cx - 110, world.height * 0.55 + 62, 220, 44, 'Title', 'title', '#475569');
+  button(ctx, world, cx - 110, world.height * 0.52, 220, 50, '∞  Endless', 'endless', '#7c3aed');
+  button(ctx, world, cx - 110, world.height * 0.52 + 62, 220, 46, '↻  Play Again', 'restart', '#b45309');
+  button(ctx, world, cx - 110, world.height * 0.52 + 120, 220, 44, 'Title', 'title', '#475569');
   ctx.restore();
 }

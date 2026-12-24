@@ -41,7 +41,9 @@ export function updatePlayer(player, input, world, dt) {
   const axis = input.moveAxis();
   const dashing = player.dashTime > 0;
   if (input.tapped('ShiftLeft', 'ShiftRight', 'Space') && player.dashCooldown <= 0 && !dashing) {
-    const direction = axis.active ? axis : { x: Math.cos(player.aimAngle), y: Math.sin(player.aimAngle) };
+    const raw = axis.active ? axis : { x: Math.cos(player.aimAngle), y: Math.sin(player.aimAngle) };
+    const length = Math.hypot(raw.x, raw.y) || 1;
+    const direction = { x: raw.x / length, y: raw.y / length };
     player.dashTime = PLAYER.dashTime;
     player.dashCooldown = PLAYER.dashCooldown;
     player.invulnerable = Math.max(player.invulnerable, PLAYER.dashTime + 0.05);
@@ -60,8 +62,8 @@ export function updatePlayer(player, input, world, dt) {
   player.y = Math.max(player.radius, Math.min(world.height - player.radius, player.y));
 
   player.aimAngle = Math.atan2(input.mouseY - player.y, input.mouseX - player.x);
-  const touchAim = input.touchAimVector();
-  if (touchAim) player.aimAngle = Math.atan2(touchAim.y, touchAim.x);
+  const aim = input.aimVector ? input.aimVector() : input.touchAimVector();
+  if (aim) player.aimAngle = Math.atan2(aim.y, aim.x);
   player.dashTime = Math.max(0, player.dashTime - dt);
   player.dashCooldown = Math.max(0, player.dashCooldown - dt);
   player.invulnerable = Math.max(0, player.invulnerable - dt);

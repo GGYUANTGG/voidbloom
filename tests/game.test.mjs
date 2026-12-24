@@ -5,6 +5,8 @@ import { Random } from '../game/src/random.js';
 import { spawnBoss, spawnEnemy } from '../game/src/enemies.js';
 import { updateBullets } from '../game/src/weapons.js';
 import { rollChoices } from '../game/src/upgrades.js';
+import { isBossWave, enemyHpScale, MAX_ENEMY_HP_SCALE } from '../game/src/config.js';
+import { Input, readGamepadState } from '../game/src/input.js';
 
 test('seeded random is repeatable and stays in bounds', () => {
   const a = new Random(42);
@@ -66,4 +68,111 @@ test('the level-up draft always offers three different cards', () => {
     assert.equal(choices.length, 3);
     assert.equal(new Set(choices.map((c) => c.id)).size, 3);
   }
+});
+
+test('boss waves and hp scaling behave correctly in normal and endless mode', () => {
+  assert.equal(isBossWave(5, false), true);
+  assert.equal(isBossWave(10, false), true);
+  assert.equal(isBossWave(15, false), false);
+  assert.equal(isBossWave(11, true), false);
+  assert.equal(isBossWave(15, true), true);
+  assert.equal(isBossWave(20, true), true);
+  assert.equal(isBossWave(21, true), false);
+
+  assert.equal(enemyHpScale(1), 1);
+  assert.ok(Math.abs(enemyHpScale(20) - 4.99) < 1e-9);
+  assert.equal(enemyHpScale(50), MAX_ENEMY_HP_SCALE);
+});
+
+test('gamepad polling edge-triggers dash/pause and preserves input priority', () => {
+  const input = Object.create(Input.prototype);
+  input.keys = new Set(['KeyD']);
+  input.pressed = new Set();
+  input.mouseDown = false;
+  input.touchMove = { id: null, dx: 0, dy: 0 };
+  input.touchAim = { id: null, dx: 0, dy: 0 };
+  input.gamepadMove = null;
+  input.gamepadAim = null;
+  input.gamepadFire = false;
+  input.prevPadButtons = { dash: false, pause: false };
+
+  const makePad = (lx, ly, rx, ry, a, start, rt = 0) => {
+    const buttons = Array.from({ length: 10 }, () => ({ pressed: false, value: 0 }));
+    buttons[0] = { pressed: a, value: a ? 1 : 0 };
+    buttons[7] = { pressed: rt > 0.5, value: rt };
+    buttons[9] = { pressed: start, value: start ? 1 : 0 };
+    return { connected: true, axes: [lx, ly, rx, ry], buttons };
+  };
+
+  // Frame 1: A and Start pressed -> edge-triggered once, gamepad overrides keyboard move.
+  input.pollGamepad([makePad(-0.6, 0, 0, 1, true, true)]);
+  assert.equal(input.tapped('Space'), true);
+  assert.equal(input.tapped('KeyP'), true);
+  assert.ok(input.moveAxis().x < 0);
+  assert.deepEqual(input.aimVector(), { x: 0, y: 1 });
+  assert.equal(input.isFiring(), true);
+  input.endFrame();
+
+  // Frame 2: still held -> must NOT re-trigger dash or pause.
+  input.pollGamepad([makePad(-0.6, 0, 0, 0, true, true)]);
+  assert.equal(input.tapped('Space'), false);
+  assert.equal(input.tapped('KeyP'), false);
+  assert.equal(input.isFiring(), false);
+  input.endFrame();
+
+  // Frame 3: touch stick active -> touch wins over gamepad and keyboard.
+  input.touchMove = { id: 1, dx: 60, dy: 0 };
+  assert.equal(input.moveAxis().x, 1);
+  input.touchMove = { id: null, dx: 0, dy: 0 };
+
+  // Frame 4: gamepad disconnected -> falls back to keyboard (KeyD) and mouseDown.
+  input.mouseDown = true;
+  input.pollGamepad([]);
+  assert.equal(input.moveAxis().x, 1);
+  assert.equal(input.aimVector(), null);
+  assert.equal(input.isFiring(), true);
+});
+
+test('gamepad state respects deadzone, analog movement, aiming and buttons', () => {
+  const idle = readGamepadState(null);
+  assert.equal(idle.move, null);
+  assert.equal(idle.aim, null);
+  assert.equal(idle.fire, false);
+
+  // Inside 0.18 deadzone: no move, no aim, no fire.
+  const inside = readGamepadState({
+    connected: true,
+    axes: [0.1, -0.1, 0.12, 0.05],
+    buttons: Array.from({ length: 10 }, () => ({ pressed: false, value: 0 })),
+  });
+  assert.equal(inside.move, null);
+  assert.equal(inside.aim, null);
+  assert.equal(inside.fire, false);
+
+  // Outside deadzone: analog left stick, unit right stick + fire, A/Start buttons.
+  const buttons = Array.from({ length: 10 }, () => ({ pressed: false, value: 0 }));
+  buttons[0] = { pressed: true, value: 1 }; // A -> dash
+  buttons[9] = { pressed: true, value: 1 }; // Start -> pause
+  const active = readGamepadState({
+    connected: true,
+    axes: [0.5, 0, 0, -0.8],
+    buttons,
+  });
+  assert.ok(active.move && active.move.active);
+  assert.ok(active.move.x > 0 && active.move.x < 0.5);
+  assert.deepEqual(active.aim, { x: 0, y: -1 });
+  assert.equal(active.fire, true);
+  assert.equal(active.dash, true);
+  assert.equal(active.pause, true);
+
+  // RT alone fires even when right stick is centered.
+  const rtButtons = Array.from({ length: 10 }, () => ({ pressed: false, value: 0 }));
+  rtButtons[7] = { pressed: false, value: 0.6 };
+  const rtOnly = readGamepadState({
+    connected: true,
+    axes: [0, 0, 0, 0],
+    buttons: rtButtons,
+  });
+  assert.equal(rtOnly.aim, null);
+  assert.equal(rtOnly.fire, true);
 });
