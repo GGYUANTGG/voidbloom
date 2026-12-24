@@ -34,10 +34,11 @@ function statsLine(ctx, world, cx, y) {
 }
 
 export function drawTitle(ctx, world) {
+  if (world.showHelp) { drawHelp(ctx, world); return; }
   const cx = world.width / 2;
   ctx.save();
   ctx.textAlign = 'center';
-  ctx.font = '900 84px system-ui, sans-serif';
+  ctx.font = `900 ${Math.min(84, Math.max(40, world.width / 9))}px system-ui, sans-serif`;
   ctx.fillStyle = '#f5d0fe';
   ctx.shadowColor = '#d946ef';
   ctx.shadowBlur = 34;
@@ -59,8 +60,6 @@ export function drawTitle(ctx, world) {
   ctx.fillStyle = '#64748b';
   ctx.fillText(`Best score ${world.best} · WASD + mouse, or touch sticks · Shift dash · P pause`, cx, world.height * 0.9);
   ctx.restore();
-
-  if (world.showHelp) drawHelp(ctx, world);
 }
 
 export function drawHelp(ctx, world) {
@@ -71,9 +70,17 @@ export function drawHelp(ctx, world) {
   ctx.font = '800 30px system-ui, sans-serif';
   ctx.fillStyle = '#f8fafc';
   ctx.fillText('How to Play', cx, world.height * 0.2);
-  ctx.font = '500 16px system-ui, sans-serif';
+  const small = world.width < 640;
+  ctx.font = `500 ${small ? 13 : 16}px system-ui, sans-serif`;
   ctx.fillStyle = '#cbd5e1';
-  const lines = [
+  const lines = small ? [
+    'Left thumb moves, right thumb aims and fires.',
+    'Double-tap the left half to dash.',
+    'Keyboard: WASD + mouse, Shift dashes, P pauses, M mutes.',
+    'Pick up light shards to level up and draft weapons.',
+    'The Hollow Bloom wakes on waves 5 and 10.',
+    'Clear wave 10 to save the garden.',
+  ] : [
     'Move with WASD or the arrow keys. Aim with the mouse and hold to fire.',
     'On touch screens: left thumb moves, right thumb aims and fires,',
     'and a double-tap on the left half dashes.',
@@ -84,7 +91,7 @@ export function drawHelp(ctx, world) {
     'Weavers orbit, Brutes split. On waves 5 and 10 the Hollow Bloom wakes.',
     'Clear wave 10 to save the garden. Hearts restore 22 health.',
   ];
-  lines.forEach((line, i) => ctx.fillText(line, cx, world.height * 0.2 + 44 + i * 27));
+  lines.forEach((line, i) => ctx.fillText(line, cx, world.height * 0.2 + 44 + i * (small ? 24 : 27)));
   button(ctx, world, cx - 90, world.height * 0.68, 180, 46, 'Back', 'help-close', '#475569');
   ctx.restore();
 }
@@ -115,13 +122,13 @@ export function drawLevelUp(ctx, world) {
   ctx.fillStyle = '#cbd5e1';
   ctx.fillText(`Level ${world.player.level} · click a card or press 1, 2, 3`, cx, world.height * 0.24 + 30);
 
-  const cardW = 250;
+  const gap = world.width < 640 ? 10 : 26;
+  const cardW = Math.min(250, (world.width - 32 - gap * (world.choices.length - 1)) / world.choices.length);
   const cardH = 168;
-  const gap = 26;
   const total = cardW * world.choices.length + gap * (world.choices.length - 1);
   world.choices.forEach((choice, i) => {
     const x = cx - total / 2 + i * (cardW + gap);
-    const y = world.height * 0.36;
+    const y = Math.min(world.height * 0.36, world.height - cardH - 14);
     const hover = world.mouseX >= x && world.mouseX <= x + cardW && world.mouseY >= y && world.mouseY <= y + cardH;
     ctx.fillStyle = hover ? 'rgba(255,255,255,0.16)' : 'rgba(255,255,255,0.08)';
     ctx.strokeStyle = choice.color;
@@ -132,12 +139,12 @@ export function drawLevelUp(ctx, world) {
     ctx.stroke();
     ctx.fillStyle = choice.color;
     ctx.fillRect(x, y, cardW, 8);
-    ctx.font = '800 19px system-ui, sans-serif';
+    ctx.font = `800 ${cardW < 160 ? 14 : 19}px system-ui, sans-serif`;
     ctx.fillStyle = '#f8fafc';
     ctx.fillText(choice.title, x + cardW / 2, y + 58);
-    ctx.font = '600 14px system-ui, sans-serif';
+    ctx.font = `600 ${cardW < 160 ? 11 : 14}px system-ui, sans-serif`;
     ctx.fillStyle = '#cbd5e1';
-    ctx.fillText(choice.text, x + cardW / 2, y + 88);
+    ctx.fillText(choice.text, x + cardW / 2, y + 88, cardW - 12);
     ctx.font = '700 22px system-ui, sans-serif';
     ctx.fillStyle = choice.color;
     ctx.fillText(`${i + 1}`, x + cardW / 2, y + 138);
