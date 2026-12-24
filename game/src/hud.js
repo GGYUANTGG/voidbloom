@@ -54,8 +54,9 @@ export function drawHud(ctx, world) {
     ctx.textAlign = 'center';
     ctx.font = '700 13px system-ui, sans-serif';
     ctx.fillStyle = '#f0abfc';
-    ctx.fillText('THE HOLLOW BLOOM', width / 2, 74);
-    bar(ctx, width / 2 - 210, 82, 420, 10, boss.hp / boss.maxHp, '#e879f9');
+    ctx.fillText('THE HOLLOW BLOOM', (width - 110) / 2, 74);
+    const bossW = Math.min(420, width - 190);
+    bar(ctx, (width - 110) / 2 - bossW / 2, 82, bossW, 10, boss.hp / boss.maxHp, '#e879f9');
   }
 
   const dashFraction = 1 - Math.max(0, world.player.dashCooldown) / 1.6;
@@ -76,6 +77,26 @@ export function drawHud(ctx, world) {
     ctx.font = '700 11px system-ui, sans-serif';
     ctx.fillStyle = '#e2e8f0';
     ctx.fillText(`${weapon.id.slice(0, 2).toUpperCase()} ${weapon.level}`, wx + 17, world.height - 32);
+  }
+
+  if (world.state === 'playing') {
+    // Touch players have no P or M key, so pause and mute live on screen.
+    for (const [i, label, action] of [[0, '❚❚', 'pause'], [1, world.soundOn ? '♪' : '✕', 'sound']]) {
+      const bx = width - 58 - i * 48;
+      const by = 62;
+      ctx.fillStyle = 'rgba(255,255,255,0.10)';
+      ctx.strokeStyle = 'rgba(255,255,255,0.35)';
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.roundRect(bx, by, 40, 36, 8);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#e2e8f0';
+      ctx.font = '700 15px system-ui, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText(label, bx + 20, by + 24);
+      world.buttons.push({ x: bx, y: by, w: 40, h: 36, action });
+    }
   }
 
   if (player.hp / player.maxHp < 0.28 && world.state === 'playing') {
