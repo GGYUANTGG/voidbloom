@@ -89,8 +89,9 @@ export function createWorld(width, height) {
         });
       }
       if (enemy.kind === 'brute') {
-        spawnEnemy(this, 'darter', enemy.x - 18, enemy.y, 1);
-        spawnEnemy(this, 'darter', enemy.x + 18, enemy.y, 1);
+        const splitScale = 1 + (this.wave - 1) * 0.21;
+        spawnEnemy(this, 'darter', enemy.x - 18, enemy.y, splitScale);
+        spawnEnemy(this, 'darter', enemy.x + 18, enemy.y, splitScale);
       }
       if (!enemy.isBoss && rng.chance(0.035)) {
         this.pickups.push({ x: enemy.x, y: enemy.y, kind: 'heart', bob: rng.angle() });
@@ -185,7 +186,7 @@ function spawnFromEdge(world, kind) {
   const margin = 30;
   let x = 0;
   let y = 0;
-  if (side === 0) { x = rng.range(margin, world.width - margin); y = -margin + margin; }
+  if (side === 0) { x = rng.range(margin, world.width - margin); y = margin; }
   if (side === 1) { x = rng.range(margin, world.width - margin); y = world.height - margin; }
   if (side === 2) { x = margin; y = rng.range(margin, world.height - margin); }
   if (side === 3) { x = world.width - margin; y = rng.range(margin, world.height - margin); }
