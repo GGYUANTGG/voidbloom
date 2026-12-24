@@ -100,6 +100,19 @@ export function drawWorld(ctx, world) {
     drawSprite(ctx, sprites[bullet.sprite] || sprites.bullet, bullet.x, bullet.y, bullet.radius * 4.6);
   }
 
+  if (world.boss && world.boss.telegraph > 0) {
+    const boss = world.boss;
+    ctx.save();
+    ctx.strokeStyle = 'rgba(251, 113, 133, 0.75)';
+    ctx.lineWidth = boss.radius * 1.6;
+    ctx.setLineDash([18, 14]);
+    ctx.beginPath();
+    ctx.moveTo(boss.x, boss.y);
+    ctx.lineTo(boss.x + Math.cos(boss.chargeAngle) * 175, boss.y + Math.sin(boss.chargeAngle) * 175);
+    ctx.stroke();
+    ctx.restore();
+  }
+
   for (const enemy of world.enemies) {
     const size = enemy.radius * (enemy.isBoss ? 3.4 : 2.9);
     drawSprite(ctx, sprites[enemy.sprite], enemy.x, enemy.y, size, 1, enemy.isBoss ? Math.sin(enemy.wobble * 0.4) * 0.14 : 0);
@@ -140,7 +153,7 @@ export function drawWorld(ctx, world) {
       const orbitRadius = 64 + weapon.level * 4;
       for (let i = 0; i < blades; i++) {
         const angle = weapon.orbitAngle + (i / blades) * Math.PI * 2;
-        drawSprite(ctx, sprites.player, player.x + Math.cos(angle) * orbitRadius, player.y + Math.sin(angle) * orbitRadius, 30, 0.9, angle);
+        drawSprite(ctx, sprites.shardBig, player.x + Math.cos(angle) * orbitRadius, player.y + Math.sin(angle) * orbitRadius, 34, 0.95, angle + Math.PI / 2);
       }
     }
   }
