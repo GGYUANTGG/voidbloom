@@ -1,10 +1,10 @@
 // The Warden: movement, dashing with i-frames, taking damage through armour
 // and build shields, and the passive stats that upgrades grow.
 
-import { PLAYER } from './config.js?v=20261225z';
-import { sound } from './audio.js?v=20261225z';
-import { createBuild, evolutionStage, healPlayer, onPlayerDashStart, onPlayerShieldBreak } from './builds.js?v=20261225z';
-import { vibrate, getSettings } from './settings.js?v=20261225z';
+import { PLAYER } from './config.js?v=20261226a';
+import { sound } from './audio.js?v=20261226a';
+import { createBuild, evolutionStage, healPlayer, onPlayerDashStart, onPlayerShieldBreak } from './builds.js?v=20261226a';
+import { vibrate, getSettings } from './settings.js?v=20261226a';
 
 export function createPlayer(x, y) {
   return {
@@ -85,10 +85,15 @@ export function updatePlayer(player, input, world, dt) {
     // aim direction instead (auto-fire then shoots where you last aimed).
     player.aimAngle = Math.atan2(input.mouseY + (world.camY || 0) - player.y, input.mouseX + (world.camX || 0) - player.x);
   }
+  // Raw (unassisted) aim is the assist base every frame; without this the
+  // bend feeds back into itself on touch/gamepad and hard-locks 360°.
+  if (aim || !input.touchUsed || input.mouseAimActive) player.rawAimAngle = player.aimAngle;
+  else if (player.rawAimAngle !== undefined) player.aimAngle = player.rawAimAngle;
+  if (!(getSettings().aimAssist && world.enemies?.length)) world.aimAssistTarget = null;
   if (getSettings().aimAssist && world.enemies?.length) {
     // Cone assist: bend aim most of the way toward the enemy closest to the
     // aim line within ~20 degrees and 620px. Never picks a target behind you.
-    let best = null; let bestDiff = 0.35;
+    let best = null; let bestDiff = 0.45; let bestEnemy = null;
     for (const e of world.enemies) {
       if (e.hp <= 0) continue;
       const dx = e.x - player.x; const dy = e.y - player.y;
@@ -96,9 +101,10 @@ export function updatePlayer(player, input, world, dt) {
       let diff = Math.atan2(dy, dx) - player.aimAngle;
       while (diff > Math.PI) diff -= Math.PI * 2;
       while (diff < -Math.PI) diff += Math.PI * 2;
-      if (Math.abs(diff) < bestDiff) { bestDiff = Math.abs(diff); best = diff; }
+      if (Math.abs(diff) < bestDiff) { bestDiff = Math.abs(diff); best = diff; bestEnemy = e; }
     }
-    if (best !== null) player.aimAngle += best * 0.7;
+    world.aimAssistTarget = bestEnemy;
+    if (best !== null) player.aimAngle += best * 0.85;
   }
   if (player.dashTime > 0) {
     player.dashElapsed = (player.dashElapsed || 0) + dt;

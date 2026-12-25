@@ -3,22 +3,22 @@
 // pause, game over and victory. Simulation runs at a fixed 60 Hz step so a
 // run plays the same on every display.
 
-import { VIEW, RUN } from './config.js?v=20261225z';
-import { Input } from './input.js?v=20261225z';
-import { sound } from './audio.js?v=20261225z';
-import { createWorld, startRun, beginWave, updateWorld, updateAmbient, seedAmbient, updateCamera } from './world.js?v=20261225z';
-import { spawnEnemy } from './enemies.js?v=20261225z';
-import { drawWorld } from './render.js?v=20261225z';
-import { setQuality, getQuality, isQualityLocked, QualityMonitor } from './backdrop.js?v=20261225z';
-import { drawHud } from './hud.js?v=20261225z';
-import { toggleFullscreen, bindFullscreenSync } from './fullscreen.js?v=20261225z';
-import { drawTitle, drawPause, drawLevelUp, drawGameOver, drawVictory, drawSettings, drawCodex } from './screens.js?v=20261225z';
-import { loadSettings, getSettings, updateSettings } from './settings.js?v=20261225z';
+import { VIEW, RUN } from './config.js?v=20261226a';
+import { Input } from './input.js?v=20261226a';
+import { sound } from './audio.js?v=20261226a';
+import { createWorld, startRun, beginWave, updateWorld, updateAmbient, seedAmbient, updateCamera } from './world.js?v=20261226a';
+import { spawnEnemy } from './enemies.js?v=20261226a';
+import { drawWorld } from './render.js?v=20261226a';
+import { setQuality, getQuality, isQualityLocked, QualityMonitor } from './backdrop.js?v=20261226a';
+import { drawHud } from './hud.js?v=20261226a';
+import { toggleFullscreen, bindFullscreenSync } from './fullscreen.js?v=20261226a';
+import { drawTitle, drawPause, drawLevelUp, drawGameOver, drawVictory, drawSettings, drawCodex } from './screens.js?v=20261226a';
+import { loadSettings, getSettings, updateSettings } from './settings.js?v=20261226a';
 loadSettings();
-import { rollChoices, applyChoice } from './upgrades.js?v=20261225z';
-import { skipTutorial, updateTutorial } from './tutorial.js?v=20261225z';
-import { setupShot } from './shots.js?v=20261225z';
-import { rng } from './random.js?v=20261225z';
+import { rollChoices, applyChoice } from './upgrades.js?v=20261226a';
+import { skipTutorial, updateTutorial } from './tutorial.js?v=20261226a';
+import { setupShot } from './shots.js?v=20261226a';
+import { rng } from './random.js?v=20261226a';
 
 const canvas = document.getElementById('game');
 const ctx = canvas.getContext('2d');
@@ -56,14 +56,24 @@ window.__voidbloom = { world, startRun, setQuality, getQuality };
 
 let dpr = 1;
 let viewScale = 1, viewOffX = 0, viewOffY = 0;
+// Dynamic resolution: cap the effective render scale (dpr * viewScale).
+// A 1080p window at dpr 2 used to back the canvas at 3840x2160 — 9x the
+// pixels of the 720p logical view — which is why real browsers ran at
+// 22-38fps while the anim lab (small canvas) showed 115+. Cap at 1.5x
+// logical (1920x1080 backing) and step down adaptively if frames stay slow.
+const RENDER_CAPS = [1.5, 1.25, 1.0, 0.85];
+let renderCapIdx = 0;
 function fitCanvas() {
   // Fixed logical view (1280x720) letterboxed into any window: layout and
   // difficulty no longer depend on screen size.
-  dpr = shotName ? 1 : Math.min(window.devicePixelRatio || 1, 2);
+  const rawDpr = shotName ? 1 : Math.min(window.devicePixelRatio || 1, 2);
+  const vs = shotName ? 1 : Math.min(window.innerWidth / VIEW.width, window.innerHeight / VIEW.height);
+  dpr = shotName ? 1 : Math.min(rawDpr, RENDER_CAPS[renderCapIdx] / Math.max(vs, 0.01));
   const vw = shotName ? VIEW.width : window.innerWidth;
   const vh = shotName ? VIEW.height : window.innerHeight;
-  canvas.width = Math.round(vw * dpr);
-  canvas.height = Math.round(vh * dpr);
+  const newW = Math.round(vw * dpr), newH = Math.round(vh * dpr);
+  if (canvas.width !== newW) canvas.width = newW;
+  if (canvas.height !== newH) canvas.height = newH;
   canvas.style.width = vw + 'px';
   canvas.style.height = vh + 'px';
   viewScale = Math.min(vw / VIEW.width, vh / VIEW.height);
@@ -115,7 +125,7 @@ function resetTitleScene() {
   world.summons = [];
   world.laser = null;
   world.boss = null;
-  world.banner = null; world.banners = []; world.hurtArcs = [];
+  world.banner = null; world.banners = []; world.hurtArcs = []; world.aimAssistTarget = null;
   world.camX = 0; world.camY = 0;
   world.spawnWarnings = []; world.voltTrails = []; world.fireTrails = [];
   world.spaceRifts = []; world.floaters = []; world.enemyBullets = [];
@@ -415,6 +425,7 @@ if (shotName) {
 
   const STEP = 1 / 60;
   const qualityMonitor = new QualityMonitor({ initial: getQuality() });
+  let frameEma = 16.7; let capCooldown = 2;
   let accumulator = 0;
   let lastTime = performance.now();
   function frame(now) {
@@ -427,6 +438,17 @@ if (shotName) {
     if (!isQualityLocked() && !world.quality) {
       const nextQuality = qualityMonitor.sample(frameMs);
       if (nextQuality) setQuality(nextQuality);
+    }
+    // Adaptive resolution: sustained slow frames step the render cap down
+    // (fastest lever on fill-bound machines); long fast stretches step up.
+    if (frameMs > 0 && frameMs < 250) {
+      frameEma = frameEma * 0.92 + frameMs * 0.08;
+      capCooldown = Math.max(0, capCooldown - frameMs / 1000);
+      if (capCooldown <= 0 && frameEma > 21 && renderCapIdx < RENDER_CAPS.length - 1) {
+        renderCapIdx++; capCooldown = 3; fitCanvas();
+      } else if (capCooldown <= 0 && frameEma < 17.2 && renderCapIdx > 0) {
+        renderCapIdx--; capCooldown = 10; fitCanvas();
+      }
     }
     accumulator += Math.min(0.25, frameMs / 1000);
     while (accumulator >= STEP) {

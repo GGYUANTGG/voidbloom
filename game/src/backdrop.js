@@ -17,8 +17,8 @@
 // All static layers are pre-rendered into offscreen canvases keyed by
 // dimensions + biome + quality tier so per-frame cost stays minimal.
 
-import { Random } from './random.js?v=20261225z';
-import { backgroundImage } from './painted.js?v=20261225z';
+import { Random } from './random.js?v=20261226a';
+import { backgroundImage } from './painted.js?v=20261226a';
 
 const QUALITY_LEVELS = ['low', 'medium', 'high'];
 let currentQuality = 'high';
@@ -54,6 +54,7 @@ export function setCanvasFactory(fn) {
 
 export function clearBackdropCache() {
   staticCache = { key: '', canvas: null, meta: null };
+  paintingCache.clear();
   nebulaCache = { key: '', canvas: null };
   fgSpriteCache = { key: '', petal: null, dust: null };
   ambientSpriteCache = { key: '', asteroids: [], wisps: [], rift: null };
@@ -1784,6 +1785,28 @@ function drawRiftShimmers(ctx, width, height, time, parallax, palette, sprites, 
 // Public Draw API
 // ---------------------------------------------------------------------------
 
+
+// Pre-scaled painted backdrop: the source painting is large; scaling it
+// full-screen every frame is pure fill cost. Cache a logical-size copy
+// (with overscan) per biome and blit that instead.
+const paintingCache = new Map();
+function prescaledPainting(painting, biome, width, height) {
+  const key = `${biome?.bg || biomeCacheKey(biome)}|${width}x${height}`;
+  let c = paintingCache.get(key);
+  if (c) return c;
+  if (typeof document === 'undefined') return null;
+  const overscan = 160;
+  c = document.createElement('canvas');
+  c.width = width + overscan; c.height = height + overscan;
+  const g = c.getContext('2d');
+  const scale = Math.max(c.width / painting.naturalWidth, c.height / painting.naturalHeight);
+  const dw = painting.naturalWidth * scale, dh = painting.naturalHeight * scale;
+  g.drawImage(painting, (c.width - dw) / 2, (c.height - dh) / 2, dw, dh);
+  if (paintingCache.size > 8) paintingCache.clear();
+  paintingCache.set(key, c);
+  return c;
+}
+
 export function drawBackdrop(ctx, world, biome) {
   const width = Math.max(1, Math.round(world?.width || 1280));
   const height = Math.max(1, Math.round(world?.height || 720));
@@ -1801,15 +1824,13 @@ export function drawBackdrop(ctx, world, biome) {
   const painting = backgroundImage(biome);
   const cached = painting ? null : getStaticLayer(width, height, biome, palette, quality);
   if (painting) {
-    // Painted nebula/planet backdrop, cover-fit with normalized overscan so
-    // max shake + drift + arena parallax never expose a letterbox seam.
-    const overscan = Math.ceil(128 * Math.max(1, pScale));
-    const scale = Math.max((width + overscan) / painting.naturalWidth, (height + overscan) / painting.naturalHeight);
-    const dw = painting.naturalWidth * scale;
-    const dh = painting.naturalHeight * scale;
-    const dx = (width - dw) / 2 + (fxOff ? 0 : Math.sin(time * 0.03) * 10 * pScale + parallax.nx * 24 * pScale);
-    const dy = (height - dh) / 2 + (fxOff ? 0 : Math.cos(time * 0.024) * 7 * pScale + parallax.ny * 18 * pScale);
-    ctx.drawImage(painting, dx, dy, dw, dh);
+    // Painted nebula/planet backdrop from the pre-scaled cache (cover-fit
+    // with overscan so shake + drift + parallax never expose a seam).
+    const pre = prescaledPainting(painting, biome, width, height);
+    const dx = (fxOff ? 0 : Math.sin(time * 0.03) * 10 * pScale + parallax.nx * 24 * pScale);
+    const dy = (fxOff ? 0 : Math.cos(time * 0.024) * 7 * pScale + parallax.ny * 18 * pScale);
+    if (pre) ctx.drawImage(pre, -80 + dx, -80 + dy);
+    else ctx.drawImage(painting, dx - 64, dy - 64, width + 128, height + 128);
     ctx.fillStyle = 'rgba(4,2,14,0.30)';
     ctx.fillRect(-32, -32, width + 64, height + 64);
   } else if (cached && cached.canvas) {
@@ -1909,11 +1930,11 @@ export function drawForeground(ctx, world, biome) {
 export class QualityMonitor {
   constructor({
     initial = 'high',
-    downgradeMs = 24,
+    downgradeMs = 20,
     upgradeMs = 17.5,
-    downgradeHoldSec = 2.0,
+    downgradeHoldSec = 0.8,
     upgradeHoldSec = 8.0,
-    cooldownSec = 5.0,
+    cooldownSec = 2.5,
   } = {}) {
     this.level = QUALITY_LEVELS.includes(initial) ? initial : 'high';
     this.downgradeMs = downgradeMs;

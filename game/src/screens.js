@@ -2,13 +2,14 @@
 // level-up draft, game over and victory. Each returns its clickable buttons
 // so main.js can route mouse clicks without knowing the layout.
 
-import { ICON_COLOR, drawIcon, traceCutDiamond } from './icons.js?v=20261225z';
-import { getSettings } from './settings.js?v=20261225z';
-import { MODES, ACHIEVEMENTS, CODEX_ENEMIES, getStats } from './meta.js?v=20261225z';
-import { SCHOOLS, EVOLUTION_NAMES, evolutionStage } from './builds.js?v=20261225z';
-import { sprite, spriteWhite } from './painted.js?v=20261225z';
-import { formatBuildSummary } from './world.js?v=20261225z';
-import { L } from './i18n.js?v=20261225z';
+import { ICON_COLOR, drawIcon, traceCutDiamond } from './icons.js?v=20261226a';
+import { getSettings } from './settings.js?v=20261226a';
+import { MODES, ACHIEVEMENTS, CODEX_ENEMIES, getStats } from './meta.js?v=20261226a';
+import { SCHOOLS, EVOLUTION_NAMES, evolutionStage } from './builds.js?v=20261226a';
+import { sprite, spriteWhite } from './painted.js?v=20261226a';
+import { formatBuildSummary } from './world.js?v=20261226a';
+import { L } from './i18n.js?v=20261226a';
+import { getQuality } from './backdrop.js?v=20261226a';
 
 // UI language: settings.language switches main-menu/settings/codex chrome.
 // (Ability/enemy names stay bilingual by design.)
@@ -528,10 +529,15 @@ export function drawTitle(ctx, world) {
   ctx.save();
 
   // Soft dark radial scrim behind center menu so text is always crisp.
-  const scrim = ctx.createRadialGradient(cx, h * 0.48, 30, cx, h * 0.48, Math.max(world.width * 0.48, 360));
-  scrim.addColorStop(0, 'rgba(6, 4, 18, 0.72)');
-  scrim.addColorStop(0.75, 'rgba(6, 4, 18, 0.36)');
-  scrim.addColorStop(1, 'rgba(6, 4, 18, 0)');
+  const scrimKey = `${world.width}x${h}`;
+  if (!drawTitle._scrim || drawTitle._scrimKey !== scrimKey) {
+    const g = ctx.createRadialGradient(cx, h * 0.48, 30, cx, h * 0.48, Math.max(world.width * 0.48, 360));
+    g.addColorStop(0, 'rgba(6, 4, 18, 0.72)');
+    g.addColorStop(0.75, 'rgba(6, 4, 18, 0.36)');
+    g.addColorStop(1, 'rgba(6, 4, 18, 0)');
+    drawTitle._scrim = g; drawTitle._scrimKey = scrimKey;
+  }
+  const scrim = drawTitle._scrim;
   ctx.fillStyle = scrim;
   ctx.fillRect(0, 0, world.width, h);
 
@@ -541,7 +547,7 @@ export function drawTitle(ctx, world) {
   ctx.font = `900 ${Math.min(compact ? 52 : 76, Math.max(34, world.width / 10))}px system-ui, sans-serif`;
   ctx.fillStyle = '#f3e8ff';
   ctx.shadowColor = '#d946ef';
-  ctx.shadowBlur = 30;
+  ctx.shadowBlur = (world.quality === 'low' || getQuality() === 'low') ? 0 : 14;
   ctx.fillText('VOIDBLOOM', cx, logoY);
   ctx.shadowBlur = 0;
 

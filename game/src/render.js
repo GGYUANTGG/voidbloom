@@ -2,12 +2,12 @@
 // hearts, lightning zaps, bullets, the brood, the Warden and the weather of
 // falling petals. Capped screen shake and damage number pop are applied here.
 
-import { sprites, PETAL_BY_BIOME } from './sprites.js?v=20261225z';
-import { drawPlayerBody, drawEnemyBody, drawBolt, drawDeathParts, drawHazards, drawBossTelegraphs } from './art.js?v=20261225z';
-import { drawBackdrop, drawForeground } from './backdrop.js?v=20261225z';
-import { biomeForWave } from './world.js?v=20261225z';
-import { rng } from './random.js?v=20261225z';
-import { getSettings } from './settings.js?v=20261225z';
+import { sprites, PETAL_BY_BIOME } from './sprites.js?v=20261226a';
+import { drawPlayerBody, drawEnemyBody, drawBolt, drawDeathParts, drawHazards, drawBossTelegraphs } from './art.js?v=20261226a';
+import { drawBackdrop, drawForeground, getQuality } from './backdrop.js?v=20261226a';
+import { biomeForWave } from './world.js?v=20261226a';
+import { rng } from './random.js?v=20261226a';
+import { getSettings } from './settings.js?v=20261226a';
 
 const SHAKE_CAP = 14;
 
@@ -348,6 +348,20 @@ export function drawWorld(ctx, world) {
   const player = world.player;
   if (!player.dead) {
     drawPlayerBody(ctx, world);
+    // Aim-assist lock reticle: makes the bend visible/testable in play.
+    const lock = world.aimAssistTarget;
+    if (lock && lock.hp > 0 && !world.fxOff && world.state === 'playing') {
+      const r = (lock.radius || 18) + 10 + Math.sin(world.time * 6) * 2;
+      ctx.save();
+      ctx.strokeStyle = 'rgba(103,232,249,0.85)'; ctx.lineWidth = 2;
+      for (let k = 0; k < 4; k++) {
+        const a = k * Math.PI / 2 + world.time * 1.5;
+        ctx.beginPath();
+        ctx.arc(lock.x, lock.y, r, a, a + 0.7);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
     const hasRingBlades = Boolean(player.build?.abilities.has('ring_blades'));
     const hasMoltenRing = Boolean(player.build?.fusions.has('molten_ring'));
     const hasBladesWeapon = player.weapons.some((w) => w.id === 'blades');
@@ -459,7 +473,7 @@ export function drawWorld(ctx, world) {
 
     // shadowBlur is the priciest op in this loop; skip it when fx are off
     // or the quality monitor has dropped the world to low.
-    if (isCrit && !world.fxOff && world.quality !== 'low') {
+    if (isCrit && !world.fxOff && world.quality !== 'low' && getQuality() !== 'low') {
       ctx.shadowColor = '#f59e0b';
       ctx.shadowBlur = 10;
     }

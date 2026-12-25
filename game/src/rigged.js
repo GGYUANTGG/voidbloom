@@ -3,9 +3,9 @@
 // and counter-rotate on their own pivots, jellyfish tentacles are smooth tapered
 // verlet splines tucked under a feathered bell, armor plates hinge and breathe.
 // Whole-image translation/rotation only places the rig; it is not the motion.
-import { sprite, spriteWhite } from './painted.js?v=20261225z';
-import { getSettings } from './settings.js?v=20261225z';
-import { evolutionStage, dominantSchool, SCHOOLS } from './builds.js?v=20261225z';
+import { sprite, spriteWhite } from './painted.js?v=20261226a';
+import { getSettings } from './settings.js?v=20261226a';
+import { evolutionStage, dominantSchool, SCHOOLS } from './builds.js?v=20261226a';
 
 const TAU = Math.PI * 2;
 export const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -662,8 +662,8 @@ function featheredSprite(img, radiusFrac, cxFrac = 0, cyFrac = 0, innerFrac = 0.
   ctx.globalCompositeOperation = 'destination-in';
   const g = ctx.createRadialGradient(cx, cy, R * innerFrac, cx, cy, R);
   g.addColorStop(0, 'rgba(255,255,255,1)');
-  g.addColorStop(0.38, 'rgba(255,255,255,0.9)');
-  g.addColorStop(0.72, 'rgba(255,255,255,0.48)');
+  g.addColorStop(0.38, 'rgba(255,255,255,0.82)');
+  g.addColorStop(0.72, 'rgba(255,255,255,0.34)');
   g.addColorStop(1, 'rgba(255,255,255,0)');
   ctx.fillStyle = g;
   ctx.fillRect(0, 0, nw, nh);
@@ -680,7 +680,7 @@ function drawFeatheredDisc(ctx, img, w, h, dx, dy, radiusFrac, opts = {}) {
   // (boss hurt squash widens sector gaps and used to expose the rim).
   if (overlap) {
     drawFeatheredDisc(ctx, img, w, h, dx, dy, radiusFrac * 1.09,
-      { rot, scale, alpha: alpha * 0.38, srcOffX, srcOffY, feather: Math.min(feather, 0.45) });
+      { rot, scale, alpha: alpha * 0.22, srcOffX, srcOffY, feather: Math.min(feather, 0.45) });
   }
   const halfMin = Math.min(w, h) / 2;
   const feathered = featheredSprite(img, radiusFrac, srcOffX / halfMin, srcOffY / halfMin, feather);
@@ -710,14 +710,14 @@ function flashOverlayDims(ctx, name, drawW, drawH, rot, flash, opts = {}) {
   // the hurt state. Feathering the silhouette, insetting it inside the body
   // and lowering alpha keeps the hit read without revealing the disc edge.
   const { softEdge = 0, inset = 1, alphaScale = 1 } = opts;
-  const img = softEdge ? (featheredSprite(w, softEdge, 0, 0, 0.55) || w) : w;
+  const img = softEdge ? (featheredSprite(w, softEdge, 0, 0, 0.28) || w) : w;
   ctx.save();
   ctx.globalAlpha = clamp(flash * flashGain, 0, 1) * 0.62 * alphaScale;
   ctx.rotate(rot);
   ctx.drawImage(img, -drawW * 0.5 * inset, -drawH * 0.5 * inset, drawW * inset, drawH * inset);
   ctx.restore();
 }
-const BOSS_FLASH = { softEdge: 1.12, inset: 0.985, alphaScale: 0.82 };
+const BOSS_FLASH = { softEdge: 1.05, inset: 0.92, alphaScale: 0.58 };
 
 function flashOverlay(ctx, name, size, rot, flash, customWhite = null) {
   const flashGain = getSettings().flash;
@@ -2382,7 +2382,7 @@ function drawBossVoidEye(ctx, world, e, rig, img, spriteName, size, dt, hit, opt
 
   // Feathered body underlay first: sector/brow edges blend into same-tone
   // body instead of a dark circular seam (idle/attack/hit all pass here).
-  drawFeatheredDisc(ctx, img, w, h, 0, 0, 1.10, { alpha: 0.92, feather: 0.52, overlap: true });
+  drawFeatheredDisc(ctx, img, w, h, 0, 0, 1.0, { alpha: 0.8, feather: 0.42, overlap: true });
 
   // 1. 8 articulated painted outer tentacles (preserving exact aspect ratio).
   const tentacleFlare = rig.open.step(sweeping ? 0.85 : exposed ? 0.72 : 0.35 + (phase - 1) * 0.18, dt);
@@ -2524,7 +2524,7 @@ function drawBossMagmaBeast(ctx, world, e, rig, img, spriteName, size, dt, hit, 
 
   // Feathered body underlay over the glow: plate gaps show dimmed body over
   // magma light, and the disc rim fades instead of a dark circular seam.
-  drawFeatheredDisc(ctx, img, w, h, 0, 0, 1.08, { alpha: 0.86, feather: 0.5, overlap: true });
+  drawFeatheredDisc(ctx, img, w, h, 0, 0, 0.99, { alpha: 0.76, feather: 0.4, overlap: true });
 
   // Radial molten seam rays shining through separating plates.
   if (plateOpen > 0.015 || overheating) {
@@ -2557,7 +2557,7 @@ function drawBossMagmaBeast(ctx, world, e, rig, img, spriteName, size, dt, hit, 
   const coreScale = overheating
     ? 1.16 + Math.sin(rig.t * 12) * 0.08
     : 1.0 + heatFrac * 0.09 + Math.sin(rig.t * 3.8 + rig.phase) * 0.03;
-  drawFeatheredDisc(ctx, img, w, h, 0, 0, 0.42, { rot: coreSpin, scale: coreScale, alpha: 0.94, feather: 0.36, overlap: true });
+  drawFeatheredDisc(ctx, img, w, h, 0, 0, 0.44, { rot: coreSpin, scale: coreScale, alpha: 0.62, feather: 0.2, overlap: true });
 
   // Additive overheat incandescent bloom over core & vents.
   if ((overheating || heatFrac > 0.45) && !world?.fxOff) {
@@ -2627,7 +2627,7 @@ function drawBossAbyssMother(ctx, world, e, rig, img, spriteName, size, dt, hit,
 
   // Feathered body underlay: sac crop edge and ribbon tops blend into
   // same-tone body instead of a hard seam/crescent in any action state.
-  drawFeatheredDisc(ctx, img, w, h, 0, -h * 0.06, 1.09, { alpha: 0.9, feather: 0.52, overlap: true });
+  drawFeatheredDisc(ctx, img, w, h, 0, -h * 0.06, 1.0, { alpha: 0.78, feather: 0.42, overlap: true });
 
   // 1. Lower painted ribbon tentacles swaying beneath the sac (3 independent strips).
   for (let i = 0; i < 3; i++) {
@@ -2680,7 +2680,7 @@ function drawBossAbyssMother(ctx, world, e, rig, img, spriteName, size, dt, hit,
     ctx.restore();
   }
   const mawRot = Math.sin(rig.t * (summoning ? 5.2 : 1.9) + rig.phase) * (summoning ? 0.14 : 0.05);
-  drawFeatheredDisc(ctx, img, w, h, ox, oy, 0.38, { rot: mawRot, scale: orificeScale, srcOffX: ox, srcOffY: oy, alpha: 0.94, feather: 0.36, overlap: true });
+  drawFeatheredDisc(ctx, img, w, h, ox, oy, 0.4, { rot: mawRot, scale: orificeScale, srcOffX: ox, srcOffY: oy, alpha: 0.66, feather: 0.2, overlap: true });
 
   flashOverlayDims(ctx, spriteName, w, h, 0, opts.flash ?? 0, BOSS_FLASH);
   ctx.restore();
@@ -2731,7 +2731,7 @@ function drawBossFinalBloom(ctx, world, e, rig, img, spriteName, size, dt, hit, 
   // Feathered backing disc under the petal sectors: gaps between slices
   // show body tone, and the disc rim fades into the petals instead of the
   // old hard dark circular seam / black crescent (all phases/actions).
-  drawFeatheredDisc(ctx, img, w, h, 0, 0, 1.05, { alpha: 0.92, feather: 0.5, overlap: true });
+  drawFeatheredDisc(ctx, img, w, h, 0, 0, 0.98, { alpha: 0.8, feather: 0.4, overlap: true });
   const outerSpeed = barraging ? 0.52 : (phase === 3 ? 0.30 : 0.14);
   for (let i = 0; i < 10; i++) {
     const a = (i / 10) * TAU;
@@ -2756,7 +2756,7 @@ function drawBossFinalBloom(ctx, world, e, rig, img, spriteName, size, dt, hit, 
   // rings the core in idle/attack/hurt (W10 final-bloom review note).
   drawFeatheredDisc(ctx, img, w, h,
     Math.cos(look) * size * 0.04, Math.sin(look) * size * 0.04,
-    0.41, { rot: rig.t * 0.1, scale: dilate, alpha: 0.92, feather: 0.34, overlap: true });
+    0.43, { rot: rig.t * 0.1, scale: dilate, alpha: 0.6, feather: 0.18, overlap: true });
   flashOverlayDims(ctx, spriteName, w, h, 0, opts.flash ?? 0, BOSS_FLASH);
   ctx.restore();
   return true;

@@ -2,14 +2,14 @@
 // the dash cooldown, carried weapons and the wave banner. Drawn on canvas so
 // screenshots show the full game, chrome and all.
 
-import { WEAPONS } from './weapons.js?v=20261225z';
-import { biomeForWave } from './config.js?v=20261225z';
-import { ICON_COLOR, drawIcon, traceCutRect, traceCutDiamond } from './icons.js?v=20261225z';
-import { SCHOOLS } from './builds.js?v=20261225z';
-import { TUTORIAL_STEPS, currentTutorialStep, wrapTutorialText } from './tutorial.js?v=20261225z';
-import { getSettings } from './settings.js?v=20261225z';
-import { computeTouchLayout } from './input.js?v=20261225z';
-import { L } from './i18n.js?v=20261225z';
+import { WEAPONS } from './weapons.js?v=20261226a';
+import { biomeForWave } from './config.js?v=20261226a';
+import { ICON_COLOR, drawIcon, traceCutRect, traceCutDiamond } from './icons.js?v=20261226a';
+import { SCHOOLS } from './builds.js?v=20261226a';
+import { TUTORIAL_STEPS, currentTutorialStep, wrapTutorialText } from './tutorial.js?v=20261226a';
+import { getSettings } from './settings.js?v=20261226a';
+import { computeTouchLayout } from './input.js?v=20261226a';
+import { L } from './i18n.js?v=20261226a';
 
 // Angled crystal-frame bar: slanted ends, dark glass track, gradient fill
 // with segment ticks, bright leading edge. No plain rectangles.
@@ -293,12 +293,19 @@ export function drawHud(ctx, world) {
   banners.forEach((banner, i) => {
     const age = (banner.maxLife || banner.life) - banner.life;
     const alpha = Math.max(0, Math.min(1, age / 0.18, banner.life / 0.45));
-    const slotY = (world.boss ? 158 : 138) + i * 66;
+    // Below the boss name+bar even in narrow/practice layouts (bossTop up
+    // to 116 + bar), with a dark backing so text stays readable over the
+    // boss body instead of the HP bar crossing the glyphs.
+    const slotY = (world.boss ? 196 : 138) + i * 76;
+    ctx.globalAlpha = alpha * 0.55;
+    ctx.fillStyle = '#050210';
+    const bw = Math.min(width - 80, 560);
+    ctx.fillRect(width / 2 - bw / 2, slotY - (i === 0 ? 38 : 27), bw, i === 0 ? 80 : 60);
     ctx.globalAlpha = alpha;
     ctx.textAlign = 'center';
     ctx.font = `900 ${i === 0 ? 40 : 27}px system-ui, sans-serif`;
     ctx.fillStyle = ICON_COLOR;
-    ctx.fillText(banner.text, width / 2, slotY, width - 48);
+    ctx.fillText(banner.text, width / 2, slotY, Math.min(width - 48, 528));
     if (banner.sub) {
       ctx.font = `600 ${i === 0 ? 16 : 13}px system-ui, sans-serif`;
       ctx.fillStyle = biome.petal;
