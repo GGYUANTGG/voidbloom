@@ -3,10 +3,10 @@
 // with multi-phase state machines, entrance telegraphs, output windows, and
 // global cooldown gating so high-danger attacks never stack unfairly.
 
-import { rng } from './random.js?v=20261225v';
-import { sound } from './audio.js?v=20261225v';
-import { biomeIndexForWave, BOSS_BY_BIOME, BOSS_BY_WAVE } from './config.js?v=20261225v';
-import { damagePlayer } from './player.js?v=20261225v';
+import { rng } from './random.js?v=20261225w';
+import { sound } from './audio.js?v=20261225w';
+import { biomeIndexForWave, BOSS_BY_BIOME, BOSS_BY_WAVE } from './config.js?v=20261225w';
+import { damagePlayer } from './player.js?v=20261225w';
 
 export const BOSS_SPECS = {
   'void-eye': {
@@ -439,9 +439,12 @@ export function updateEnemies(world, dt) {
     for (const other of world.enemies) {
       if (other === enemy) continue;
       const dx = enemy.x - other.x, dy = enemy.y - other.y;
-      const d = Math.hypot(dx, dy);
       const min = enemy.radius + other.radius;
-      if (d > 0 && d < min) { enemy.x += (dx / d) * (min - d) * 0.3; enemy.y += (dy / d) * (min - d) * 0.3; }
+      const d2 = dx * dx + dy * dy;
+      if (d2 > 0 && d2 < min * min) {
+        const d = Math.sqrt(d2);
+        enemy.x += (dx / d) * (min - d) * 0.3; enemy.y += (dy / d) * (min - d) * 0.3;
+      }
     }
     enemy.x += (enemy.vx + enemy.knockX) * dt;
     enemy.y += (enemy.vy + enemy.knockY) * dt;

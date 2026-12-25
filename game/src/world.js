@@ -2,18 +2,18 @@
 // spawning, kills and their rewards, experience shards, hearts, collisions
 // and the win/lose edges of a run. Rendering and input live elsewhere.
 
-import { RUN, ARENA, STORAGE_KEY, isBossWave, enemyHpScale, biomeForWave, biomeIndexForWave } from './config.js?v=20261225v';
+import { RUN, ARENA, STORAGE_KEY, isBossWave, enemyHpScale, biomeForWave, biomeIndexForWave } from './config.js?v=20261225w';
 export { isBossWave, enemyHpScale, biomeForWave, biomeIndexForWave };
-import { ParticleField } from './particles.js?v=20261225v';
-import { createPlayer, updatePlayer, damagePlayer, playerMagnet } from './player.js?v=20261225v';
-import { spawnEnemy, spawnBoss, updateEnemies, damageEnemy } from './enemies.js?v=20261225v';
-import { updateWeapons, updateBullets, giveWeapon, COMBAT_FEEL } from './weapons.js?v=20261225v';
-import { rng } from './random.js?v=20261225v';
-import { sound } from './audio.js?v=20261225v';
-import { updateBuild, SCHOOLS, FUSIONS, evolutionStage, EVOLUTION_NAMES, healPlayer } from './builds.js?v=20261225v';
-import { recordRun, CODEX_ENEMIES } from './meta.js?v=20261225v';
-import { createTutorialState, updateTutorial } from './tutorial.js?v=20261225v';
-import { L } from './i18n.js?v=20261225v';
+import { ParticleField } from './particles.js?v=20261225w';
+import { createPlayer, updatePlayer, damagePlayer, playerMagnet } from './player.js?v=20261225w';
+import { spawnEnemy, spawnBoss, updateEnemies, damageEnemy } from './enemies.js?v=20261225w';
+import { updateWeapons, updateBullets, giveWeapon, COMBAT_FEEL } from './weapons.js?v=20261225w';
+import { rng } from './random.js?v=20261225w';
+import { sound } from './audio.js?v=20261225w';
+import { updateBuild, SCHOOLS, FUSIONS, evolutionStage, EVOLUTION_NAMES, healPlayer } from './builds.js?v=20261225w';
+import { recordRun, CODEX_ENEMIES } from './meta.js?v=20261225w';
+import { createTutorialState, updateTutorial } from './tutorial.js?v=20261225w';
+import { L } from './i18n.js?v=20261225w';
 
 const ENEMY_NAMES = Object.fromEntries(CODEX_ENEMIES.map(([id, name]) => [id, name]));
 const BOSS_NAMES = {
@@ -180,16 +180,111 @@ export function createWorld(width, height) {
         healPlayer(this.player, 1);
       }
       // Body disassembly: painted parts fly apart, spin and dissolve
-      const partCount = enemy.isBoss ? 14 : enemy.kind === 'brute' ? 9 : 6;
-      for (let i = 0; i < partCount; i++) {
-        const a = (i / partCount) * Math.PI * 2 + rng.range(-0.3, 0.3);
+      if (enemy.isBoss) {
+        // Multi-stage boss disassembly:
+        // 1) Uniform partSize + angle 0 + tucked inner overlap keep t=0 pixel-seamless.
+        // 2) Core/eye is pushed FIRST so reverse-order drawDeathParts renders it ON TOP,
+        //    lingering exposed after the outer shell unzips and peels away.
+        // 3) Outer shell sectors hold tension briefly, then cascade outward from hitAngle
+        //    with boss-material-specific speed, tangential peel, and flight lifetime.
+        const bossDeathKind = ({
+          'void-eye': 'boss-eye',
+          'magma-beast': 'boss-magma',
+          'abyss-mother': 'boss-mother',
+        }[enemy.bossKind] || 'boss');
+        const partCount = (bossDeathKind === 'boss-magma' || bossDeathKind === 'boss-mother') ? 12 : 14;
+        const partSize = enemy.radius * 2.15;
+        const coreRatio = bossDeathKind === 'boss-eye' ? 0.36
+          : bossDeathKind === 'boss-mother' ? 0.35
+          : bossDeathKind === 'boss-magma' ? 0.33
+          : 0.34;
+        const strikeAngle = Number.isFinite(hitAngle) ? hitAngle : 0;
+        const swirlDir = rng.chance(0.5) ? 1 : -1;
+
+        const coreHold = bossDeathKind === 'boss-magma' ? 0.92 : 1.04;
+        const coreDissolve = bossDeathKind === 'boss-magma' ? 0.62 : 0.68;
         this.deaths.push({
-          kind: enemy.isBoss ? ({ 'void-eye': 'boss-eye', 'magma-beast': 'boss-magma', 'abyss-mother': 'boss-mother' }[enemy.bossKind] || 'boss') : enemy.kind,
+          kind: bossDeathKind,
+          boss: true,
+          role: 'core',
           x: enemy.x, y: enemy.y,
-          vx: Math.cos(a) * rng.range(40, 190), vy: Math.sin(a) * rng.range(40, 190),
-          angle: a, spin: rng.range(-4, 4), size: enemy.radius * rng.range(1.6, 2.6),
-          sector: i, sectors: partCount, life: rng.range(0.55, 0.95), maxLife: 0.95,
+          vx: Math.cos(strikeAngle) * 14,
+          vy: Math.sin(strikeAngle) * 14,
+          angle: 0,
+          spin: swirlDir * rng.range(0.18, 0.34),
+          size: partSize,
+          coreRatio,
+          sector: 0, sectors: 1,
+          delay: 0,
+          holdTotal: coreHold,
+          dissolveLife: coreDissolve,
+          life: coreHold + coreDissolve,
+          maxLife: coreHold + coreDissolve,
+          seed: rng.range(0, Math.PI * 2),
+          strikeAngle,
         });
+
+        const baseHold = bossDeathKind === 'boss-magma' ? 0.22 : 0.18;
+        const waveSpread = bossDeathKind === 'boss-magma' ? 0.24 : 0.22;
+        const peelTangential = bossDeathKind === 'boss' ? 0.34
+          : bossDeathKind === 'boss-mother' ? 0.22
+          : bossDeathKind === 'boss-eye' ? 0.14
+          : 0.08;
+        for (let i = 0; i < partCount; i++) {
+          const a = ((i + 0.5) / partCount) * Math.PI * 2;
+          // Fracture cascade starts on the lethal-hit side and unzips around both flanks.
+          const align = 0.5 * (1 - Math.cos(a - strikeAngle));
+          const hold = baseHold + align * waveSpread + (i % 2) * 0.025;
+          const speed = bossDeathKind === 'boss-magma' ? rng.range(85, 165)
+            : bossDeathKind === 'boss-eye' ? rng.range(130, 240)
+            : bossDeathKind === 'boss-mother' ? rng.range(80, 175)
+            : rng.range(105, 215);
+          const tx = -Math.sin(a) * swirlDir;
+          const ty = Math.cos(a) * swirlDir;
+          const flightLife = bossDeathKind === 'boss-magma' ? rng.range(0.95, 1.18)
+            : bossDeathKind === 'boss-mother' ? rng.range(1.0, 1.24)
+            : rng.range(0.9, 1.12);
+          const spinSign = (i % 2 === 0 ? 1 : -1) * swirlDir;
+          this.deaths.push({
+            kind: bossDeathKind,
+            boss: true,
+            role: 'shell',
+            x: enemy.x, y: enemy.y,
+            vx: (Math.cos(a) + tx * peelTangential) * speed,
+            vy: (Math.sin(a) + ty * peelTangential) * speed,
+            radialAngle: a,
+            angle: 0,
+            spin: spinSign * rng.range(0.95, 2.45),
+            size: partSize,
+            coreRatio,
+            sector: i, sectors: partCount,
+            delay: hold,
+            holdTotal: hold,
+            life: flightLife,
+            maxLife: flightLife,
+            seed: rng.range(0, Math.PI * 2),
+          });
+        }
+      } else {
+        const partCount = enemy.kind === 'brute' ? 9 : 6;
+        // Uniform part size + zero initial rotation: sectors tile the intact
+        // body exactly at t=0, so death starts seamless.
+        const partSize = enemy.radius * 2.0;
+        for (let i = 0; i < partCount; i++) {
+          const a = ((i + 0.5) / partCount) * Math.PI * 2;
+          const speed = rng.range(40, 190);
+          this.deaths.push({
+            kind: enemy.kind,
+            boss: false,
+            x: enemy.x, y: enemy.y,
+            vx: Math.cos(a) * speed, vy: Math.sin(a) * speed,
+            angle: 0, spin: rng.range(-2.6, 2.6), size: partSize,
+            sector: i, sectors: partCount,
+            delay: 0,
+            life: rng.range(0.55, 0.95),
+            maxLife: 0.95,
+          });
+        }
       }
       // Unified single material death burst + scaled shake + 30-50ms hitstop on brute/boss only.
       if (!this.fxOff && this.particles && typeof this.particles.deathByMaterial === 'function') {

@@ -3,9 +3,9 @@
 // and counter-rotate on their own pivots, jellyfish tentacles are smooth tapered
 // verlet splines tucked under a feathered bell, armor plates hinge and breathe.
 // Whole-image translation/rotation only places the rig; it is not the motion.
-import { sprite, spriteWhite } from './painted.js?v=20261225v';
-import { getSettings } from './settings.js?v=20261225v';
-import { evolutionStage, dominantSchool, SCHOOLS } from './builds.js?v=20261225v';
+import { sprite, spriteWhite } from './painted.js?v=20261225w';
+import { getSettings } from './settings.js?v=20261225w';
+import { evolutionStage, dominantSchool, SCHOOLS } from './builds.js?v=20261225w';
 
 const TAU = Math.PI * 2;
 export const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -691,13 +691,33 @@ function drawTaperedTentacle(ctx, pts, rootWidth, layers) {
 
 // ---------- Per-entity rig state ----------
 let rigSerial = 1;
+// Splitmix-style 32-bit hash: three decorrelated [0,1) streams per entity so
+// phase, tempo and micro-motion never move in lockstep across a swarm (the old
+// code derived all of them from one 16-bit value, so phase and freqMul were
+// perfectly correlated and tempo spread was only +-10%).
+function hash01(n) {
+  let x = (n >>> 0) || 0x9e3779b9;
+  x = Math.imul(x ^ (x >>> 16), 0x21f0aaad);
+  x = Math.imul(x ^ (x >>> 15), 0x735a2d97);
+  return ((x ^ (x >>> 15)) >>> 0) / 4294967296;
+}
+
 export function rigState(entity) {
   if (!entity._rig) {
     const serial = (rigSerial = (rigSerial * 1664525 + 1013904223) >>> 0);
-    const det = (serial & 0xffff) / 0xffff;
-    const seed = entity.seed ?? det;
-    const randPhase = (seed * 11.37 + det * TAU) % TAU;
-    const freqMul = 0.90 + (det * 0.20);
+    // Fold in spawn identity (seed/wobble/position) so the desync is stable
+    // per entity even if first-draw order changes between frames/runs.
+    const identity = Math.round(((entity.seed ?? 0) * 7919 + (entity.wobble ?? 0) * 104729
+      + (entity.x ?? 0) * 31 + (entity.y ?? 0) * 17)) >>> 0;
+    const h1 = hash01(serial ^ identity);
+    const h2 = hash01(serial ^ Math.imul(identity + 1, 0x85ebca6b));
+    const h3 = hash01(serial ^ Math.imul(identity + 2, 0xc2b2ae35));
+    const det = h1;
+    const randPhase = h1 * TAU;
+    const phase2 = h2 * TAU;              // independent secondary idle phase
+    const freqMul = 0.82 + hash01(serial ^ Math.imul(identity + 3, 0x27d4eb2f)) * 0.40; // 0.82..1.22
+    const microFreq = 1.6 + h3 * 1.7;     // per-entity micro-motion rate (rad/s of rig.t)
+    const ampMul = 0.78 + h3 * 0.5;       // subtle per-entity amplitude spread
     const shardSpecs = [
       { speed: 0.68, ecc: 0.88, tilt: 0.25, rMul: 0.66, k: 34, c: 5.2, sizeMul: 0.36 },
       { speed: 1.05, ecc: 0.96, tilt: -0.4, rMul: 0.58, k: 52, c: 6.6, sizeMul: 0.30 },
@@ -706,8 +726,11 @@ export function rigState(entity) {
       { speed: 1.24, ecc: 0.85, tilt: 0.15, rMul: 0.69, k: 30, c: 4.9, sizeMul: 0.32 },
     ];
     entity._rig = {
-      t: randPhase * 3.1 + det * 6,
+      t: h3 * 17.3 + det * 6,
       phase: randPhase,
+      phase2,
+      microFreq,
+      ampMul,
       freqMul,
       lastX: entity.x, lastY: entity.y,
       vx: 0, vy: 0, speed: 0, prevSpeed: 0,
@@ -717,7 +740,8 @@ export function rigState(entity) {
       heading: 0, angVel: 0,
       open: new Spring(0.5, 72, 8.5),
       corePulse: new Spring(1, 125, 11),
-      petalRecoil: Array.from({ length: 8 }, () => ({ val: 0, snap: 0 })),
+      petalRecoil: Array.from({ length: 8 }, () => ({ val: 0, snap: 0, dir: 1 })),
+      fireHold: 0, atkKick: 0, atkStale: 0, lastAtkTimer: undefined,
       recoilVal: 0, recoilSnap: 0, recoilDirX: 1, recoilDirY: 0,
       shards: shardSpecs.map((sp, i) => ({
         angle: (i / shardSpecs.length) * TAU + randPhase * (0.7 + i * 0.23),
@@ -776,7 +800,66 @@ function trackVelocity(rig, e, dt) {
   return speed;
 }
 
+// Subtle per-entity idle micro-motion, applied to individual parts (never as
+// whole-sprite translation/rotation). Golden-angle salt decorrelates parts.
+function micro(rig, salt = 0) {
+  return Math.sin(rig.t * rig.microFreq + rig.phase2 + salt * 2.39996) * rig.ampMul;
+}
+
+// Attack anticipation from a countdown fire timer: 0 until `window` seconds
+// before the shot, easing to 1 at the shot. Pure part exported for tests.
+export function attackCharge(timer, window) {
+  if (timer === undefined || timer === null || !(window > 0)) return 0;
+  if (timer <= 0) return 1;
+  if (timer >= window) return 0;
+  const u = 1 - timer / window;
+  return u * u * (3 - 2 * u);
+}
+
+// Rig wrapper: some timers sit at/below 0 while out of range (spitter/rooter
+// only fire in range), which would pin the anticipation pose forever. Track
+// how long the timer has been stale-negative and relax the pose; a timer
+// reset (shot fired) arms atkKick for a one-frame recoil impulse.
+function trackAttack(rig, timer, window, dt) {
+  if (timer === undefined || timer === null) return 0;
+  if (rig.lastAtkTimer !== undefined && timer > rig.lastAtkTimer + 0.5) {
+    rig.atkKick = 1;
+    rig.atkStale = 0;
+  }
+  rig.lastAtkTimer = timer;
+  if (timer <= 0) rig.atkStale += Math.max(dt, 0);
+  else rig.atkStale = 0;
+  const staleFade = rig.atkStale > 0.22 ? Math.exp(-(rig.atkStale - 0.22) * 7) : 1;
+  return attackCharge(timer, window) * staleFade;
+}
+
+function decayAtkKick(rig, dt) {
+  const k = rig.atkKick;
+  if (dt > 0) rig.atkKick *= Math.exp(-dt * 9);
+  return k;
+}
+
+// Late-charge tremor: tiny part-level jitter in the last ~30% before firing,
+// readable on a grey background with FX off (geometry, not glow).
+function chargeTremor(rig, charge) {
+  return charge > 0.7 ? Math.sin(rig.t * 61 + rig.phase2) * (charge - 0.7) * 0.05 : 0;
+}
+
 // ---------- Player: mechanical energy flower ----------
+// Directional petal response to aim: petals near the aim axis flare open
+// (push out + splay away from the axis), opposite petals tuck in. Pure and
+// exported so the geometry can be unit-checked without a canvas.
+export function petalAimResponse(diff) {
+  const w = Math.cos(diff); // 1 = on aim, -1 = opposite
+  const near = Math.max(0, w);
+  const far = Math.max(0, -w);
+  return {
+    flare: near * near,          // outward push weight
+    splay: Math.sign(diff) * near * near, // rotation away from aim axis
+    tuck: far * far,             // inward push weight
+  };
+}
+
 export function drawRiggedPlayer(ctx, world, p, dt, opts = {}) {
   const img = sprite('player');
   if (!img) return false;
@@ -793,6 +876,21 @@ export function drawRiggedPlayer(ctx, world, p, dt, opts = {}) {
   const open = rig.open.step(openTarget, dt);
   rig.corePulse.step(1 + Math.sin(rig.t * 3.0 + rig.phase) * 0.065, dt);
 
+  // Sustained-fire hold: rises within ~2 frames of firing starting (and
+  // instantly on a shot) so petals answer the trigger with no input delay,
+  // then relaxes over ~0.35s after release. Aim is read live every frame,
+  // so sweeping aim drags the flare/tuck pattern around with it.
+  if (opts.fired) rig.fireHold = Math.max(rig.fireHold, 0.85);
+  if (dt > 0) {
+    const target = opts.firing ? 1 : 0;
+    const rate = opts.firing ? 26 : 5.5;
+    rig.fireHold = lerp(rig.fireHold, target, 1 - Math.exp(-dt * rate));
+    if (!opts.firing && rig.fireHold < 0.003) rig.fireHold = 0;
+  } else if (opts.firing) {
+    rig.fireHold = Math.max(rig.fireHold, 0.6);
+  }
+  const fireHold = rig.fireHold;
+
   // Asymmetric recoil (fast-out ~45ms, slow-return ~280ms) on shot.
   if (opts.fired) {
     rig.recoilSnap = 0.048;
@@ -800,13 +898,17 @@ export function drawRiggedPlayer(ctx, world, p, dt, opts = {}) {
     rig.recoilDirY = Math.sin(aim);
     rig.corePulse.kick(-2.4);
     rig.open.kick(1.4);
-    // Kick closest 3 petals around aim angle asymmetrically.
+    // Kick closest 3 petals around aim angle asymmetrically. Petal i's world
+    // angle is (i/8)*TAU + outerRotBase, and outerRotBase includes rig.phase
+    // -- omitting it (the old bug) kicked petals rotated `phase` away from aim.
     for (let i = 0; i < 8; i++) {
-      const a = (i / 8) * TAU + rig.t * 0.18;
-      const d = Math.abs(angDiff(a, aim));
+      const a = (i / 8) * TAU + rig.t * 0.18 + rig.phase;
+      const diff = angDiff(a, aim);
+      const d = Math.abs(diff);
       if (d < 0.95) {
         const w = Math.cos((d / 0.95) * Math.PI * 0.5);
         rig.petalRecoil[i].snap = 0.045 * w;
+        rig.petalRecoil[i].dir = diff >= 0 ? 1 : -1; // splay away from aim axis
       }
     }
     // Brief radial shock kick to floating shards.
@@ -909,13 +1011,18 @@ export function drawRiggedPlayer(ctx, world, p, dt, opts = {}) {
   const outerRotBase = rig.t * 0.18 + rig.phase;
   for (let i = 0; i < 8; i++) {
     const a = (i / 8) * TAU;
-    const wave = Math.sin(rig.t * 2.2 + i * 0.9 + rig.phase) * 0.055;
+    const wave = Math.sin(rig.t * 2.2 + i * 0.9 + rig.phase) * 0.055
+      + micro(rig, i) * 0.012;
     const rv = rig.petalRecoil[i].val;
-    const push = (open - 0.46) * size * 0.12 - rv * size * 0.095;
+    // Sustained fire: aim-side petals flare open, opposite petals tuck in.
+    const aimResp = petalAimResponse(angDiff(a + outerRotBase, aim));
+    const push = (open - 0.46) * size * 0.12 - rv * size * 0.095
+      + fireHold * size * (aimResp.flare * 0.055 - aimResp.tuck * 0.042);
     ctx.save();
     ctx.translate(lagX * 0.55, lagY * 0.55);
     sector(ctx, img, size, a - TAU / 16 - 0.035, a + TAU / 16 + 0.035, 0.48, 1.03,
-      outerRotBase + wave + rv * 0.09, push);
+      outerRotBase + wave + rig.petalRecoil[i].dir * rv * 0.09
+      + fireHold * aimResp.splay * 0.11, push);
     ctx.restore();
     if (opts.skeleton) {
       const pa = a + outerRotBase;
@@ -938,12 +1045,17 @@ export function drawRiggedPlayer(ctx, world, p, dt, opts = {}) {
   const innerBreathe = Math.sin(rig.t * 2.5 + rig.phase + Math.PI) * size * 0.022;
   for (let i = 0; i < 8; i++) {
     const a = (i / 8) * TAU;
-    const wave = Math.sin(rig.t * 3.4 + i * 1.1 + rig.phase) * 0.06;
-    const push = (open - 0.46) * size * 0.055 + innerBreathe - rig.recoilVal * size * 0.04;
+    const wave = Math.sin(rig.t * 3.4 + i * 1.1 + rig.phase) * 0.06
+      + micro(rig, i + 8) * 0.014;
+    // Inner ring echoes the aim response at smaller amplitude, on its own
+    // counter-rotating angles, so the flare reads through both layers.
+    const aimResp = petalAimResponse(angDiff(a + innerRotBase, aim));
+    const push = (open - 0.46) * size * 0.055 + innerBreathe - rig.recoilVal * size * 0.04
+      + fireHold * size * (aimResp.flare * 0.032 - aimResp.tuck * 0.026);
     ctx.save();
     ctx.translate(lagX * 0.42, lagY * 0.42);
     sector(ctx, img, size * 0.94, a - TAU / 16 - 0.02, a + TAU / 16 + 0.02, 0.24, 0.60,
-      innerRotBase + wave, push);
+      innerRotBase + wave + fireHold * aimResp.splay * 0.07, push);
     ctx.restore();
     if (opts.skeleton) {
       const pa = a + innerRotBase;
@@ -1170,8 +1282,10 @@ export function drawRiggedDrifter(ctx, world, e, dt, opts = {}) {
   // Soft turn skew so bell feels gelatinous instead of rigidly rotating.
   const turnFlex = clamp(rig.angVel * 0.045, -0.14, 0.14);
   ctx.transform(1, 0, turnFlex, 1, 0, 0);
-  const bellScaleX = 1 + bell * 0.17 + Math.sin(rig.t * 2.2 + rig.phase) * 0.025;
-  const bellScaleY = 1 - bell * 0.23 + Math.sin(rig.t * 3.1 + rig.phase) * 0.025;
+  const bellScaleX = 1 + bell * 0.17 + Math.sin(rig.t * 2.2 + rig.phase) * 0.025
+    + micro(rig, 1) * 0.012;
+  const bellScaleY = 1 - bell * 0.23 + Math.sin(rig.t * 3.1 + rig.phase) * 0.025
+    - micro(rig, 2) * 0.012;
   ctx.scale(bellScaleX, bellScaleY);
 
   // Local-space lag for gelatinous inner organ drift.
@@ -1263,8 +1377,8 @@ export function drawRiggedDarter(ctx, world, e, dt, opts = {}) {
   rig.darterPhase = nextPhase;
 
   // Visible idle armor breathing (also gently layered onto neutral/recover).
-  const breath = Math.sin(rig.t * 2.6 + rig.phase);
-  const breathLag = Math.sin(rig.t * 2.6 + rig.phase - 0.75);
+  const breath = Math.sin(rig.t * 2.6 + rig.phase) + micro(rig, 3) * 0.18;
+  const breathLag = Math.sin(rig.t * 2.6 + rig.phase - 0.75) + micro(rig, 4) * 0.18;
   const idlePlate = 0.16 + breath * 0.16;      // 0.00 .. 0.32 rad clearly visible heave
   const idlePush = (0.5 + 0.5 * breath) * 0.048;
   const idleStretch = 1.0 + breathLag * 0.048;
@@ -1439,13 +1553,16 @@ export function drawRiggedSpitter(ctx, world, e, dt, opts = {}) {
   const ar = (img.naturalWidth || 279) / (img.naturalHeight || 448);
   const w = size * ar;
   const heading = rig.heading;
-  const charge = e.fireTimer !== undefined && e.fireTimer < 0.6
-    ? clamp(1 - e.fireTimer / 0.6, 0, 1) : 0;
-  if (rig.lastFire !== undefined && e.fireTimer > rig.lastFire + 0.5) rig.plate.kick(-9);
+  // Anticipation (0.75s window): sac swells and pulls back, jaw gapes and
+  // reaches toward the shot, tendrils brace -- all geometry, FX-off readable.
+  const charge = trackAttack(rig, e.fireTimer, 0.75, dt);
+  if (rig.atkKick > 0.5 && rig.lastFire !== e.fireTimer) rig.plate.kick(-9);
   rig.lastFire = e.fireTimer;
+  decayAtkKick(rig, dt);
   const recoil = rig.plate.step(0, dt);
-  const breathe = 1 + Math.sin(rig.t * Math.PI + rig.phase) * 0.055;
-  const sac = breathe * (1 + charge * 0.22) + recoil * 0.025;
+  const tremor = chargeTremor(rig, charge);
+  const breathe = 1 + Math.sin(rig.t * Math.PI + rig.phase) * 0.055 + micro(rig, 5) * 0.02;
+  const sac = breathe * (1 + charge * charge * 0.34) + recoil * 0.025;
   const rot = heading - Math.PI / 2; // sprite jaw faces +Y (down), rotate so jaw faces heading
 
   ctx.save();
@@ -1461,15 +1578,17 @@ export function drawRiggedSpitter(ctx, world, e, dt, opts = {}) {
   // 1. Articulated outer venom tendrils (left & right organic fringes, NOT the skull!).
   for (const side of [-1, 1]) {
     for (let j = 0; j < 2; j++) {
-      const sway = Math.sin(rig.t * (speed > 10 ? 7.2 : 3.4) + j * 1.9 + side * 1.3 + rig.phase);
+      const sway = Math.sin(rig.t * (speed > 10 ? 7.2 : 3.4) + j * 1.9 + side * 1.3 + rig.phase)
+        + micro(rig, j * 2 + (side > 0 ? 1 : 0)) * 0.35;
       const sx = side < 0 ? 0.0 : 0.70;
       const sy = j === 0 ? 0.14 : 0.52;
       const sh = j === 0 ? 0.42 : 0.44;
       const anchorX = side * w * 0.34;
       const anchorY = (j === 0 ? -0.14 : 0.20) * size;
       ctx.save();
-      ctx.translate(anchorX, anchorY);
-      ctx.rotate(side * sway * (speed > 10 ? 0.26 : 0.12));
+      // Tendrils brace outward/back as the shot charges, relax after firing.
+      ctx.translate(anchorX + side * charge * w * 0.05, anchorY - charge * size * 0.03);
+      ctx.rotate(side * (sway * (speed > 10 ? 0.26 : 0.12) * (1 - charge * 0.55) + charge * 0.22));
       crop(ctx, img, sx, sy, 0.30, sh, side * w * 0.04, 0, w * 0.34, size * sh * 1.02);
       ctx.restore();
     }
@@ -1477,8 +1596,10 @@ export function drawRiggedSpitter(ctx, world, e, dt, opts = {}) {
 
   // 2. Pulsing translucent venom sac (upper & middle body, swells on charge).
   ctx.save();
-  ctx.translate(0, -size * 0.08 - recoil * 1.1);
-  ctx.scale(sac, 1 / Math.sqrt(Math.max(0.65, sac)) * (1 + charge * 0.12));
+  // Sac swells and recoils away from the jaw while charging (wind-up), then
+  // the plate spring kicks it forward on the shot itself.
+  ctx.translate(tremor * size, -size * 0.08 - charge * size * 0.055 - recoil * 1.1);
+  ctx.scale(sac, 1 / Math.sqrt(Math.max(0.65, sac)) * (1 + charge * 0.16));
   ctx.rotate(Math.sin(rig.t * 2.2 + rig.phase) * 0.05);
   crop(ctx, img, 0.06, 0.02, 0.88, 0.68, 0, 0, w * 0.90, size * 0.70);
   // Churning inner acid core drifting with inertia lag.
@@ -1487,12 +1608,13 @@ export function drawRiggedSpitter(ctx, world, e, dt, opts = {}) {
     w * 0.52, size * 0.36, Math.sin(rig.t * 2.8 + rig.phase) * 0.08);
   ctx.restore();
 
-  // 3. Hinged bone skull jaw at front (+Y): extends on charge, kicks back on fire.
-  const jawY = size * (0.28 + charge * 0.045) + recoil * 1.6;
-  const jawScaleX = 1 + charge * 0.14;
+  // 3. Hinged bone skull jaw at front (+Y): gapes open and reaches toward
+  // the target as charge builds, kicks back on fire.
+  const jawY = size * (0.28 + charge * 0.085) + recoil * 1.6;
+  const jawScaleX = 1 + charge * 0.22;
   ctx.save();
-  ctx.translate(0, jawY);
-  ctx.scale(jawScaleX, 1);
+  ctx.translate(tremor * size * 0.6, jawY);
+  ctx.scale(jawScaleX, 1 + charge * 0.13);
   crop(ctx, img, 0.20, 0.62, 0.60, 0.38, 0, 0, w * 0.62, size * 0.40);
   ctx.restore();
 
@@ -1521,7 +1643,11 @@ export function drawRiggedWeaver(ctx, world, e, dt, opts = {}) {
   const rot = heading + Math.PI / 2;
   const flap = Math.sin(rig.t * (TAU / 0.46) + rig.phase);
   const flapHind = Math.sin(rig.t * (TAU / 0.46) - 0.55 + rig.phase);
-  const bob = flap * size * 0.045;
+  // Left/right wings never flap in perfect mirror: per-entity micro phase
+  // offsets each side, so a weaver swarm reads as individuals.
+  const flapSide = { '-1': Math.sin(rig.t * (TAU / 0.46) + rig.phase + micro(rig, 6) * 0.22),
+    '1': Math.sin(rig.t * (TAU / 0.46) + rig.phase - micro(rig, 7) * 0.22) };
+  const bob = flap * size * 0.032;
 
   ctx.save();
   ctx.translate(e.x, e.y + bob * 0.4);
@@ -1530,10 +1656,10 @@ export function drawRiggedWeaver(ctx, world, e, dt, opts = {}) {
   ctx.rotate(clamp(rig.lagX * Math.sin(heading) - rig.lagY * Math.cos(heading), -8, 8) * 0.025);
 
   // Symmetric left & right wing flapping (exact half-width proportions; hindwing lags forewing slightly).
-  const foreSquash = 0.62 + 0.38 * (0.5 + 0.5 * flap);
   const hindSquash = 0.66 + 0.34 * (0.5 + 0.5 * flapHind);
   for (const side of [-1, 1]) {
     const sx = side < 0 ? 0.0 : 0.5;
+    const foreSquash = 0.62 + 0.38 * (0.5 + 0.5 * flapSide[side]);
     // Hindwing (lower 46%) drawn behind forewing with phase lag
     ctx.save();
     ctx.scale(hindSquash, 1);
@@ -1543,12 +1669,12 @@ export function drawRiggedWeaver(ctx, world, e, dt, opts = {}) {
     // Forewing (upper 58%)
     ctx.save();
     ctx.scale(foreSquash, 1);
-    ctx.rotate(-side * flap * 0.09);
+    ctx.rotate(-side * flapSide[side] * 0.09);
     crop(ctx, img, sx, 0.0, 0.5, 0.58, side * w * 0.25, -size * 0.21, w * 0.5, size * 0.58);
     ctx.restore();
   }
   // Central thorax, eyes & antennae.
-  const breathe = 1 + Math.sin(rig.t * 6.5 + rig.phase) * 0.04;
+  const breathe = 1 + Math.sin(rig.t * 6.5 + rig.phase) * 0.04 + micro(rig, 8) * 0.018;
   crop(ctx, img, 0.38, 0.24, 0.24, 0.62, 0, size * 0.05, w * 0.26 * breathe, size * 0.62);
   ctx.restore();
 
@@ -1607,11 +1733,11 @@ export function drawRiggedBrute(ctx, world, e, dt, opts = {}) {
 
   // 2. Heavy armored body rock + magma shell breathing.
   ctx.rotate(Math.sin(stepPhase) * 0.038);
-  const breathe = 1 + Math.sin(rig.t * 2.6 + rig.phase) * 0.025;
+  const breathe = 1 + Math.sin(rig.t * 2.6 + rig.phase) * 0.025 + micro(rig, 10) * 0.014;
   crop(ctx, img, 0.18, 0.14, 0.64, 0.84, 0, size * 0.06, w * 0.66 * breathe, size * 0.84);
 
   // 3. Articulated front pincer mandibles pinching rhythmically.
-  const pinch = Math.sin(rig.t * 3.8 + rig.phase) * 0.09;
+  const pinch = Math.sin(rig.t * 3.8 + rig.phase) * 0.09 + micro(rig, 9) * 0.035;
   for (const side of [-1, 1]) {
     const sx = side < 0 ? 0.24 : 0.50;
     ctx.save();
@@ -1646,25 +1772,43 @@ export function drawRiggedRooter(ctx, world, e, dt, opts = {}) {
   ctx.translate(e.x, e.y);
   applyHitTransform(ctx, hit, rig.hitAngle, size);
 
-  // 1. Articulated outer root base: 4 gnarled root quadrants gripping outward when rooted.
-  const grip = rooted ? 0.045 : 0.015;
+  // Anticipation: thorn volley (fireTimer, 0.8s window) swells the pods and
+  // extends the vent toward the player; root-snare planting (_rootTimer,
+  // 0.55s window) makes the root quadrants dig in. Geometry only.
+  const charge = rooted ? trackAttack(rig, e.fireTimer, 0.8, dt) : 0;
+  const snareCharge = rooted ? attackCharge(e._rootTimer, 0.55) : 0;
+  const kick = decayAtkKick(rig, dt);
+  const tremor = chargeTremor(rig, charge);
+
+  // 1. Articulated outer root base: quadrants grip outward when rooted and
+  // dig in harder right before a snare/volley.
+  const grip = (rooted ? 0.045 : 0.015) + snareCharge * 0.05 + charge * 0.03;
   for (let i = 0; i < 4; i++) {
     const a0 = (i / 4) * TAU;
     const a1 = ((i + 1) / 4) * TAU;
-    const sway = Math.sin(rig.t * 2.6 + i * 1.5 + rig.phase) * (rooted ? 0.04 : 0.08);
-    sector(ctx, img, size, a0 - 0.09, a1 + 0.09, 0.42, 1.02, sway, size * grip);
+    const sway = Math.sin(rig.t * 2.6 + i * 1.5 + rig.phase) * (rooted ? 0.04 : 0.08)
+      + micro(rig, i + 11) * 0.03;
+    sector(ctx, img, size, a0 - 0.09, a1 + 0.09, 0.42, 1.02,
+      sway * (1 - snareCharge * 0.6), size * grip);
   }
 
-  // 2. Central pulsing green spore pod cluster (swells right before firing).
-  const charge = e.fireTimer !== undefined && e.fireTimer < 0.65 ? clamp(1 - e.fireTimer / 0.65, 0, 1) : 0;
-  const pulse = 1 + Math.sin(rig.t * 4.2 + rig.phase) * 0.06 + charge * 0.14;
-  circleCrop(ctx, img, size, 0.56, 0, 0, pulse, Math.sin(rig.t * 1.4 + rig.phase) * 0.06);
+  // 2. Central spore pod cluster: swells and leans toward the aim as the
+  // volley charges, recoils back on the shot.
+  const pulse = 1 + Math.sin(rig.t * 4.2 + rig.phase) * 0.06 + micro(rig, 15) * 0.025
+    + charge * charge * 0.22 - kick * 0.05;
+  const lean = charge * size * 0.05 - kick * size * 0.03;
+  circleCrop(ctx, img, size, 0.56,
+    Math.cos(aim) * lean + tremor * size, Math.sin(aim) * lean,
+    pulse, Math.sin(rig.t * 1.4 + rig.phase) * 0.06 * (1 - charge * 0.7));
 
-  // 3. Upper spore vent turret tracking player.
+  // 3. Upper spore vent turret tracking player: extends along aim and
+  // narrows (pressure) late in the charge, snaps back after firing.
   ctx.save();
   ctx.rotate(aim + Math.PI / 2);
-  const ventScale = 1 + charge * 0.18;
-  crop(ctx, img, 0.36, 0.06, 0.30, 0.30, 0, -size * 0.18, size * 0.30 * ventScale, size * 0.30 * ventScale);
+  const ventScale = 1 + charge * 0.26 - kick * 0.08;
+  crop(ctx, img, 0.36, 0.06, 0.30, 0.30, tremor * size * 0.5,
+    -size * (0.18 + charge * 0.07 - kick * 0.03),
+    size * 0.30 * ventScale * (1 - charge * charge * 0.12), size * 0.30 * ventScale);
   ctx.restore();
 
   flashOverlay(ctx, 'rooter', size, 0, opts.flash ?? 0);
@@ -1686,6 +1830,11 @@ export function drawRiggedPrism(ctx, world, e, dt, opts = {}) {
   const face = e._faceAngle ?? rig.heading;
   const rot = face + Math.PI / 2;
   const gleam = clamp((e._reflectFlash || 0) / 0.35, 0, 1);
+  // Anticipation: shards draw inward and align into the fan pose, the
+  // central diamond elongates toward the face; on the shot shards flare out.
+  const charge = trackAttack(rig, e.fireTimer, 0.85, dt);
+  const kick = decayAtkKick(rig, dt);
+  const tremor = chargeTremor(rig, charge);
 
   ctx.save();
   ctx.translate(e.x, e.y);
@@ -1700,11 +1849,16 @@ export function drawRiggedPrism(ctx, world, e, dt, opts = {}) {
     { sx: 0.66, sy: 0.50, sw: 0.34, sh: 0.50, dx: 0.34, dy: 0.24, dir: -1 },
   ];
   shards.forEach((sh, i) => {
-    const bob = Math.sin(rig.t * 3.5 + i * 1.7 + rig.phase) * size * 0.04;
-    const flare = gleam * size * 0.08;
+    const bob = (Math.sin(rig.t * 3.5 + i * 1.7 + rig.phase) * size * 0.04
+      + micro(rig, i + 16) * size * 0.016) * (1 - charge * 0.8);
+    const flare = gleam * size * 0.08 + kick * size * 0.07;
+    const converge = 1 - charge * charge * 0.30;
     ctx.save();
-    ctx.translate(sh.dx * w + Math.sign(sh.dx) * flare, sh.dy * size + bob);
-    ctx.rotate(sh.dir * (Math.sin(rig.t * 2.4 + i) * 0.18 + gleam * 0.25));
+    ctx.translate(sh.dx * w * converge + Math.sign(sh.dx) * flare,
+      sh.dy * size * converge + bob - charge * size * 0.05 + tremor * size * 0.5);
+    // Idle tumble settles to the aligned fan pose as charge completes.
+    ctx.rotate(sh.dir * ((Math.sin(rig.t * 2.4 + i + rig.phase2) * 0.18) * (1 - charge)
+      + gleam * 0.25 + kick * 0.3));
     crop(ctx, img, sh.sx, sh.sy, sh.sw, sh.sh, 0, 0, w * sh.sw * 1.05, size * sh.sh * 1.05);
     ctx.restore();
   });
@@ -1713,18 +1867,23 @@ export function drawRiggedPrism(ctx, world, e, dt, opts = {}) {
   crop(ctx, img, 0.24, 0.0, 0.52, 1.0, 0, 0, w * 0.56, size);
 
   // 3. Central iridescent diamond prism pulsing & gleaming on bullet reflect.
-  const prismScale = 1 + Math.sin(rig.t * 4.2 + rig.phase) * 0.05 + gleam * 0.16;
+  const prismScale = 1 + Math.sin(rig.t * 4.2 + rig.phase) * 0.05 + gleam * 0.16
+    + charge * 0.10 - kick * 0.06;
   ctx.save();
-  ctx.scale(prismScale, prismScale);
-  ctx.rotate(Math.sin(rig.t * 2.0 + rig.phase) * 0.06);
+  // Elongate toward the reflective face (-Y local) while charging.
+  ctx.translate(0, -charge * size * 0.045 + kick * size * 0.03);
+  ctx.scale(prismScale * (1 - charge * 0.08), prismScale * (1 + charge * 0.20));
+  ctx.rotate(Math.sin(rig.t * 2.0 + rig.phase) * 0.06 * (1 - charge));
   crop(ctx, img, 0.26, 0.16, 0.48, 0.68, 0, 0, w * 0.52, size * 0.68);
   ctx.restore();
 
   // Reflective frontal arc shimmer showing players which face reflects bullets!
-  ctx.strokeStyle = gleam > 0 ? '#ffffff' : 'rgba(103, 232, 249, 0.65)';
-  ctx.lineWidth = gleam > 0 ? 3.2 : 1.8;
+  ctx.strokeStyle = gleam > 0 || charge > 0.75 ? '#ffffff' : 'rgba(103, 232, 249, 0.65)';
+  ctx.lineWidth = gleam > 0 ? 3.2 : 1.8 + charge * 2.4;
   ctx.beginPath();
-  ctx.arc(0, 0, size * 0.46, -Math.PI / 2 - 0.95, -Math.PI / 2 + 0.95);
+  // Fan arc narrows toward the shot direction as the volley charges.
+  const fanHalf = 0.95 - charge * 0.38;
+  ctx.arc(0, 0, size * (0.46 - charge * 0.05), -Math.PI / 2 - fanHalf, -Math.PI / 2 + fanHalf);
   ctx.stroke();
 
   flashOverlay(ctx, 'prism', size, 0, Math.max(opts.flash ?? 0, gleam * 0.5));
@@ -1746,6 +1905,9 @@ export function drawRiggedSiphon(ctx, world, e, dt, opts = {}) {
   const heading = rig.heading;
   const rot = heading + Math.PI / 2;
   const leech = e._leeching ? 1 : 0;
+  // Anticipation: maw gapes wider as the player enters near-leech range.
+  const distP = world?.player ? Math.hypot(world.player.x - e.x, world.player.y - e.y) : 9999;
+  const gape = leech ? 1 : clamp(1 - (distP - (e.radius + 54)) / 130, 0, 1);
 
   ctx.save();
   ctx.translate(e.x, e.y);
@@ -1753,8 +1915,8 @@ export function drawRiggedSiphon(ctx, world, e, dt, opts = {}) {
   ctx.rotate(rot);
 
   // 1. Articulated undulating worm tail & lower spine (2 chained slither bands).
-  const slither1 = Math.sin(rig.t * 6.5 + rig.phase);
-  const slither2 = Math.sin(rig.t * 6.5 - 1.2 + rig.phase);
+  const slither1 = Math.sin(rig.t * 6.5 + rig.phase) + micro(rig, 20) * 0.22;
+  const slither2 = Math.sin(rig.t * 6.5 - 1.2 + rig.phase) + micro(rig, 21) * 0.22;
   ctx.save();
   ctx.translate(slither2 * w * 0.14, size * 0.34);
   ctx.rotate(slither2 * 0.22);
@@ -1776,9 +1938,10 @@ export function drawRiggedSiphon(ctx, world, e, dt, opts = {}) {
   ctx.restore();
 
   // 3. Fanged circular maw at front (-Y): snaps & rotates while chasing/leeching.
-  const chomp = 1 + Math.sin(rig.t * (leech ? 14 : 5.5) + rig.phase) * (leech ? 0.12 : 0.05);
+  const chomp = 1 + Math.sin(rig.t * (leech ? 14 : 5.5) + rig.phase) * (leech ? 0.12 : 0.05)
+    + gape * gape * 0.20;
   ctx.save();
-  ctx.translate(0, -size * 0.28);
+  ctx.translate(0, -size * (0.28 + gape * 0.045));
   ctx.scale(chomp, 1 / Math.sqrt(chomp));
   ctx.rotate(Math.sin(rig.t * 3.6 + rig.phase) * 0.12);
   crop(ctx, img, 0.0, 0.0, 1.0, 0.40, 0, 0, w * 1.02, size * 0.42);
@@ -1799,7 +1962,7 @@ export function drawRiggedSplitter(ctx, world, e, dt, opts = {}) {
   const hit = stepHit(rig, e, dt, opts);
   const size = e.radius * 2 * 2.6;
   const hpLost = e.maxHp ? clamp(1 - e.hp / e.maxHp, 0, 1) : 0;
-  const wobble = Math.sin(rig.t * 4.4 + rig.phase);
+  const wobble = Math.sin(rig.t * 4.4 + rig.phase) + micro(rig, 22) * 0.3;
   // As HP drops, the two cyan nuclei pull farther apart along the cleavage axis!
   const splitSep = (0.04 + hpLost * 0.12 + Math.sin(rig.t * 5.2 + rig.phase) * 0.025) * size;
 
@@ -1871,7 +2034,7 @@ export function drawRiggedShieldbearer(ctx, world, e, dt, opts = {}) {
   ctx.restore();
 
   // 3. Massive hexagonal runic shield bracing forward & pulsing with blue aura.
-  const brace = Math.sin(rig.t * 3.0 + rig.phase) * 0.06;
+  const brace = Math.sin(rig.t * 3.0 + rig.phase) * 0.06 + micro(rig, 23) * 0.03;
   const shieldPulse = 1 + Math.sin(rig.t * 4.5 + rig.phase) * 0.035;
   ctx.save();
   ctx.translate(w * 0.16, -size * 0.02 + Math.sin(stepPhase) * size * 0.02);
@@ -1900,11 +2063,12 @@ export function drawRiggedHealer(ctx, world, e, dt, opts = {}) {
   const heading = rig.heading;
   const rot = heading - Math.PI;
   const flap = Math.sin(rig.t * (TAU / 0.52) + rig.phase);
-  const wingSquash = 0.64 + 0.36 * (0.5 + 0.5 * flap);
+  const flapTop = Math.sin(rig.t * (TAU / 0.52) + rig.phase + micro(rig, 24) * 0.2);
+  const flapBot = Math.sin(rig.t * (TAU / 0.52) + rig.phase - micro(rig, 25) * 0.2);
   const healing = Boolean(e._healingTarget);
 
   ctx.save();
-  ctx.translate(e.x, e.y + Math.sin(rig.t * 3.6 + rig.phase) * 2.5);
+  ctx.translate(e.x, e.y + Math.sin(rig.t * 3.6 + rig.phase) * 1.1);
   applyHitTransform(ctx, hit, rig.hitAngle, size);
   ctx.rotate(rot);
 
@@ -1912,8 +2076,8 @@ export function drawRiggedHealer(ctx, world, e, dt, opts = {}) {
   for (const side of [-1, 1]) {
     const sy = side < 0 ? 0.0 : 0.52;
     ctx.save();
-    ctx.scale(1, wingSquash);
-    ctx.rotate(side * flap * 0.08);
+    ctx.scale(1, 0.64 + 0.36 * (0.5 + 0.5 * (side < 0 ? flapTop : flapBot)));
+    ctx.rotate(side * (side < 0 ? flapTop : flapBot) * 0.08);
     crop(ctx, img, 0.0, sy, 0.94, 0.48, 0, side * size * 0.25, w * 0.94, size * 0.48);
     ctx.restore();
   }
@@ -1959,35 +2123,44 @@ export function drawRiggedSniper(ctx, world, e, dt, opts = {}) {
   const flipX = Math.cos(aim) < 0 ? -1 : 1;
   ctx.scale(flipX, 1);
 
-  // 1. Lower coiled spiked tail anchor swaying slowly.
-  const tailSway = Math.sin(rig.t * 3.0 + rig.phase) * (charging ? 0.04 : 0.12);
+  const charge = charging ? clamp(prog, 0, 1) : 0;
+  const tremor = chargeTremor(rig, charge);
+
+  // 1. Lower coiled tail anchor: sway dies out and the coil tightens
+  // (narrows + sinks) as the shot charges -- a planted, braced silhouette.
+  const tailSway = Math.sin(rig.t * 3.0 + rig.phase) * (charging ? 0.04 : 0.12)
+    + micro(rig, 26) * 0.03 * (1 - charge);
   ctx.save();
-  ctx.translate(0, size * 0.24);
-  ctx.rotate(tailSway);
+  ctx.translate(tremor * size * 0.4, size * (0.24 + charge * 0.03));
+  ctx.rotate(tailSway * (1 - charge * 0.7));
+  ctx.scale(1 - charge * 0.13, 1 - charge * 0.06);
   crop(ctx, img, 0.0, 0.54, 1.0, 0.46, 0, 0, w, size * 0.46);
   ctx.restore();
 
-  // 2. Mid-spine flexing as it braces to fire.
+  // 2. Mid-spine: flex settles and the spine pulls back/down into the brace.
   ctx.save();
-  ctx.translate(-w * 0.04, size * 0.02);
-  ctx.rotate(Math.sin(rig.t * 2.4 + rig.phase) * 0.06);
+  ctx.translate(-w * (0.04 + charge * 0.10), size * (0.02 + charge * 0.035));
+  ctx.rotate(Math.sin(rig.t * 2.4 + rig.phase) * 0.06 * (1 - charge * 0.85)
+    - charge * 0.07);
   crop(ctx, img, 0.04, 0.30, 0.88, 0.32, 0, 0, w * 0.88, size * 0.32);
   ctx.restore();
 
   // 3. Upper biomech head + red crosshair scope-eye pivoting toward aim angle!
   const localAim = flipX < 0 ? Math.PI - aim : aim;
   const headTilt = clamp(Math.sin(localAim) * 0.42, -0.42, 0.42);
-  const scopeScale = 1 + (charging ? prog * 0.16 : Math.sin(rig.t * 4 + rig.phase) * 0.03);
+  const scopeScale = 1 + (charging ? prog * 0.22 : Math.sin(rig.t * 4 + rig.phase) * 0.03);
   ctx.save();
-  ctx.translate(w * 0.08, -size * 0.22);
+  // Head draws back against the brace while the scope eye swells; late
+  // charge adds a fine tremor so the imminent shot reads without the laser.
+  ctx.translate(w * (0.08 - charge * 0.13) + tremor * size, -size * (0.22 - charge * 0.02));
   ctx.rotate(headTilt);
   ctx.scale(scopeScale, scopeScale);
   crop(ctx, img, 0.06, 0.0, 0.94, 0.50, 0, 0, w * 0.94, size * 0.50);
   if (charging) {
     ctx.strokeStyle = prog > 0.72 ? '#ffffff' : '#ff4d6d';
-    ctx.lineWidth = 1.8;
+    ctx.lineWidth = 1.8 + prog * 1.6;
     ctx.beginPath();
-    ctx.arc(w * 0.12, 0, size * (0.14 - prog * 0.05), 0, TAU);
+    ctx.arc(w * 0.12, 0, size * (0.16 - prog * 0.075), 0, TAU);
     ctx.stroke();
   }
   ctx.restore();

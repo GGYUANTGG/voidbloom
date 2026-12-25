@@ -62,6 +62,39 @@ export function createTutorialState(world, storage = null) {
   };
 }
 
+/**
+ * Wrap hint copy to fit maxWidth, measuring with the caller's font metrics.
+ * `measure(text)` returns the rendered width. Words wrap on spaces; a single
+ * token wider than the line (long EN word, unspaced zh run) is broken by
+ * character. Lines beyond maxLines are dropped and the last kept line is
+ * ellipsized to fit, so the result never needs canvas maxWidth squishing.
+ */
+export function wrapTutorialText(measure, text, maxWidth, maxLines = 3) {
+  const limit = Math.max(1, maxWidth);
+  const lines = [];
+  let line = '';
+  const push = () => { if (line) { lines.push(line); line = ''; } };
+  for (const word of String(text || '').split(/\s+/).filter(Boolean)) {
+    const candidate = line ? `${line} ${word}` : word;
+    if (measure(candidate) <= limit) { line = candidate; continue; }
+    push();
+    if (measure(word) <= limit) { line = word; continue; }
+    // Over-wide token: fill lines character by character.
+    for (const ch of word) {
+      if (line && measure(line + ch) > limit) push();
+      line += ch;
+    }
+  }
+  push();
+  if (!lines.length) return [''];
+  if (lines.length <= maxLines) return lines;
+  const kept = lines.slice(0, maxLines);
+  let last = kept[maxLines - 1];
+  while (last && measure(`${last}…`) > limit) last = last.slice(0, -1).trimEnd();
+  kept[maxLines - 1] = `${last}…`;
+  return kept;
+}
+
 export function currentTutorialStep(tutorial) {
   if (!tutorial || !tutorial.active) return null;
   return TUTORIAL_STEPS[tutorial.stepIndex] || null;

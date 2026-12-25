@@ -11,10 +11,15 @@
   button.on { background:#5b4a8a; border-color:#8b7cff; }
   canvas { display:block; margin:0 auto; background:#808080; }
   .sep { width:1px; height:22px; background:#555; margin:0 4px; }
+  #fps { position:fixed; bottom:8px; right:8px; z-index:5; pointer-events:none;
+         background:rgba(10,8,20,.68); color:#a5f3fc; border-radius:6px;
+         padding:3px 8px; font:600 11px ui-monospace, monospace; white-space:nowrap; }
+  #fps[hidden] { display:none; }
 </style>
 </head>
 <body>
 <div id="bar"></div>
+<div id="fps" hidden>fps …</div>
 <canvas id="c" width="1280" height="720"></canvas>
 
 <div id="loading" style="position:fixed;inset:0;display:flex;flex-direction:column;gap:12px;align-items:center;justify-content:center;background:#07060e;color:#e8e3d5;font:16px system-ui,sans-serif;z-index:10;text-align:center;padding:20px">
@@ -37,6 +42,6 @@
     }
   }, true);
 </script>
-<script type="module" src="./src/anim.js?v=20261225v"></script>
+<script type="module" src="./src/anim.js?v=20261225w"></script>
 </body>
 </html>

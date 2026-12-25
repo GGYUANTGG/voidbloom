@@ -7,14 +7,14 @@
 // violet-magenta-organic with one accent hue per kind. Backgrounds stay
 // darker and less saturated than anything that can hurt you.
 
-import { sprite, spriteWhite } from './painted.js?v=20261225v';
+import { sprite, spriteWhite } from './painted.js?v=20261225w';
 import {
   drawRiggedPlayer, drawRiggedDrifter, drawRiggedDarter, drawRiggedSpitter,
   drawRiggedWeaver, drawRiggedBrute, drawRiggedBoss,
   drawRiggedRooter, drawRiggedPrism, drawRiggedSiphon, drawRiggedSplitter,
   drawRiggedShieldbearer, drawRiggedHealer, drawRiggedSniper,
-} from './rigged.js?v=20261225v';
-import { getSettings } from './settings.js?v=20261225v';
+} from './rigged.js?v=20261225w';
+import { getSettings } from './settings.js?v=20261225w';
 
 let cachedFrameTime = -1;
 let cachedFrameDt = 1 / 60;
@@ -1054,6 +1054,497 @@ export function drawBolt(ctx, bullet, friendly, time = 0) {
   ctx.restore();
 }
 
+// Boss death material styles: tuned for multi-stage tension -> release -> linger
+// with high-contrast dark+rim cleavage edges that read on mid-grey with fx-off.
+const BOSS_DEATH_STYLE = {
+  'boss-eye': {
+    shape: 'crystal',
+    drag: 3.1,
+    spinMul: 1.55,
+    spinDrag: 0.42,
+    tumbleFreq: 7.4,
+    tumbleAmp: 0.36,
+    shudderAmp: 2.7,
+    shudderFreq: 54,
+    seamDark: 'rgba(10, 6, 28, 0.92)',
+    seamRim: 'rgba(165, 243, 252, 0.86)',
+    coreDark: 'rgba(8, 4, 24, 0.92)',
+    coreRim: 'rgba(103, 232, 249, 0.86)',
+    ocular: true,
+    charEdge: false,
+  },
+  'boss-magma': {
+    shape: 'plate',
+    drag: 1.95,
+    spinMul: 0.62,
+    spinDrag: 1.15,
+    tumbleFreq: 3.2,
+    tumbleAmp: 0.14,
+    shudderAmp: 2.2,
+    shudderFreq: 36,
+    seamDark: 'rgba(22, 6, 4, 0.95)',
+    seamRim: 'rgba(253, 186, 116, 0.92)',
+    coreDark: 'rgba(26, 8, 4, 0.94)',
+    coreRim: 'rgba(251, 146, 60, 0.9)',
+    ocular: false,
+    charEdge: true,
+  },
+  'boss-mother': {
+    shape: 'organic',
+    drag: 3.65,
+    spinMul: 0.52,
+    spinDrag: 1.4,
+    tumbleFreq: 4.0,
+    tumbleAmp: 0.16,
+    shudderAmp: 2.0,
+    shudderFreq: 28,
+    seamDark: 'rgba(6, 20, 28, 0.9)',
+    seamRim: 'rgba(153, 246, 228, 0.84)',
+    coreDark: 'rgba(6, 18, 26, 0.9)',
+    coreRim: 'rgba(94, 234, 212, 0.84)',
+    ocular: false,
+    charEdge: false,
+  },
+  boss: {
+    shape: 'petal',
+    drag: 2.65,
+    spinMul: 1.15,
+    spinDrag: 0.5,
+    tumbleFreq: 6.2,
+    tumbleAmp: 0.34,
+    shudderAmp: 2.4,
+    shudderFreq: 44,
+    seamDark: 'rgba(32, 4, 38, 0.92)',
+    seamRim: 'rgba(251, 207, 232, 0.86)',
+    coreDark: 'rgba(28, 4, 36, 0.92)',
+    coreRim: 'rgba(240, 171, 252, 0.86)',
+    ocular: true,
+    charEdge: false,
+  },
+};
+
+function traceBossShellPath(ctx, half, innerR, a0, a1, shape, erode) {
+  const span = a1 - a0;
+  const midA = a0 + span * 0.5;
+  const outerR = half * (1 - erode * 0.18);
+  ctx.beginPath();
+  if (shape === 'crystal') {
+    const oEdge = outerR * 1.03;
+    const oTip = outerR * 1.1;
+    ctx.moveTo(Math.cos(a0) * oEdge, Math.sin(a0) * oEdge);
+    ctx.lineTo(Math.cos(midA) * oTip, Math.sin(midA) * oTip);
+    ctx.lineTo(Math.cos(a1) * oEdge, Math.sin(a1) * oEdge);
+    if (innerR > 1) {
+      ctx.lineTo(Math.cos(a1) * innerR, Math.sin(a1) * innerR);
+      ctx.lineTo(Math.cos(midA) * innerR * 0.92, Math.sin(midA) * innerR * 0.92);
+      ctx.lineTo(Math.cos(a0) * innerR, Math.sin(a0) * innerR);
+    } else {
+      ctx.lineTo(0, 0);
+    }
+  } else if (shape === 'plate') {
+    const oEdge = outerR * 1.04;
+    const aP1 = a0 + span * 0.34;
+    const aP2 = a0 + span * 0.7;
+    ctx.moveTo(Math.cos(a0) * oEdge, Math.sin(a0) * oEdge);
+    ctx.lineTo(Math.cos(aP1) * outerR * 1.08, Math.sin(aP1) * outerR * 1.08);
+    ctx.lineTo(Math.cos(aP2) * outerR * 1.05, Math.sin(aP2) * outerR * 1.05);
+    ctx.lineTo(Math.cos(a1) * oEdge, Math.sin(a1) * oEdge);
+    if (innerR > 1) {
+      ctx.lineTo(Math.cos(a1) * innerR, Math.sin(a1) * innerR);
+      ctx.lineTo(Math.cos(a0 + span * 0.55) * innerR * 0.94, Math.sin(a0 + span * 0.55) * innerR * 0.94);
+      ctx.lineTo(Math.cos(a0) * innerR, Math.sin(a0) * innerR);
+    } else {
+      ctx.lineTo(0, 0);
+    }
+  } else if (shape === 'petal') {
+    const oEdge = outerR * 1.02;
+    ctx.moveTo(Math.cos(a0) * oEdge, Math.sin(a0) * oEdge);
+    ctx.quadraticCurveTo(
+      Math.cos(midA) * outerR * 1.14, Math.sin(midA) * outerR * 1.14,
+      Math.cos(a1) * oEdge, Math.sin(a1) * oEdge,
+    );
+    if (innerR > 1) {
+      ctx.arc(0, 0, innerR, a1, a0, true);
+    } else {
+      ctx.lineTo(0, 0);
+    }
+  } else {
+    ctx.arc(0, 0, outerR * 1.02, a0, a1);
+    if (innerR > 1) {
+      ctx.arc(0, 0, innerR, a1, a0, true);
+    } else {
+      ctx.lineTo(0, 0);
+    }
+  }
+  ctx.closePath();
+}
+
+function strokeBossShellCleavage(ctx, half, innerR, a0Nom, a1Nom, style, seamAlpha, rimScale, erode) {
+  if (seamAlpha <= 0.02) return;
+  const jagged = style.shape === 'crystal' || style.shape === 'plate';
+  const rayOuter = half * Math.max(0.42, 0.62 - erode * 0.14);
+  const rayInner = Math.max(4, innerR);
+  const rayMid = (rayInner + rayOuter) * 0.5;
+  const traceCleavage = () => {
+    ctx.beginPath();
+    if (innerR > 1) {
+      ctx.arc(0, 0, innerR, a0Nom, a1Nom);
+    }
+    for (let side = 0; side < 2; side++) {
+      const a = side === 0 ? a0Nom : a1Nom;
+      const kink = jagged ? (side === 0 ? 0.032 : -0.032) : 0;
+      ctx.moveTo(Math.cos(a) * rayInner, Math.sin(a) * rayInner);
+      if (jagged) {
+        ctx.lineTo(Math.cos(a + kink) * rayMid, Math.sin(a + kink) * rayMid);
+      }
+      ctx.lineTo(Math.cos(a) * rayOuter, Math.sin(a) * rayOuter);
+    }
+  };
+  ctx.save();
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  ctx.globalAlpha *= seamAlpha;
+  ctx.strokeStyle = style.seamDark;
+  ctx.lineWidth = style.shape === 'plate' ? 2.6 : 2.1;
+  traceCleavage();
+  ctx.stroke();
+  if (rimScale > 0.03) {
+    ctx.globalAlpha *= rimScale;
+    ctx.strokeStyle = style.seamRim;
+    ctx.lineWidth = 1.0;
+    traceCleavage();
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
+function stepAndDrawBossShell(ctx, d, dt, t) {
+  const style = BOSS_DEATH_STYLE[d.kind] || BOSS_DEATH_STYLE.boss;
+  const holding = d.delay > 0;
+  const radialAngle = Number.isFinite(d.radialAngle)
+    ? d.radialAngle
+    : ((d.sector + 0.5) / d.sectors) * TAU;
+  const seed = d.seed || (d.sector * 1.7);
+
+  let holdProg = 1;
+  let creep = 0;
+  let shudderX = 0;
+  let shudderY = 0;
+
+  if (holding) {
+    const holdTotal = d.holdTotal || Math.max(0.18, d.delay);
+    holdProg = Math.max(0, Math.min(1, 1 - d.delay / holdTotal));
+    const tension = holdProg * holdProg;
+    creep = tension * (style.shape === 'plate' ? 5.2 : 6.4);
+    d._creep = creep;
+    const sh = tension * style.shudderAmp;
+    shudderX = Math.sin(t * style.shudderFreq + seed) * sh;
+    shudderY = Math.cos(t * style.shudderFreq * 1.23 + d.sector * 2.1) * sh;
+  } else {
+    if (!d.released) {
+      d.released = true;
+      const c = d._creep || 0;
+      if (c > 0) {
+        d.x += Math.cos(radialAngle) * c;
+        d.y += Math.sin(radialAngle) * c;
+        d._creep = 0;
+      }
+    }
+    const damp = Math.exp(-style.drag * dt);
+    d.x += d.vx * dt;
+    d.y += d.vy * dt;
+    d.vx *= damp;
+    d.vy *= damp;
+    const uNow = 1 - Math.max(0, d.life / (d.maxLife || 1.0));
+    if (style.shape === 'organic') {
+      d.x += Math.sin(t * 5.2 + seed) * 16 * dt;
+      d.y += Math.cos(t * 4.4 + d.sector * 1.3) * 14 * dt;
+    } else if (style.shape === 'petal') {
+      const sway = (0.25 + 0.75 * uNow) * 20;
+      d.x += Math.cos(t * 6.2 + seed) * sway * dt;
+      d.y += Math.sin(t * 5.0 + d.sector * 1.4) * sway * dt;
+    }
+    d.angle += d.spin * style.spinMul * dt;
+    d.spin *= Math.exp(-style.spinDrag * dt);
+  }
+
+  const img = sprite(d.kind) || sprite('boss');
+  if (!img) return;
+
+  const frac = Math.max(0, d.life / (d.maxLife || 1.0));
+  const u = holding ? 0 : (1 - frac);
+  const alpha = holding ? 1 : (u < 0.34 ? 1 : Math.pow(Math.max(0, (1 - u) / 0.66), 1.25));
+  if (alpha <= 0.01) return;
+
+  const erode = holding ? 0 : Math.max(0, (u - 0.38) / 0.62);
+  const half = d.size;
+  const baseInner = d.coreRatio ? half * Math.max(0, d.coreRatio - 0.045) : 0;
+  const innerR = baseInner > 0 ? baseInner + erode * half * 0.13 : 0;
+
+  const a0Nom = (d.sector / d.sectors) * TAU;
+  const a1Nom = ((d.sector + 1) / d.sectors) * TAU;
+  // Slightly narrow angular overlap after release so separated parts read crisply without wide overlap ears.
+  const ovFactor = holding ? 0.22 : (0.22 - Math.min(0.11, u * 0.28));
+  const overlap = (TAU / d.sectors) * ovFactor;
+  const a0 = a0Nom - overlap;
+  const a1 = a1Nom + overlap;
+
+  const ar = (img.naturalWidth || 1) / (img.naturalHeight || 1);
+  const s = Math.sqrt(ar);
+  const dw = half * 2 * s;
+  const dh = (half * 2) / s;
+
+  ctx.save();
+  ctx.translate(
+    d.x + Math.cos(radialAngle) * creep + shudderX,
+    d.y + Math.sin(radialAngle) * creep + shudderY,
+  );
+  ctx.globalAlpha = alpha;
+  ctx.rotate(d.angle);
+
+  if (!holding) {
+    const tumbleIn = Math.min(1, u / 0.22);
+    if (style.shape === 'organic') {
+      const flex = 1 + Math.sin(u * Math.PI) * 0.11 * tumbleIn;
+      ctx.scale(flex, 1 / flex);
+    } else {
+      const wave = 1 - Math.abs(Math.cos(u * style.tumbleFreq + seed * 0.35));
+      const fold = 1 - tumbleIn * style.tumbleAmp * wave;
+      ctx.scale(1, fold);
+    }
+  }
+
+  ctx.save();
+  traceBossShellPath(ctx, half, innerR, a0, a1, style.shape, erode);
+  ctx.clip();
+  ctx.drawImage(img, -dw * 0.5, -dh * 0.5, dw, dh);
+  if (style.charEdge && !holding && u > 0.32) {
+    // Cooling basalt darkening across magma armor plates as embers die out.
+    const charAlpha = Math.min(0.38, (u - 0.32) * 0.55);
+    ctx.fillStyle = `rgba(24, 10, 6, ${charAlpha.toFixed(3)})`;
+    ctx.fillRect(-half * 1.15, -half * 1.15, half * 2.3, half * 2.3);
+  }
+  ctx.restore();
+
+  const seamAlpha = holding
+    ? Math.max(0, (holdProg - 0.1) / 0.9) * 0.92
+    : (1 - u * 0.35) * 0.9;
+  const rimScale = style.charEdge
+    ? Math.max(0, 1 - u * 1.7)
+    : (holding ? 0.85 : Math.max(0.2, 1 - u * 0.7));
+  strokeBossShellCleavage(ctx, half, innerR, a0Nom, a1Nom, style, seamAlpha, rimScale, erode);
+
+  ctx.restore();
+}
+
+function stepAndDrawBossCore(ctx, d, dt, t) {
+  const style = BOSS_DEATH_STYLE[d.kind] || BOSS_DEATH_STYLE.boss;
+  const holdTotal = d.holdTotal || 1.0;
+  const dissolveLife = d.dissolveLife || 0.65;
+  const elapsed = Math.max(0, (d.maxLife || (holdTotal + dissolveLife)) - d.life);
+
+  // Subtle recoil drift only once the surrounding shell begins peeling off.
+  if (elapsed > 0.24) {
+    const coreDamp = Math.exp(-3.4 * dt);
+    d.x += d.vx * dt;
+    d.y += d.vy * dt;
+    d.vx *= coreDamp;
+    d.vy *= coreDamp;
+  }
+
+  const img = sprite(d.kind) || sprite('boss');
+  if (!img) return;
+
+  const half = d.size;
+  const coreR = half * (d.coreRatio || 0.34);
+  const ar = (img.naturalWidth || 1) / (img.naturalHeight || 1);
+  const s = Math.sqrt(ar);
+  const dw = half * 2 * s;
+  const dh = (half * 2) / s;
+  const seed = d.seed || 0.4;
+
+  // Phase A & B: Intact core/eye (locked during shell hold, then lingering exposed).
+  if (elapsed < holdTotal) {
+    const collarProg = Math.max(0, Math.min(1, (elapsed - 0.14) / 0.26));
+    const lingerU = Math.max(0, Math.min(1, (elapsed - 0.34) / Math.max(0.1, holdTotal - 0.34)));
+    if (lingerU > 0) {
+      d.angle += d.spin * lingerU * 0.55 * dt;
+    }
+
+    // Sympathetic shell-break vibration -> quiet eerie hang -> pre-cleave tremor.
+    let shAmp = 0;
+    if (elapsed > 0.12 && elapsed < 0.42) {
+      shAmp = Math.sin(((elapsed - 0.12) / 0.3) * Math.PI) * 1.1;
+    } else if (lingerU > 0.55) {
+      const preBreak = (lingerU - 0.55) / 0.45;
+      shAmp = preBreak * preBreak * 2.6;
+    }
+    const sx = Math.sin(t * style.shudderFreq + seed) * shAmp;
+    const sy = Math.cos(t * style.shudderFreq * 1.19 + seed * 1.7) * shAmp;
+
+    ctx.save();
+    ctx.translate(d.x + sx, d.y + sy);
+    ctx.rotate(d.angle);
+
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(0, 0, coreR, 0, TAU);
+    ctx.closePath();
+    ctx.clip();
+    ctx.drawImage(img, -dw * 0.5, -dh * 0.5, dw, dh);
+
+    if (lingerU > 0.06) {
+      const crackReach = Math.min(1, lingerU * 1.18);
+      if (style.ocular) {
+        // Closing eyelid/aperture shadows narrow the lingering eye toward a dying slit.
+        const lidDrop = coreR * (0.04 + 0.54 * lingerU * lingerU);
+        ctx.fillStyle = style.coreDark;
+        ctx.globalAlpha = 0.68 * lingerU;
+        ctx.beginPath();
+        ctx.rect(-coreR, -coreR, coreR * 2, lidDrop);
+        ctx.rect(-coreR, coreR - lidDrop, coreR * 2, lidDrop);
+        ctx.fill();
+        ctx.globalAlpha = 1;
+      } else if (style.charEdge) {
+        // Cooling dark crust encroaching inward across magma core.
+        ctx.strokeStyle = style.coreDark;
+        ctx.lineWidth = coreR * 0.24 * lingerU;
+        ctx.globalAlpha = 0.5 * lingerU;
+        ctx.beginPath();
+        ctx.arc(0, 0, coreR * 0.94, 0, TAU);
+        ctx.stroke();
+        ctx.globalAlpha = 1;
+      } else {
+        // Abyss-mother: contracting dark concentric membrane rings.
+        ctx.strokeStyle = style.coreDark;
+        ctx.lineWidth = 1.9;
+        ctx.globalAlpha = 0.72 * lingerU;
+        for (let ring = 0; ring < 2; ring++) {
+          const rr = coreR * Math.max(0.12, (ring === 0 ? 0.84 : 0.54) - lingerU * 0.34);
+          ctx.beginPath();
+          ctx.arc(0, 0, rr, 0, TAU);
+          ctx.stroke();
+        }
+        ctx.globalAlpha = 1;
+      }
+
+      // 3 fault lines creeping from core perimeter inward — exact cleave planes for Phase C.
+      const traceFaults = () => {
+        ctx.beginPath();
+        for (let k = 0; k < 3; k++) {
+          const fa = seed + (k / 3) * TAU;
+          const rStart = coreR;
+          const rEnd = coreR * (1 - crackReach * 0.96);
+          const rMid = (rStart + rEnd) * 0.5;
+          const kink = (k % 2 === 0 ? 1 : -1) * 0.08 * crackReach;
+          ctx.moveTo(Math.cos(fa) * rStart, Math.sin(fa) * rStart);
+          ctx.lineTo(Math.cos(fa + kink) * rMid, Math.sin(fa + kink) * rMid);
+          ctx.lineTo(Math.cos(fa) * rEnd, Math.sin(fa) * rEnd);
+        }
+      };
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      ctx.strokeStyle = style.coreDark;
+      ctx.lineWidth = style.shape === 'plate' ? 2.8 : 2.2;
+      ctx.globalAlpha = Math.min(0.92, lingerU * 1.15);
+      traceFaults();
+      ctx.stroke();
+
+      const rimFade = style.charEdge ? Math.max(0.18, 1 - lingerU * 0.65) : 0.78;
+      ctx.strokeStyle = style.coreRim;
+      ctx.lineWidth = 0.95;
+      ctx.globalAlpha = Math.min(0.85, lingerU * 1.1) * rimFade;
+      traceFaults();
+      ctx.stroke();
+      ctx.globalAlpha = 1;
+    }
+    ctx.restore();
+
+    // Severed core perimeter collar (appears only as outer shell separates, zero at t=0).
+    if (collarProg > 0.02) {
+      ctx.strokeStyle = style.coreDark;
+      ctx.lineWidth = 2.2;
+      ctx.globalAlpha = 0.82 * collarProg;
+      ctx.beginPath();
+      ctx.arc(0, 0, coreR, 0, TAU);
+      ctx.stroke();
+      ctx.strokeStyle = style.coreRim;
+      ctx.lineWidth = 0.95;
+      ctx.globalAlpha = 0.55 * collarProg * (style.charEdge ? Math.max(0.25, 1 - lingerU * 0.6) : 1);
+      ctx.beginPath();
+      ctx.arc(0, 0, Math.max(2, coreR - 1.2), 0, TAU);
+      ctx.stroke();
+    }
+    ctx.restore();
+    return;
+  }
+
+  // Phase C: Final 3-way cleave & solemn dissolve along the 3 fault lines.
+  const cU = Math.max(0, Math.min(1, (elapsed - holdTotal) / dissolveLife));
+  const alpha = Math.pow(1 - cU, 1.35);
+  if (alpha <= 0.01) return;
+
+  const ease = 1 - Math.pow(1 - cU, 2.2);
+  const sep = ease * coreR * 0.78;
+  const shardR = coreR * (1 - cU * 0.16);
+  const ov = 0.04 * (1 - Math.min(1, cU * 4));
+
+  for (let k = 0; k < 3; k++) {
+    const fa0 = seed + (k / 3) * TAU;
+    const fa1 = seed + ((k + 1) / 3) * TAU;
+    const mid = (fa0 + fa1) * 0.5;
+    const worldMid = mid + d.angle;
+    const tilt = (k === 1 ? -1 : 1) * ease * (style.shape === 'plate' ? 0.34 : 0.6);
+
+    ctx.save();
+    ctx.translate(
+      d.x + Math.cos(worldMid) * sep,
+      d.y + Math.sin(worldMid) * sep,
+    );
+    ctx.globalAlpha = alpha;
+    ctx.rotate(d.angle + tilt);
+
+    const traceShard = () => {
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.arc(0, 0, shardR, fa0 - ov, fa1 + ov);
+      ctx.closePath();
+    };
+
+    ctx.save();
+    traceShard();
+    ctx.clip();
+    ctx.drawImage(img, -dw * 0.5, -dh * 0.5, dw, dh);
+    if (style.ocular) {
+      ctx.fillStyle = style.coreDark;
+      ctx.globalAlpha = alpha * 0.68;
+      ctx.fillRect(-coreR, -coreR, coreR * 2, coreR * 0.58);
+      ctx.fillRect(-coreR, coreR * 0.42, coreR * 2, coreR * 0.58);
+    }
+    ctx.restore();
+
+    ctx.lineJoin = 'round';
+    ctx.strokeStyle = style.coreDark;
+    ctx.lineWidth = 2.0;
+    ctx.globalAlpha = alpha * 0.88;
+    traceShard();
+    ctx.stroke();
+
+    if (!style.charEdge || cU < 0.55) {
+      ctx.strokeStyle = style.coreRim;
+      ctx.lineWidth = 0.9;
+      ctx.globalAlpha = alpha * (style.charEdge ? Math.max(0, 0.7 - cU * 1.2) : 0.65);
+      ctx.beginPath();
+      ctx.moveTo(Math.cos(fa0) * shardR, Math.sin(fa0) * shardR);
+      ctx.lineTo(0, 0);
+      ctx.lineTo(Math.cos(fa1) * shardR, Math.sin(fa1) * shardR);
+      ctx.stroke();
+    }
+
+    ctx.restore();
+  }
+}
+
 // Death disassembly: sectors of the painted body separate, spin, and dissolve
 // with material-specific physics (crystal shatter, dissolving blob, sac burst,
 // fluttering wing fragments) — fully frame-rate independent.
@@ -1063,8 +1554,13 @@ export function drawDeathParts(ctx, world) {
   const t = world.time || 0;
   for (let i = world.deaths.length - 1; i >= 0; i--) {
     const d = world.deaths[i];
-    d.life -= dt;
+    if (d.delay > 0) d.delay -= dt; else d.life -= dt;
     if (d.life <= 0) { world.deaths.splice(i, 1); continue; }
+    if (d.boss) {
+      if (d.role === 'core') stepAndDrawBossCore(ctx, d, dt, t);
+      else stepAndDrawBossShell(ctx, d, dt, t);
+      continue;
+    }
     const kind = d.kind;
     const isCrystal = kind === 'darter' || kind === 'brute';
     const isBlob = kind === 'drifter';
@@ -1073,15 +1569,16 @@ export function drawDeathParts(ctx, world) {
 
     const drag = isSac ? 5.8 : isBlob ? 4.4 : isWing ? 3.2 : 3.8;
     const damp = Math.exp(-drag * dt);
-    d.x += d.vx * dt;
-    d.y += d.vy * dt;
+    const moveDt = d.delay > 0 ? 0 : dt;
+    d.x += d.vx * moveDt;
+    d.y += d.vy * moveDt;
     d.vx *= damp;
     d.vy *= damp;
     if (isWing) {
       d.x += Math.sin(t * 9 + d.sector * 1.7) * 28 * dt;
       d.y += Math.cos(t * 7 + d.sector * 1.3) * 18 * dt;
     }
-    d.angle += d.spin * (isCrystal ? 1.45 : isBlob ? 0.45 : 1.0) * dt;
+    d.angle += d.spin * (isCrystal ? 1.45 : isBlob ? 0.45 : 1.0) * moveDt;
 
     const img = sprite(kind);
     if (!img) continue;
@@ -1101,8 +1598,9 @@ export function drawDeathParts(ctx, world) {
       ctx.scale(pop, pop);
     }
     const half = d.size;
-    const a0 = (d.sector / d.sectors) * TAU;
-    const a1 = ((d.sector + 1) / d.sectors) * TAU;
+    const overlap = (TAU / d.sectors) * (d.boss ? 0.22 : 0.12);
+    const a0 = (d.sector / d.sectors) * TAU - overlap;
+    const a1 = ((d.sector + 1) / d.sectors) * TAU + overlap;
     ctx.beginPath();
     if (isCrystal) {
       // Sharp angular shard clip for crystal enemies

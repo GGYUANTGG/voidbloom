@@ -6,12 +6,12 @@ import {
   drawRiggedPlayer, drawRiggedDrifter, drawRiggedDarter,
   drawRiggedSpitter, drawRiggedWeaver, drawRiggedBrute, drawRiggedBoss,
   DARTER_CYCLE, evalDarterAttack, lerp, angLerp,
-} from './rigged.js?v=20261225v';
+} from './rigged.js?v=20261225w';
 
 const canvas = document.getElementById('c');
 // Keep the loading overlay until painted sprites arrive (or 10s pass),
 // so reviewers never stare at an unexplained grey rectangle.
-import('./painted.js?v=20261225v').then((m) => {
+import('./painted.js?v=20261225w').then((m) => {
   const t0 = Date.now();
   const poll = setInterval(() => {
     if (m.assetsReady || Date.now() - t0 > 10000) {
@@ -34,6 +34,36 @@ const state = {
   zoom: Number(params.get('zoom') || 3),
   t: 0,
 };
+
+// FPS overlay: small fixed pill, on by default (?fps=0 starts hidden),
+// toggled by the bar button or the F key. Samples real rAF intervals over a
+// rolling ~240-frame window; text refreshes twice a second so the overlay
+// itself adds no per-frame layout work. 1% low = 1000 / p99 frame ms.
+state.fps = params.get('fps') !== '0';
+const fpsEl = document.getElementById('fps');
+const fpsSamples = [];
+let fpsLastShown = 0;
+let fpsBtn = null;
+function setFpsVisible(on) {
+  if (on && !state.fps) { fpsSamples.length = 0; fpsLastShown = 0; }
+  state.fps = on;
+  if (fpsEl) fpsEl.hidden = !on;
+  fpsBtn?.classList.toggle('on', on);
+}
+function sampleFps(now, frameMs) {
+  if (!state.fps || !(frameMs > 0) || frameMs > 250) return; // skip tab-switch gaps
+  fpsSamples.push(frameMs);
+  if (fpsSamples.length > 240) fpsSamples.shift();
+  if (!fpsEl || fpsSamples.length < 10 || now - fpsLastShown < 500) return;
+  fpsLastShown = now;
+  const sorted = [...fpsSamples].sort((a, b) => a - b);
+  const avgMs = fpsSamples.reduce((s, v) => s + v, 0) / fpsSamples.length;
+  const p99Ms = sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * 0.99))];
+  const stats = { avgFps: 1000 / avgMs, low1Fps: 1000 / p99Ms, avgMs, frames: fpsSamples.length };
+  window.__animFps = stats;
+  fpsEl.textContent = `${stats.avgFps.toFixed(0)} fps avg · 1% low ${stats.low1Fps.toFixed(0)} · ${avgMs.toFixed(1)} ms`;
+}
+setFpsVisible(state.fps);
 
 // Distinct phase offsets and slight tempo spreads keep all-mode groups desynced.
 const chars = {
@@ -219,6 +249,7 @@ let last = performance.now();
 let stepOnce = false;
 function frame(now) {
   requestAnimationFrame(frame);
+  sampleFps(now, now - last);
   let dt = Math.min(0.05, (now - last) / 1000);
   last = now;
   if (state.paused && !stepOnce) dt = 0;
@@ -364,4 +395,11 @@ const fx = document.createElement('button');
 fx.textContent = 'fx/bg';
 fx.className = state.fx ? 'on' : '';
 fx.onclick = () => { state.fx = !state.fx; fx.classList.toggle('on', state.fx); };
-bar.append(pause, step, skel, fx);
+fpsBtn = document.createElement('button');
+fpsBtn.textContent = 'fps (F)';
+fpsBtn.className = state.fps ? 'on' : '';
+fpsBtn.onclick = () => setFpsVisible(!state.fps);
+window.addEventListener('keydown', (e) => {
+  if ((e.key === 'f' || e.key === 'F') && !e.metaKey && !e.ctrlKey && !e.altKey) setFpsVisible(!state.fps);
+});
+bar.append(pause, step, skel, fx, fpsBtn);

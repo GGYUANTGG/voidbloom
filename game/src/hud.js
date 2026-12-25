@@ -2,13 +2,13 @@
 // the dash cooldown, carried weapons and the wave banner. Drawn on canvas so
 // screenshots show the full game, chrome and all.
 
-import { WEAPONS } from './weapons.js?v=20261225v';
-import { biomeForWave } from './config.js?v=20261225v';
-import { ICON_COLOR, drawIcon, traceCutRect, traceCutDiamond } from './icons.js?v=20261225v';
-import { SCHOOLS } from './builds.js?v=20261225v';
-import { TUTORIAL_STEPS, currentTutorialStep } from './tutorial.js?v=20261225v';
-import { getSettings } from './settings.js?v=20261225v';
-import { L } from './i18n.js?v=20261225v';
+import { WEAPONS } from './weapons.js?v=20261225w';
+import { biomeForWave } from './config.js?v=20261225w';
+import { ICON_COLOR, drawIcon, traceCutRect, traceCutDiamond } from './icons.js?v=20261225w';
+import { SCHOOLS } from './builds.js?v=20261225w';
+import { TUTORIAL_STEPS, currentTutorialStep, wrapTutorialText } from './tutorial.js?v=20261225w';
+import { getSettings } from './settings.js?v=20261225w';
+import { L } from './i18n.js?v=20261225w';
 
 // Angled crystal-frame bar: slanted ends, dark glass track, gradient fill
 // with segment ticks, bright leading edge. No plain rectangles.
@@ -303,11 +303,35 @@ export function drawHud(ctx, world) {
       const lang = getSettings().language === 'en' ? 'en' : 'zh';
       const hintText = step[lang] || step.zh;
       const skipLabel = lang === 'en' ? 'Skip' : '跳过';
-      const wide = width >= 760;
-      const pillW = wide ? Math.min(540, width - 320) : Math.min(460, width - 28);
-      const pillH = 34;
+      // The logical view is fixed (1280x720) and letterboxed, so on a 390px
+      // phone 13px logical type renders ~4px tall and long EN copy was
+      // squished by fillText maxWidth. Size the pill in logical units from
+      // the physical viewport instead: ~12px on-screen type, pill spanning
+      // the usable screen width, copy wrapped (never condensed/clipped).
+      const vw = typeof window !== 'undefined' ? window.innerWidth : width;
+      const vh = typeof window !== 'undefined' ? window.innerHeight : height;
+      const viewScale = Math.min(vw / width, vh / height) || 1;
+      const fontPx = Math.min(40, Math.max(13, 12 / viewScale));
+      const boosted = fontPx > 13.5;
+      const pillW = boosted
+        ? Math.min(width - 32, (vw - 16) / viewScale)
+        : (width >= 760 ? Math.min(540, width - 320) : Math.min(460, width - 28));
       const pillX = (width - pillW) / 2;
-      const pillY = wide ? height - 72 : height - 112;
+      const badge = `${world.tutorial.stepIndex + 1}/${TUTORIAL_STEPS.length}`;
+      ctx.font = `800 ${Math.round(fontPx * 0.85)}px system-ui, sans-serif`;
+      const badgeW = ctx.measureText(badge).width;
+      ctx.font = `700 ${Math.round(fontPx * 0.85)}px system-ui, sans-serif`;
+      const skipW = Math.max(54, ctx.measureText(skipLabel).width + fontPx * 1.4);
+      const gap = Math.max(10, fontPx * 0.7);
+      const textLeft = pillX + gap + badgeW + gap;
+      const skipX = pillX + pillW - skipW - gap * 0.6;
+      const textMaxW = Math.max(80, skipX - textLeft - gap);
+      ctx.font = `600 ${fontPx}px system-ui, sans-serif`;
+      const lines = wrapTutorialText((s) => ctx.measureText(s).width, hintText, textMaxW, 3);
+      const lineH = fontPx * 1.25;
+      const pillH = Math.max(34, lines.length * lineH + fontPx * 0.9);
+      // Bottom-anchored: extra lines grow upward, never off the bottom edge.
+      const pillY = height - 38 - pillH;
 
       traceCutRect(ctx, pillX, pillY, pillW, pillH, 8);
       ctx.fillStyle = 'rgba(10, 8, 28, 0.86)';
@@ -317,17 +341,14 @@ export function drawHud(ctx, world) {
       ctx.lineWidth = flash > 0 ? 1.8 : 1.2;
       ctx.stroke();
 
-      // Step counter badge
+      // Step counter badge, vertically centered in the (possibly tall) pill.
       ctx.textAlign = 'left';
-      ctx.font = '800 11px system-ui, sans-serif';
+      ctx.font = `800 ${Math.round(fontPx * 0.85)}px system-ui, sans-serif`;
       ctx.fillStyle = '#fde68a';
-      const badge = `${world.tutorial.stepIndex + 1}/${TUTORIAL_STEPS.length}`;
-      ctx.fillText(badge, pillX + 12, pillY + 21);
+      ctx.fillText(badge, pillX + gap, pillY + pillH / 2 + fontPx * 0.3);
 
       // Skip button on right edge of pill
-      const skipW = 54;
-      const skipH = 24;
-      const skipX = pillX + pillW - skipW - 6;
+      const skipH = Math.min(pillH - 10, Math.max(24, fontPx * 1.9));
       const skipY = pillY + (pillH - skipH) / 2;
       const hoverSkip = world.mouseX >= skipX && world.mouseX <= skipX + skipW
         && world.mouseY >= skipY && world.mouseY <= skipY + skipH;
@@ -338,18 +359,18 @@ export function drawHud(ctx, world) {
       ctx.lineWidth = 1;
       ctx.stroke();
       ctx.textAlign = 'center';
-      ctx.font = '700 11px system-ui, sans-serif';
+      ctx.font = `700 ${Math.round(fontPx * 0.85)}px system-ui, sans-serif`;
       ctx.fillStyle = hoverSkip ? '#ffffff' : '#cbd5e1';
-      ctx.fillText(skipLabel, skipX + skipW / 2, skipY + 16);
+      ctx.fillText(skipLabel, skipX + skipW / 2, skipY + skipH / 2 + fontPx * 0.3);
       world.buttons.push({ x: skipX, y: skipY, w: skipW, h: skipH, action: 'tutorial-skip' });
 
-      // Hint copy clipped neatly between counter and Skip button
-      const textLeft = pillX + 46;
-      const textMaxW = Math.max(80, skipX - textLeft - 10);
+      // Wrapped hint copy between counter and Skip button (no maxWidth
+      // squish: every line already measures within textMaxW).
       ctx.textAlign = 'left';
-      ctx.font = '600 13px system-ui, sans-serif';
+      ctx.font = `600 ${fontPx}px system-ui, sans-serif`;
       ctx.fillStyle = '#f1f5f9';
-      ctx.fillText(hintText, textLeft, pillY + 21, textMaxW);
+      const firstBaseline = pillY + pillH / 2 - ((lines.length - 1) * lineH) / 2 + fontPx * 0.35;
+      lines.forEach((line, i) => ctx.fillText(line, textLeft, firstBaseline + i * lineH));
     }
   }
   ctx.restore();
