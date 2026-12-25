@@ -7,14 +7,14 @@
 // violet-magenta-organic with one accent hue per kind. Backgrounds stay
 // darker and less saturated than anything that can hurt you.
 
-import { sprite, spriteWhite } from './painted.js?v=20261225t';
+import { sprite, spriteWhite } from './painted.js?v=20261225u';
 import {
   drawRiggedPlayer, drawRiggedDrifter, drawRiggedDarter, drawRiggedSpitter,
   drawRiggedWeaver, drawRiggedBrute, drawRiggedBoss,
   drawRiggedRooter, drawRiggedPrism, drawRiggedSiphon, drawRiggedSplitter,
   drawRiggedShieldbearer, drawRiggedHealer, drawRiggedSniper,
-} from './rigged.js?v=20261225t';
-import { getSettings } from './settings.js?v=20261225t';
+} from './rigged.js?v=20261225u';
+import { getSettings } from './settings.js?v=20261225u';
 
 let cachedFrameTime = -1;
 let cachedFrameDt = 1 / 60;
@@ -880,6 +880,29 @@ function drawTaperedTrail(ctx, pts, headWidth, outerRgb, innerRgb) {
 //   (warm amber-white for Pulse Blaster; ice-cyan/violet for homing Nova Missiles).
 // - Enemy bullets: distinct magenta ringed orbs with dark separation rim and
 //   pulsing crimson-magenta danger outline, unmistakably readable vs player fire.
+
+// Pre-rendered radial glow sprites: drawBolt runs per bullet per frame, so
+// gradients are baked once and blitted scaled instead of allocated per shot.
+const glowSprites = new Map();
+function glowSprite(key, stops) {
+  let c = glowSprites.get(key);
+  if (c) return c;
+  c = document.createElement('canvas');
+  c.width = c.height = 64;
+  const g = c.getContext('2d');
+  const grad = g.createRadialGradient(32, 32, 0, 32, 32, 32);
+  for (const [o, col] of stops) grad.addColorStop(o, col);
+  g.fillStyle = grad;
+  g.fillRect(0, 0, 64, 64);
+  glowSprites.set(key, c);
+  return c;
+}
+function blitGlow(ctx, key, stops, x, y, radius, alpha = 1) {
+  if (alpha !== 1) ctx.globalAlpha = alpha;
+  ctx.drawImage(glowSprite(key, stops), x - radius, y - radius, radius * 2, radius * 2);
+  if (alpha !== 1) ctx.globalAlpha = 1;
+}
+
 export function drawBolt(ctx, bullet, friendly, time = 0) {
   const angle = Math.atan2(bullet.vy, bullet.vx);
   const r = bullet.radius;
@@ -914,14 +937,7 @@ export function drawBolt(ctx, bullet, friendly, time = 0) {
 
     if (isNova) {
       // Homing Nova Missile: crystalline cyan-violet diamond spearhead
-      const glow = ctx.createRadialGradient(0, 0, 0, 0, 0, r * 2.2);
-      glow.addColorStop(0, 'rgba(224,242,254,0.85)');
-      glow.addColorStop(0.45, 'rgba(192,132,252,0.45)');
-      glow.addColorStop(1, 'rgba(192,132,252,0)');
-      ctx.fillStyle = glow;
-      ctx.beginPath();
-      ctx.arc(0, 0, r * 2.2, 0, TAU);
-      ctx.fill();
+      blitGlow(ctx, 'nova', [[0, 'rgba(224,242,254,0.85)'], [0.45, 'rgba(192,132,252,0.45)'], [1, 'rgba(192,132,252,0)']], 0, 0, r * 2.2);
 
       ctx.fillStyle = '#c084fc';
       ctx.beginPath();
@@ -942,21 +958,10 @@ export function drawBolt(ctx, bullet, friendly, time = 0) {
       ctx.fill();
     } else {
       // Pulse Blaster bolt: crisp luminous gold-white lance core
-      const glow = ctx.createRadialGradient(r * 0.2, 0, 0, r * 0.2, 0, r * 2.1);
-      glow.addColorStop(0, 'rgba(255,253,235,0.92)');
-      glow.addColorStop(0.45, 'rgba(251,191,36,0.48)');
-      glow.addColorStop(1, 'rgba(251,191,36,0)');
-      ctx.fillStyle = glow;
-      ctx.beginPath();
-      ctx.arc(r * 0.2, 0, r * 2.1, 0, TAU);
-      ctx.fill();
+      blitGlow(ctx, 'pulse', [[0, 'rgba(255,253,235,0.92)'], [0.45, 'rgba(251,191,36,0.48)'], [1, 'rgba(251,191,36,0)']], r * 0.2, 0, r * 2.1);
 
       const len = r * 2.2;
-      const bodyGrad = ctx.createLinearGradient(-len * 0.8, 0, len, 0);
-      bodyGrad.addColorStop(0, '#f59e0b');
-      bodyGrad.addColorStop(0.5, '#fde68a');
-      bodyGrad.addColorStop(1, '#ffffff');
-      ctx.fillStyle = bodyGrad;
+      ctx.fillStyle = '#fbbf24';
       ctx.beginPath();
       ctx.moveTo(len, 0);
       ctx.quadraticCurveTo(0, r * 0.85, -len * 0.75, 0);
@@ -985,10 +990,7 @@ export function drawBolt(ctx, bullet, friendly, time = 0) {
   ctx.save();
   ctx.rotate(angle);
   const tailLen = r * 2.1;
-  const wisp = ctx.createLinearGradient(0, 0, -tailLen, 0);
-  wisp.addColorStop(0, 'rgba(236,72,153,0.45)');
-  wisp.addColorStop(1, 'rgba(236,72,153,0)');
-  ctx.fillStyle = wisp;
+  ctx.fillStyle = 'rgba(236,72,153,0.28)';
   ctx.beginPath();
   ctx.moveTo(0, r * 0.65);
   ctx.lineTo(-tailLen, 0);
@@ -998,13 +1000,7 @@ export function drawBolt(ctx, bullet, friendly, time = 0) {
   ctx.restore();
 
   // Outer magenta danger aura
-  const aura = ctx.createRadialGradient(0, 0, r * 0.8, 0, 0, dangerR * 1.38);
-  aura.addColorStop(0, `rgba(255,46,147,${(0.38 + pulse * 0.2).toFixed(3)})`);
-  aura.addColorStop(1, 'rgba(255,46,147,0)');
-  ctx.fillStyle = aura;
-  ctx.beginPath();
-  ctx.arc(0, 0, dangerR * 1.38, 0, TAU);
-  ctx.fill();
+  blitGlow(ctx, 'aura', [[0.35, 'rgba(255,46,147,0.55)'], [1, 'rgba(255,46,147,0)']], 0, 0, dangerR * 1.38, 0.7 + pulse * 0.3);
 
   // Pulsing danger outline ring + 4 rotating threat ticks
   ctx.strokeStyle = `rgba(255,64,160,${(0.68 + pulse * 0.3).toFixed(3)})`;
@@ -1033,15 +1029,12 @@ export function drawBolt(ctx, bullet, friendly, time = 0) {
   ctx.fill();
 
   // Saturated magenta orb body
-  const orb = ctx.createRadialGradient(-r * 0.2, -r * 0.2, r * 0.08, 0, 0, r);
-  orb.addColorStop(0, '#fff0f8');
-  orb.addColorStop(0.38, '#f43f97');
-  orb.addColorStop(0.78, '#c026d3');
-  orb.addColorStop(1, '#701a75');
-  ctx.fillStyle = orb;
+  ctx.save();
   ctx.beginPath();
   ctx.arc(0, 0, r, 0, TAU);
-  ctx.fill();
+  ctx.clip();
+  blitGlow(ctx, 'orb', [[0, '#fff0f8'], [0.38, '#f43f97'], [0.78, '#c026d3'], [1, '#701a75']], -r * 0.2, -r * 0.2, r * 1.25);
+  ctx.restore();
 
   // Crisp inner bright ring
   ctx.strokeStyle = '#fbcfe8';

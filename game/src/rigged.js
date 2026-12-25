@@ -3,9 +3,9 @@
 // and counter-rotate on their own pivots, jellyfish tentacles are smooth tapered
 // verlet splines tucked under a feathered bell, armor plates hinge and breathe.
 // Whole-image translation/rotation only places the rig; it is not the motion.
-import { sprite, spriteWhite } from './painted.js?v=20261225t';
-import { getSettings } from './settings.js?v=20261225t';
-import { evolutionStage, dominantSchool, SCHOOLS } from './builds.js?v=20261225t';
+import { sprite, spriteWhite } from './painted.js?v=20261225u';
+import { getSettings } from './settings.js?v=20261225u';
+import { evolutionStage, dominantSchool, SCHOOLS } from './builds.js?v=20261225u';
 
 const TAU = Math.PI * 2;
 export const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -68,6 +68,11 @@ export class Chain {
     n[0].x = ax; n[0].y = ay; n[0].px = ax; n[0].py = ay;
     const len = n.length;
     const freq2 = freq * 1.618;
+    // Sway perpendicular to the root->tip axis so the phase gradient reads
+    // as a travelling wave along the tentacle, not world-axis drift.
+    const axisX = n[len - 1].x - ax, axisY = n[len - 1].y - ay;
+    const axisD = Math.hypot(axisX, axisY) || 1;
+    const perpX = -axisY / axisD, perpY = axisX / axisD;
     const dragStep = Math.pow(drag, sdt * 60);
     for (let i = 1; i < len; i++) {
       const p = n[i];
@@ -75,13 +80,13 @@ export class Chain {
       const vx = (p.x - p.px) * dragStep;
       const vy = (p.y - p.py) * dragStep;
       p.px = p.x; p.py = p.y;
-      const w1 = Math.sin(t * freq - i * 0.78 + phase);
-      const w2 = Math.sin(t * freq2 - i * 1.15 + phase * 1.7) * 0.35;
-      const c1 = Math.cos(t * (freq * 0.82) - i * 0.65 + phase * 0.9);
-      const env = frac * (0.45 + 0.55 * frac);
+      const w1 = Math.sin(t * freq - i * 0.95 + phase);
+      const w2 = Math.sin(t * freq2 - i * 1.4 + phase * 1.7) * 0.35;
+      const env = frac * frac * (0.35 + 0.65 * frac);
       const fan = Math.sin(frac * Math.PI) * 0.85;
-      p.x += vx + ((w1 + w2) * sway * env + spreadX * fan) * sdt;
-      p.y += vy + (c1 * sway * 0.45 * env + spreadY * fan) * sdt;
+      const wave = (w1 + w2) * sway * 1.35 * env;
+      p.x += vx + (perpX * wave + spreadX * fan) * sdt;
+      p.y += vy + (perpY * wave + spreadY * fan) * sdt;
     }
     for (let iter = 0; iter < 4; iter++) {
       n[0].x = ax; n[0].y = ay;
@@ -133,9 +138,9 @@ export function evalDarterAttack(cycleT) {
     const ramp = Math.sin(Math.min(1, u * 1.35) * Math.PI * 0.5);
     return {
       phase: 'dash', u,
-      plateTarget: lerp(-0.38, -0.22, u),
+      plateTarget: lerp(-0.38, -0.54, u),
       platePush: -0.032,
-      stretchTarget: 1.0 + 0.48 * ramp,
+      stretchTarget: 1.0 + 0.58 * ramp,
       bodyPull: lerp(-0.14, 0.08, u),
       tipSlide: 0.1 * (0.45 + 0.55 * u),
       tailSlide: -0.08 * (0.35 + 0.65 * u),
@@ -652,8 +657,8 @@ export function rigState(entity) {
       lastX: entity.x, lastY: entity.y,
       vx: 0, vy: 0, speed: 0, prevSpeed: 0,
       lagX: 0, lagY: 0,
-      lagSpringX: new Spring(0, 58, 6.2),
-      lagSpringY: new Spring(0, 58, 6.2),
+      lagSpringX: new Spring(0, 46, 4.9),
+      lagSpringY: new Spring(0, 46, 4.9),
       heading: 0, angVel: 0,
       open: new Spring(0.5, 72, 8.5),
       corePulse: new Spring(1, 125, 11),
@@ -695,12 +700,12 @@ function trackVelocity(rig, e, dt) {
   rig.speed = speed;
 
   // Underdamped inertia lag spring: trails behind during motion and overshoots forward on hard stop.
-  const targetLagX = clamp(-rig.vx * 0.032, -16, 16);
-  const targetLagY = clamp(-rig.vy * 0.032, -16, 16);
+  const targetLagX = clamp(-rig.vx * 0.04, -22, 22);
+  const targetLagY = clamp(-rig.vy * 0.04, -22, 22);
   const decel = (rig.prevSpeed - speed) / sdt;
-  if (decel > 280 && rig.prevSpeed > 55) {
+  if (decel > 170 && rig.prevSpeed > 45) {
     const dirX = Math.cos(rig.heading), dirY = Math.sin(rig.heading);
-    const kick = clamp(decel * 0.04, 0, 40);
+    const kick = clamp(decel * 0.065, 0, 68);
     rig.lagSpringX.kick(dirX * kick);
     rig.lagSpringY.kick(dirY * kick);
     rig.brakeOver.kick(clamp(decel * 0.0022, 0, 1.8));
@@ -1204,13 +1209,13 @@ export function drawRiggedDarter(ctx, world, e, dt, opts = {}) {
     ctx.save();
     ctx.translate(e.x, e.y);
     ctx.rotate(heading);
-    ctx.strokeStyle = 'rgba(255, 120, 140, 0.55)';
+    ctx.strokeStyle = 'rgba(255, 120, 140, 0.75)';
     ctx.lineCap = 'round';
     for (let i = -2; i <= 2; i++) {
       ctx.lineWidth = Math.max(1.2, size * 0.02);
       ctx.beginPath();
       ctx.moveTo(-size * 0.35, i * size * 0.11);
-      ctx.lineTo(-size * (0.75 + (2 - Math.abs(i)) * 0.14), i * size * 0.13);
+      ctx.lineTo(-size * (1.05 + (2 - Math.abs(i)) * 0.22), i * size * 0.15);
       ctx.stroke();
     }
     ctx.restore();

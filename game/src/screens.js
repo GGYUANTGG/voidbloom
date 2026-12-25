@@ -2,12 +2,13 @@
 // level-up draft, game over and victory. Each returns its clickable buttons
 // so main.js can route mouse clicks without knowing the layout.
 
-import { ICON_COLOR, drawIcon, traceCutDiamond } from './icons.js?v=20261225t';
-import { getSettings } from './settings.js?v=20261225t';
-import { MODES, ACHIEVEMENTS, CODEX_ENEMIES, getStats } from './meta.js?v=20261225t';
-import { SCHOOLS, EVOLUTION_NAMES, evolutionStage } from './builds.js?v=20261225t';
-import { sprite, spriteWhite } from './painted.js?v=20261225t';
-import { formatBuildSummary } from './world.js?v=20261225t';
+import { ICON_COLOR, drawIcon, traceCutDiamond } from './icons.js?v=20261225u';
+import { getSettings } from './settings.js?v=20261225u';
+import { MODES, ACHIEVEMENTS, CODEX_ENEMIES, getStats } from './meta.js?v=20261225u';
+import { SCHOOLS, EVOLUTION_NAMES, evolutionStage } from './builds.js?v=20261225u';
+import { sprite, spriteWhite } from './painted.js?v=20261225u';
+import { formatBuildSummary } from './world.js?v=20261225u';
+import { L } from './i18n.js?v=20261225u';
 
 // UI language: settings.language switches main-menu/settings/codex chrome.
 // (Ability/enemy names stay bilingual by design.)
@@ -500,7 +501,7 @@ function button(ctx, world, x, y, w, h, label, action, accent = '#8b7cff', opts 
   ctx.fillStyle = hover ? '#ffffff' : (active ? '#ffffff' : '#e8e3d5');
   ctx.font = `700 ${fontSize}px system-ui, sans-serif`;
   ctx.textAlign = 'center';
-  ctx.fillText(label, x + w / 2, y + h / 2 + Math.round(fontSize * 0.35), w - 20);
+  ctx.fillText(L(label), x + w / 2, y + h / 2 + Math.round(fontSize * 0.35), w - 20);
   world.buttons.push({ x, y, w, h, action });
 }
 
@@ -578,7 +579,7 @@ export function drawTitle(ctx, world) {
   ctx.font = `600 ${small ? 12 : 14}px system-ui, sans-serif`;
   ctx.fillStyle = '#e2e8f0';
   const modeText = MODES[selected]?.text || '';
-  ctx.fillText(`${MODES[selected]?.name || selected}：${modeText}`, cx, descY, world.width - 36);
+  ctx.fillText(L(`${MODES[selected]?.name || selected}：${modeText}`), cx, descY, world.width - 36);
 
   // Practice wave preset buttons (Wave 1 / 5 / 10).
   let nextY = descY + 22;
@@ -747,11 +748,11 @@ export function drawCodex(ctx, world) {
       ctx.textAlign = 'left';
       ctx.font = `800 ${small ? 13 : 15}px system-ui, sans-serif`;
       ctx.fillStyle = seen ? '#f8fafc' : '#64748b';
-      ctx.fillText(seen ? name : '???', tx, y + Math.min(28, cardH * 0.28), tw);
+      ctx.fillText(seen ? L(name) : '???', tx, y + Math.min(28, cardH * 0.28), tw);
 
       ctx.font = `500 ${small ? 10.5 : 12}px system-ui, sans-serif`;
       ctx.fillStyle = seen ? '#cbd5e1' : '#475569';
-      drawWrappedCJK(ctx, seen ? desc : t('尚未在实战中遭遇该敌人', 'Not encountered yet'), tx, y + Math.min(48, cardH * 0.5), tw, small ? 14 : 16, cardH >= 100 ? 3 : 2);
+      drawWrappedCJK(ctx, seen ? L(desc) : t('尚未在实战中遭遇该敌人', 'Not encountered yet'), tx, y + Math.min(48, cardH * 0.5), tw, small ? 14 : 16, cardH >= 100 ? 3 : 2);
     });
   } else if (tab === 'achievements') {
     const cols = w >= 640 ? 2 : 1;
@@ -787,11 +788,11 @@ export function drawCodex(ctx, world) {
       ctx.textAlign = 'left';
       ctx.font = `800 ${small ? 13 : 14}px system-ui, sans-serif`;
       ctx.fillStyle = unlocked ? '#fef3c7' : '#94a3b8';
-      ctx.fillText(ach.name, x + 42, y + cardH * 0.43, cardW - 110);
+      ctx.fillText(L(ach.name), x + 42, y + cardH * 0.43, cardW - 110);
 
       ctx.font = `500 ${small ? 11 : 12}px system-ui, sans-serif`;
       ctx.fillStyle = unlocked ? '#cbd5e1' : '#64748b';
-      ctx.fillText(ach.text, x + 42, y + cardH * 0.76, cardW - 110);
+      ctx.fillText(L(ach.text), x + 42, y + cardH * 0.76, cardW - 110);
 
       ctx.textAlign = 'right';
       ctx.font = '700 11px system-ui, sans-serif';
@@ -826,14 +827,14 @@ export function drawCodex(ctx, world) {
       ctx.textAlign = 'left';
       ctx.font = '600 13px system-ui, sans-serif';
       ctx.fillStyle = '#94a3b8';
-      ctx.fillText(l1, px + 24, ry);
-      ctx.fillText(l2, mid + 14, ry);
+      ctx.fillText(L(l1), px + 24, ry);
+      ctx.fillText(L(l2), mid + 14, ry);
 
       ctx.textAlign = 'right';
       ctx.font = '800 15px system-ui, sans-serif';
       ctx.fillStyle = '#f8fafc';
-      ctx.fillText(v1, mid - 24, ry);
-      ctx.fillText(v2, px + panelW - 24, ry);
+      ctx.fillText(L(v1), mid - 24, ry);
+      ctx.fillText(L(v2), px + panelW - 24, ry);
 
       ctx.strokeStyle = 'rgba(148, 163, 184, 0.12)';
       ctx.lineWidth = 1;
@@ -903,7 +904,7 @@ export function drawHelp(ctx, world) {
     '12 种敌人各有机制：棱镜体正面折射子弹、狙击体红线预警、护盾体连线套盾、吸血体近身吸取。',
     '标准模式 10 波依次迎战四境 BOSS（W3/W5/W8/W10），另有无尽、挑战与练习模式。',
   ];
-  lines.forEach((line, i) => ctx.fillText(line, cx, world.height * 0.2 + 40 + i * (small ? 24 : 28), world.width - 48));
+  lines.forEach((line, i) => ctx.fillText(L(line), cx, world.height * 0.2 + 40 + i * (small ? 24 : 28), world.width - 48));
   button(ctx, world, cx - 90, Math.min(world.height - 64, world.height * 0.72), 180, 46, '返回 Back', 'help-close', '#475569');
   ctx.restore();
 }
@@ -1261,7 +1262,7 @@ function drawSettlementCard(ctx, world, { won, topY }) {
     ctx.textAlign = 'center';
     ctx.font = `800 ${small ? 13 : 16}px system-ui, sans-serif`;
     ctx.fillStyle = '#fda4af';
-    ctx.fillText(`死因：${cause}`, cx, curY, cardW - 32);
+    ctx.fillText(L(`死因：${cause}`), cx, curY, cardW - 32);
     curY += compact ? 20 : 28;
   }
 
@@ -1285,10 +1286,10 @@ function drawSettlementCard(ctx, world, { won, topY }) {
     ctx.textAlign = 'center';
     ctx.font = `600 ${compact ? 10 : 11.5}px system-ui, sans-serif`;
     ctx.fillStyle = '#94a3b8';
-    ctx.fillText(label, cellX + cellW / 2, cellY + (compact ? 9 : 12));
+    ctx.fillText(L(label), cellX + cellW / 2, cellY + (compact ? 9 : 12));
     ctx.font = `800 ${compact ? 12.5 : small ? 14 : 16}px system-ui, sans-serif`;
     ctx.fillStyle = '#f8fafc';
-    ctx.fillText(val, cellX + cellW / 2, cellY + (compact ? 24 : 32), cellW - 10);
+    ctx.fillText(L(val), cellX + cellW / 2, cellY + (compact ? 24 : 32), cellW - 10);
   });
 
   let footerY = curY + rowsCount * cellH + (compact ? 8 : 14);
@@ -1303,7 +1304,7 @@ function drawSettlementCard(ctx, world, { won, topY }) {
   ctx.textAlign = 'center';
   ctx.font = `700 ${compact ? 11 : small ? 12 : 13.5}px system-ui, sans-serif`;
   ctx.fillStyle = '#c4b5fd';
-  ctx.fillText(`构筑总结：${summary}`, cx, footerY + 5, cardW - 32);
+  ctx.fillText(L(`构筑总结：${summary}`), cx, footerY + 5, cardW - 32);
 
   if (hasUnlock) {
     const achY = footerY + (compact ? 14 : 24);

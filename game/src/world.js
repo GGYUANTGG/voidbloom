@@ -2,17 +2,18 @@
 // spawning, kills and their rewards, experience shards, hearts, collisions
 // and the win/lose edges of a run. Rendering and input live elsewhere.
 
-import { RUN, ARENA, STORAGE_KEY, isBossWave, enemyHpScale, biomeForWave, biomeIndexForWave } from './config.js?v=20261225t';
+import { RUN, ARENA, STORAGE_KEY, isBossWave, enemyHpScale, biomeForWave, biomeIndexForWave } from './config.js?v=20261225u';
 export { isBossWave, enemyHpScale, biomeForWave, biomeIndexForWave };
-import { ParticleField } from './particles.js?v=20261225t';
-import { createPlayer, updatePlayer, damagePlayer, playerMagnet } from './player.js?v=20261225t';
-import { spawnEnemy, spawnBoss, updateEnemies, damageEnemy } from './enemies.js?v=20261225t';
-import { updateWeapons, updateBullets, giveWeapon, COMBAT_FEEL } from './weapons.js?v=20261225t';
-import { rng } from './random.js?v=20261225t';
-import { sound } from './audio.js?v=20261225t';
-import { updateBuild, SCHOOLS, FUSIONS, evolutionStage, EVOLUTION_NAMES, healPlayer } from './builds.js?v=20261225t';
-import { recordRun, CODEX_ENEMIES } from './meta.js?v=20261225t';
-import { createTutorialState, updateTutorial } from './tutorial.js?v=20261225t';
+import { ParticleField } from './particles.js?v=20261225u';
+import { createPlayer, updatePlayer, damagePlayer, playerMagnet } from './player.js?v=20261225u';
+import { spawnEnemy, spawnBoss, updateEnemies, damageEnemy } from './enemies.js?v=20261225u';
+import { updateWeapons, updateBullets, giveWeapon, COMBAT_FEEL } from './weapons.js?v=20261225u';
+import { rng } from './random.js?v=20261225u';
+import { sound } from './audio.js?v=20261225u';
+import { updateBuild, SCHOOLS, FUSIONS, evolutionStage, EVOLUTION_NAMES, healPlayer } from './builds.js?v=20261225u';
+import { recordRun, CODEX_ENEMIES } from './meta.js?v=20261225u';
+import { createTutorialState, updateTutorial } from './tutorial.js?v=20261225u';
+import { L } from './i18n.js?v=20261225u';
 
 const ENEMY_NAMES = Object.fromEntries(CODEX_ENEMIES.map(([id, name]) => [id, name]));
 const BOSS_NAMES = {
@@ -115,7 +116,7 @@ export function createWorld(width, height) {
     isFullscreen: false,
     showHelp: false,
 
-    addFloater(x, y, text, color) {
+    addFloater(x, y, text, color) { text = L(text);
       this.floaters.push({ x, y, text, color, life: 0.8 });
       if (this.floaters.length > 60) this.floaters.shift();
     },
@@ -281,7 +282,7 @@ export function createWorld(width, height) {
         if (!this.endless && this.wave >= RUN.finalWave) this.finishRun(true);
         else {
           const sub = this.enemies.length > 0 ? '清除剩余敌人以进入下一波' : 'Wave cleared';
-          this.banner = { text: 'The Bloom recoils…', sub, life: 2.2 };
+          this.banner = { text: 'The Bloom recoils…', sub: L(sub), life: 2.2 };
         }
       }
     },
@@ -321,8 +322,8 @@ export function createWorld(width, height) {
       }
       this.shake = Math.min(COMBAT_FEEL.shakeCap, (this.shake || 0) + 10);
       this.banner = {
-        text: hasSupernova ? '超新星过载' : '过载绽放',
-        sub: hasSupernova ? 'SUPERNOVA BLOOM' : 'OVERLOAD BLOOM',
+        text: L(hasSupernova ? '超新星过载' : '过载绽放'),
+        sub: L(hasSupernova ? 'SUPERNOVA BLOOM' : 'OVERLOAD BLOOM'),
         life: 1.4,
       };
       updateTutorial(this, 0, 'overload');

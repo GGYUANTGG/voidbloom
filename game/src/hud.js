@@ -2,12 +2,13 @@
 // the dash cooldown, carried weapons and the wave banner. Drawn on canvas so
 // screenshots show the full game, chrome and all.
 
-import { WEAPONS } from './weapons.js?v=20261225t';
-import { biomeForWave } from './config.js?v=20261225t';
-import { ICON_COLOR, drawIcon, traceCutRect, traceCutDiamond } from './icons.js?v=20261225t';
-import { SCHOOLS } from './builds.js?v=20261225t';
-import { TUTORIAL_STEPS, currentTutorialStep } from './tutorial.js?v=20261225t';
-import { getSettings } from './settings.js?v=20261225t';
+import { WEAPONS } from './weapons.js?v=20261225u';
+import { biomeForWave } from './config.js?v=20261225u';
+import { ICON_COLOR, drawIcon, traceCutRect, traceCutDiamond } from './icons.js?v=20261225u';
+import { SCHOOLS } from './builds.js?v=20261225u';
+import { TUTORIAL_STEPS, currentTutorialStep } from './tutorial.js?v=20261225u';
+import { getSettings } from './settings.js?v=20261225u';
+import { L } from './i18n.js?v=20261225u';
 
 // Angled crystal-frame bar: slanted ends, dark glass track, gradient fill
 // with segment ticks, bright leading edge. No plain rectangles.
@@ -99,7 +100,7 @@ export function drawHud(ctx, world) {
     const overheated = (player.build.overheatTimer || 0) > 0;
     ctx.font = '700 11px system-ui, sans-serif';
     ctx.fillStyle = overheated ? '#fb7185' : '#fb923c';
-    ctx.fillText(overheated ? '过热' : '热量', pad, leftY);
+    ctx.fillText(L(overheated ? '过热' : '热量'), pad, leftY);
     bar(ctx, pad + 42, leftY - 9, 76, 7, (player.build.heat || 0) / 100, overheated ? '#fb7185' : '#fb923c');
     leftY += 17;
   }
@@ -109,7 +110,7 @@ export function drawHud(ctx, world) {
   if (resHave > 0 || world.resonanceBlooms > 0) {
     ctx.font = '700 10.5px system-ui, sans-serif';
     ctx.fillStyle = '#a5f3fc';
-    ctx.fillText(`共鸣 ${resHave}/${resNeed}`, pad, leftY);
+    ctx.fillText(L(`共鸣 ${resHave}/${resNeed}`), pad, leftY);
     for (let i = 0; i < resNeed; i++) {
       ctx.fillStyle = i < resHave ? '#67e8f9' : 'rgba(148,163,184,0.35)';
       ctx.beginPath();
@@ -121,7 +122,7 @@ export function drawHud(ctx, world) {
   if (world.combo >= 5) {
     ctx.font = '800 15px system-ui, sans-serif';
     ctx.fillStyle = '#ffd166';
-    ctx.fillText(`${world.combo} 连杀`, pad, leftY + 2);
+    ctx.fillText(L(`${world.combo} 连杀`), pad, leftY + 2);
   }
 
   // Top-center: Wave header + biome subtitle + centered boss bar.
@@ -137,11 +138,11 @@ export function drawHud(ctx, world) {
     const sc = SCHOOLS[world.challengeSchool];
     ctx.font = '700 11px system-ui, sans-serif';
     ctx.fillStyle = sc.color;
-    ctx.fillText(`挑战锁定 · ${sc.name}`, width / 2, 66);
+    ctx.fillText(L(`挑战锁定 · ${sc.name}`), width / 2, 66);
   } else if (world.mode === 'practice') {
     ctx.font = '700 11px system-ui, sans-serif';
     ctx.fillStyle = '#38bdf8';
-    ctx.fillText('练习模式 · 死亡不计纪录', width / 2, 66);
+    ctx.fillText(L('练习模式 · 死亡不计纪录'), width / 2, 66);
   }
 
   if (world.boss && world.boss.hp > 0) {

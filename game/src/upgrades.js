@@ -2,12 +2,13 @@
 // weapon the Warden already carries, a school ability, a fusion, or a capped
 // passive boon. The draft always offers three distinct cards.
 
-import { rng } from './random.js?v=20261225t';
-import { WEAPONS, giveWeapon } from './weapons.js?v=20261225t';
+import { rng } from './random.js?v=20261225u';
+import { L } from './i18n.js?v=20261225u';
+import { WEAPONS, giveWeapon } from './weapons.js?v=20261225u';
 import {
   ABILITIES, FUSIONS, SCHOOLS,
   applyAbility, applyFusion, availableFusions, fusionHintForAbility, healPlayer,
-} from './builds.js?v=20261225t';
+} from './builds.js?v=20261225u';
 
 export const PASSIVE_CAPS = {
   speedBonus: 0.85,
@@ -101,15 +102,15 @@ export function rollChoices(player, challengeSchool = null) {
     for (const [id, weapon] of Object.entries(WEAPONS)) {
       const owned = player.weapons.find((carried) => carried.id === id);
       if (!owned) {
-        pool.push({ kind: 'weapon', id, title: weapon.name, text: 'New weapon', detail: WEAPON_STATS[id](1), color: weapon.color, tag: '武器' });
+        pool.push({ kind: 'weapon', id, title: L(weapon.name), text: 'New weapon', detail: L(WEAPON_STATS[id](1)), color: weapon.color, tag: L('武器') });
       } else if (owned.level < weapon.maxLevel) {
-        pool.push({ kind: 'weapon', id, title: weapon.name, text: `Level ${owned.level} → ${owned.level + 1}`, detail: `${WEAPON_STATS[id](owned.level)}  →  ${WEAPON_STATS[id](owned.level + 1)}`, color: weapon.color, tag: '武器' });
+        pool.push({ kind: 'weapon', id, title: L(weapon.name), text: `Level ${owned.level} → ${owned.level + 1}`, detail: L(`${WEAPON_STATS[id](owned.level)}  →  ${WEAPON_STATS[id](owned.level + 1)}`), color: weapon.color, tag: L('武器') });
       }
     }
   }
   for (const [id, passive] of Object.entries(PASSIVES)) {
     if (passive.canPick && !passive.canPick(player)) continue;
-    pool.push({ kind: 'passive', id, title: passive.name, text: passive.describe(), detail: PASSIVE_DETAIL[id](player), color: '#86efac', rarity: 'common', tag: '通用' });
+    pool.push({ kind: 'passive', id, title: L(passive.name), text: L(passive.describe()), detail: L(PASSIVE_DETAIL[id](player)), color: '#86efac', rarity: 'common', tag: L('通用') });
   }
   if (player.build) {
     for (const [id, ab] of Object.entries(ABILITIES)) {
@@ -119,13 +120,13 @@ export function rollChoices(player, challengeSchool = null) {
       if (req && !player.build.abilities.has(req)) continue;
       const owned = player.build.schoolCount[ab.school] || 0;
       pool.push({
-        kind: 'ability', id, title: ab.name,
-        text: `${ab.text}（代价：${ab.cost}）`,
-        detail: `${SCHOOLS[ab.school].name} ${owned} → ${owned + 1} 件`,
-        fusionHint: lockedSchool ? '' : fusionHintForAbility(player.build, id),
+        kind: 'ability', id, title: L(ab.name),
+        text: L(`${ab.text}（代价：${ab.cost}）`),
+        detail: L(`${SCHOOLS[ab.school].name} ${owned} → ${owned + 1} 件`),
+        fusionHint: lockedSchool ? '' : L(fusionHintForAbility(player.build, id)),
         color: SCHOOLS[ab.school].color,
         rarity: owned >= 2 ? 'epic' : owned >= 1 ? 'rare' : 'common',
-        tag: SCHOOLS[ab.school].name,
+        tag: L(SCHOOLS[ab.school].name),
         weight: (lockedSchool ? 2.4 : 1) + owned * 0.7,
       });
     }
@@ -133,9 +134,9 @@ export function rollChoices(player, challengeSchool = null) {
       for (const id of availableFusions(player.build)) {
         const f = FUSIONS[id];
         pool.push({
-          kind: 'fusion', id, title: `融合·${f.name}`, text: f.text,
+          kind: 'fusion', id, title: L(`融合·${f.name}`), text: L(f.text),
           color: '#ffd166', rarity: 'legendary',
-          tag: f.schools.map((s) => SCHOOLS[s].name).join(' + '), weight: 2.2,
+          tag: f.schools.map((s) => L(SCHOOLS[s].name)).join(' + '), weight: 2.2,
         });
       }
     }

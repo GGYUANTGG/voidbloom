@@ -3,22 +3,22 @@
 // pause, game over and victory. Simulation runs at a fixed 60 Hz step so a
 // run plays the same on every display.
 
-import { VIEW, RUN } from './config.js?v=20261225t';
-import { Input } from './input.js?v=20261225t';
-import { sound } from './audio.js?v=20261225t';
-import { createWorld, startRun, beginWave, updateWorld, updateAmbient, seedAmbient, updateCamera } from './world.js?v=20261225t';
-import { spawnEnemy } from './enemies.js?v=20261225t';
-import { drawWorld } from './render.js?v=20261225t';
-import { setQuality, getQuality, isQualityLocked, QualityMonitor } from './backdrop.js?v=20261225t';
-import { drawHud } from './hud.js?v=20261225t';
-import { toggleFullscreen, bindFullscreenSync } from './fullscreen.js?v=20261225t';
-import { drawTitle, drawPause, drawLevelUp, drawGameOver, drawVictory, drawSettings, drawCodex } from './screens.js?v=20261225t';
-import { loadSettings, getSettings, updateSettings } from './settings.js?v=20261225t';
+import { VIEW, RUN } from './config.js?v=20261225u';
+import { Input } from './input.js?v=20261225u';
+import { sound } from './audio.js?v=20261225u';
+import { createWorld, startRun, beginWave, updateWorld, updateAmbient, seedAmbient, updateCamera } from './world.js?v=20261225u';
+import { spawnEnemy } from './enemies.js?v=20261225u';
+import { drawWorld } from './render.js?v=20261225u';
+import { setQuality, getQuality, isQualityLocked, QualityMonitor } from './backdrop.js?v=20261225u';
+import { drawHud } from './hud.js?v=20261225u';
+import { toggleFullscreen, bindFullscreenSync } from './fullscreen.js?v=20261225u';
+import { drawTitle, drawPause, drawLevelUp, drawGameOver, drawVictory, drawSettings, drawCodex } from './screens.js?v=20261225u';
+import { loadSettings, getSettings, updateSettings } from './settings.js?v=20261225u';
 loadSettings();
-import { rollChoices, applyChoice } from './upgrades.js?v=20261225t';
-import { skipTutorial, updateTutorial } from './tutorial.js?v=20261225t';
-import { setupShot } from './shots.js?v=20261225t';
-import { rng } from './random.js?v=20261225t';
+import { rollChoices, applyChoice } from './upgrades.js?v=20261225u';
+import { skipTutorial, updateTutorial } from './tutorial.js?v=20261225u';
+import { setupShot } from './shots.js?v=20261225u';
+import { rng } from './random.js?v=20261225u';
 
 const canvas = document.getElementById('game');
 const ctx = canvas.getContext('2d');
