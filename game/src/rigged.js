@@ -3,9 +3,9 @@
 // and counter-rotate on their own pivots, jellyfish tentacles are smooth tapered
 // verlet splines tucked under a feathered bell, armor plates hinge and breathe.
 // Whole-image translation/rotation only places the rig; it is not the motion.
-import { sprite, spriteWhite } from './painted.js?v=20261226d';
-import { getSettings } from './settings.js?v=20261226d';
-import { evolutionStage, dominantSchool, SCHOOLS } from './builds.js?v=20261226d';
+import { sprite, spriteWhite } from './painted.js?v=20261226e';
+import { getSettings } from './settings.js?v=20261226e';
+import { evolutionStage, dominantSchool, SCHOOLS } from './builds.js?v=20261226e';
 
 const TAU = Math.PI * 2;
 export const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -184,7 +184,30 @@ export function evalDarterAttack(cycleT) {
 // ---------- Directional hit squash + rebound timeline (no freeze) ----------
 export const HIT_DURATION = 0.54;
 
-export function evalHitSquash(hitTimer) {
+// Mass tiers: 0 small, 1 normal, 2 heavy (brute), 3 boss. Heavy bodies
+// squash less, turn slower, lag less — inertia you can read.
+export function massTier(e) {
+  if (!e) return 1;
+  if (e.isBoss) return 3;
+  const r = e.radius || 14;
+  return r >= 26 ? 2 : r >= 17 ? 1 : 0;
+}
+const HIT_AMP = [1.12, 1.0, 0.62, 0.34];
+const TURN_RATE = [10.5, 7.5, 4.2, 2.3];
+const LAG_MUL = [1.1, 1.0, 0.65, 0.38];
+
+export function evalHitSquash(hitTimer, amp = 1) {
+  const r = evalHitSquashRaw(hitTimer);
+  if (!r.active || amp === 1) return r;
+  return {
+    active: true,
+    scaleAlong: 1 + (r.scaleAlong - 1) * amp,
+    scalePerp: 1 + (r.scalePerp - 1) * amp,
+    offset: r.offset * amp,
+  };
+}
+
+function evalHitSquashRaw(hitTimer) {
   if (hitTimer < 0 || hitTimer >= HIT_DURATION) {
     return { active: false, scaleAlong: 1, scalePerp: 1, offset: 0 };
   }
@@ -235,14 +258,18 @@ function stepHit(rig, e, dt, opts) {
   const triggered = opts.hit || (flash > rig.lastFlash + 0.28 && flash > 0.35);
   rig.lastFlash = flash;
   if (triggered) {
-    rig.hitTimer = 0;
+    // High-frequency hits must not pin the timeline at peak squash:
+    // retrigger during compress/hold only refreshes angle; during rebound
+    // it re-enters at hold, never back to zero.
+    if (rig.hitTimer < 0) rig.hitTimer = 0;
+    else if (rig.hitTimer >= 0.19) rig.hitTimer = 0.07;
     const knock = Math.hypot(e.knockX || 0, e.knockY || 0);
     rig.hitAngle = opts.hitAngle ?? e.hitAngle ?? (knock > 1 ? Math.atan2(e.knockY, e.knockX) : rig.heading + Math.PI);
   } else if (rig.hitTimer >= 0 && dt > 0) {
     rig.hitTimer += dt;
     if (rig.hitTimer >= HIT_DURATION) rig.hitTimer = -1;
   }
-  return evalHitSquash(rig.hitTimer);
+  return evalHitSquash(rig.hitTimer, HIT_AMP[massTier(e)]);
 }
 
 function applyHitTransform(ctx, hit, angle, size, arcBoost = 1) {
@@ -921,22 +948,33 @@ function trackVelocity(rig, e, dt) {
   rig.speed = speed;
 
   // Underdamped inertia lag spring: trails behind during motion and overshoots forward on hard stop.
-  const targetLagX = clamp(-rig.vx * 0.04, -22, 22);
-  const targetLagY = clamp(-rig.vy * 0.04, -22, 22);
+  const tier = massTier(e);
+  const lagMul = LAG_MUL[tier];
+  const targetLagX = clamp(-rig.vx * 0.04, -22, 22) * lagMul;
+  const targetLagY = clamp(-rig.vy * 0.04, -22, 22) * lagMul;
   const decel = (rig.prevSpeed - speed) / sdt;
-  if (decel > 170 && rig.prevSpeed > 45) {
+  rig.stopKickCd = Math.max(0, (rig.stopKickCd || 0) - sdt);
+  if (decel > 170 && rig.prevSpeed > 45 && rig.stopKickCd <= 0) {
+    // Edge-triggered with cooldown: was per-frame, so kick strength scaled
+    // with frame rate and stacked while decelerating.
+    rig.stopKickCd = 0.22;
     const dirX = Math.cos(rig.heading), dirY = Math.sin(rig.heading);
-    const kick = clamp(decel * 0.05, 0, 46);
+    const kick = clamp(decel * 0.05, 0, 46) * lagMul;
     rig.lagSpringX.kick(dirX * kick);
     rig.lagSpringY.kick(dirY * kick);
     rig.brakeOver.kick(clamp(decel * 0.0022, 0, 1.8));
   }
-  rig.lagX = rig.lagSpringX.step(targetLagX, sdt);
-  rig.lagY = rig.lagSpringY.step(targetLagY, sdt);
+  // Lag output rate-limited to 1.7px/frame at 60Hz (scaled by dt): spring
+  // pops read as smooth weight shift, not teleporting innards.
+  const maxLagStep = 1.7 * (sdt * 60);
+  const nextLagX = rig.lagSpringX.step(targetLagX, sdt);
+  const nextLagY = rig.lagSpringY.step(targetLagY, sdt);
+  rig.lagX = (rig.lagX || 0) + clamp(nextLagX - (rig.lagX || 0), -maxLagStep, maxLagStep);
+  rig.lagY = (rig.lagY || 0) + clamp(nextLagY - (rig.lagY || 0), -maxLagStep, maxLagStep);
 
   const prevHeading = rig.heading;
   if (speed > 20) {
-    rig.heading = angLerp(rig.heading, Math.atan2(rig.vy, rig.vx), 1 - Math.exp(-sdt * 7.5));
+    rig.heading = angLerp(rig.heading, Math.atan2(rig.vy, rig.vx), 1 - Math.exp(-sdt * TURN_RATE[massTier(e)]));
   }
   rig.angVel = lerp(rig.angVel, angDiff(prevHeading, rig.heading) / sdt, 0.35);
   // Acceleration stretch: body elongates along heading when speeding up,
@@ -1023,9 +1061,16 @@ export function drawRiggedPlayer(ctx, world, p, dt, opts = {}) {
   const aim = p.aimAngle ?? rig.heading;
   const dashing = (p.dashTimer ?? p.dashTime ?? 0) > 0;
 
-  const openTarget = dashing ? 0.06 : 0.46 + clamp(speed / 420, 0, 0.36)
+  const openTargetRaw = dashing ? 0.06 : 0.46 + clamp(speed / 420, 0, 0.36)
     + Math.sin(rig.t * 1.9 + rig.phase) * 0.085;
-  const open = rig.open.step(openTarget, dt);
+  // Rate-limit the target itself: dash toggled it binary and petals jumped
+  // ~14px in one frame before the spring could smooth it.
+  if (rig.openTargetSm === undefined) rig.openTargetSm = openTargetRaw;
+  if (dt > 0) {
+    const maxStep = dt * 2.6;
+    rig.openTargetSm += clamp(openTargetRaw - rig.openTargetSm, -maxStep, maxStep);
+  }
+  const open = rig.open.step(rig.openTargetSm, dt);
   rig.corePulse.step(1 + Math.sin(rig.t * 3.0 + rig.phase) * 0.065, dt);
 
   // Sustained-fire hold: rises within ~2 frames of firing starting (and
@@ -1107,14 +1152,15 @@ export function drawRiggedPlayer(ctx, world, p, dt, opts = {}) {
     let wx = s.wx.step(targetX, dt);
     let wy = s.wy.step(targetY, dt);
     if (dashing) {
-      // Cohesion cap: spring lag must not tear shards off the body mid-dash.
+      // Soft cohesion: ease draw position toward the cap instead of hard-
+      // clamping spring state (which popped shards back when dash ended).
       const ox = wx - p.x, oy = wy - p.y;
       const od = Math.hypot(ox, oy);
       const maxOff = size * 0.62;
       if (od > maxOff) {
-        wx = p.x + ox / od * maxOff;
-        wy = p.y + oy / od * maxOff;
-        s.wx.x = wx; s.wy.x = wy;
+        const soft = maxOff + (od - maxOff) * 0.18;
+        wx = p.x + ox / od * soft;
+        wy = p.y + oy / od * soft;
       }
     }
     let drawX = wx, drawY = wy;
@@ -1124,7 +1170,7 @@ export function drawRiggedPlayer(ctx, world, p, dt, opts = {}) {
       const od = Math.hypot(ox, oy);
       const minOff = size * (0.64 + 0.18 * clear);
       if (od < minOff) {
-        const pushDist = lerp(od, minOff, Math.min(1, clear * 3));
+        const pushDist = lerp(od, minOff, Math.min(1, clear * 1.6));
         const ang = od > 1e-4 ? Math.atan2(oy, ox) : s.angle;
         drawX = p.x + Math.cos(ang) * pushDist;
         drawY = p.y + Math.sin(ang) * pushDist;
@@ -1435,7 +1481,9 @@ export function drawRiggedDrifter(ctx, world, e, dt, opts = {}) {
   // Bell body drawn OVER tentacle roots with feathered lower edge and gelatinous turn flex.
   const atlas = getDrifterAtlas(img);
   ctx.save();
-  ctx.translate(e.x, e.y);
+  // Bell lag: dome trails the body by half the inertia lag, tentacle roots
+  // stay anchored — the stretch between them is the jelly weight read.
+  ctx.translate(e.x + rig.lagX * 0.5, e.y + rig.lagY * 0.5);
   applyHitTransform(ctx, hit, rig.hitAngle, size, rig.hitArcBoost);
   ctx.rotate(heading + Math.PI / 2);
 
@@ -1595,7 +1643,11 @@ export function drawRiggedDarter(ctx, world, e, dt, opts = {}) {
     platePush = clamp(platePush, -0.042, 0.05);
   }
 
-  const heading = opts.heading ?? rig.heading;
+  // Facing lock: during charge/dash/brake the body keeps the committed
+  // charge angle; velocity-derived heading flipped as speed decayed.
+  const heading = opts.heading
+    ?? ((nextPhase === 'charge' || nextPhase === 'dash' || nextPhase === 'brake')
+      && Number.isFinite(e.chargeAngle) ? e.chargeAngle : rig.heading);
   const hx = Math.cos(heading), hy = Math.sin(heading);
   const localLagX = rig.lagX * hx + rig.lagY * hy;
   const localLagY = -rig.lagX * hy + rig.lagY * hx;
@@ -1680,7 +1732,7 @@ export function drawRiggedDarter(ctx, world, e, dt, opts = {}) {
 
     // 4. Front crystal spearhead prow (retracts on charge, extends on dash, slings forward on brake).
     ctx.save();
-    const tipX = clamp(tipSlide + brakeOver * 0.028, -0.06, 0.12) * size * fragMul;
+    const tipX = clamp(tipSlide + brakeOver * 0.095, -0.06, 0.16) * size * (0.72 + 0.28 * fragMul);
     const tipY = (Math.sin(rig.t * 5.0 + rig.phase) * size * 0.012 - turnShear * size * 0.03) * fragMul;
     ctx.translate(tipX, tipY);
     ctx.rotate(turnShear * 0.25);
@@ -2416,7 +2468,7 @@ function drawBossVoidEye(ctx, world, e, rig, img, spriteName, size, dt, hit, opt
   });
 
   ctx.save();
-  ctx.translate(e.x, e.y);
+  ctx.translate(e.x + rig.lagX * 0.35, e.y + rig.lagY * 0.35);
   applyHitTransform(ctx, hit, rig.hitAngle, size, rig.hitArcBoost);
 
   // Feathered body underlay first: sector/brow edges blend into same-tone
@@ -2543,7 +2595,7 @@ function drawBossMagmaBeast(ctx, world, e, rig, img, spriteName, size, dt, hit, 
   const plateOpen = rig.plate.step(plateTarget, dt);
 
   ctx.save();
-  ctx.translate(e.x, e.y);
+  ctx.translate(e.x + rig.lagX * 0.35, e.y + rig.lagY * 0.35);
   applyHitTransform(ctx, hit, rig.hitAngle, size, rig.hitArcBoost);
 
   // Subtle heavy-chassis vibration on charge windup or critical overheat.
@@ -2661,7 +2713,7 @@ function drawBossAbyssMother(ctx, world, e, rig, img, spriteName, size, dt, hit,
   });
 
   ctx.save();
-  ctx.translate(e.x, e.y);
+  ctx.translate(e.x + rig.lagX * 0.35, e.y + rig.lagY * 0.35);
   applyHitTransform(ctx, hit, rig.hitAngle, size, rig.hitArcBoost);
 
   // Feathered body underlay: sac crop edge and ribbon tops blend into
@@ -2764,7 +2816,7 @@ function drawBossFinalBloom(ctx, world, e, rig, img, spriteName, size, dt, hit, 
   });
 
   ctx.save();
-  ctx.translate(e.x, e.y);
+  ctx.translate(e.x + rig.lagX * 0.35, e.y + rig.lagY * 0.35);
   applyHitTransform(ctx, hit, rig.hitAngle, size, rig.hitArcBoost);
 
   // Feathered backing disc under the petal sectors: gaps between slices
