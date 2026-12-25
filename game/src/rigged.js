@@ -3,9 +3,9 @@
 // and counter-rotate on their own pivots, jellyfish tentacles are smooth tapered
 // verlet splines tucked under a feathered bell, armor plates hinge and breathe.
 // Whole-image translation/rotation only places the rig; it is not the motion.
-import { sprite, spriteWhite } from './painted.js?v=20261225s';
-import { getSettings } from './settings.js?v=20261225s';
-import { evolutionStage, dominantSchool, SCHOOLS } from './builds.js?v=20261225s';
+import { sprite, spriteWhite } from './painted.js?v=20261225t';
+import { getSettings } from './settings.js?v=20261225t';
+import { evolutionStage, dominantSchool, SCHOOLS } from './builds.js?v=20261225t';
 
 const TAU = Math.PI * 2;
 export const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -1520,7 +1520,7 @@ export function drawRiggedRooter(ctx, world, e, dt, opts = {}) {
     const a0 = (i / 4) * TAU;
     const a1 = ((i + 1) / 4) * TAU;
     const sway = Math.sin(rig.t * 2.6 + i * 1.5 + rig.phase) * (rooted ? 0.04 : 0.08);
-    sector(ctx, img, size, a0, a1, 0.42, 1.02, sway, size * grip);
+    sector(ctx, img, size, a0 - 0.09, a1 + 0.09, 0.42, 1.02, sway, size * grip);
   }
 
   // 2. Central pulsing green spore pod cluster (swells right before firing).
@@ -2295,6 +2295,9 @@ function drawBossFinalBloom(ctx, world, e, rig, img, spriteName, size, dt, hit, 
   // Backing disc: full sprite dimmed under the petal sectors so gaps
   // between slices show dark body, never background through slits.
   ctx.save();
+  ctx.beginPath();
+  ctx.arc(0, 0, size * 0.40, 0, TAU);
+  ctx.clip();
   ctx.globalAlpha = 0.92;
   ctx.drawImage(img, -w * 0.5, -h * 0.5, w, h);
   ctx.restore();

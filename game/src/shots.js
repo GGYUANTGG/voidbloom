@@ -3,11 +3,11 @@
 // screenshots in screenshots/ are real renders of the real game — the title,
 // a dense mid-run fight, the level-up draft and the boss — never composites.
 
-import { rng } from './random.js?v=20261225s';
-import { createPlayer } from './player.js?v=20261225s';
-import { giveWeapon } from './weapons.js?v=20261225s';
-import { spawnEnemy, spawnBoss } from './enemies.js?v=20261225s';
-import { seedAmbient } from './world.js?v=20261225s';
+import { rng } from './random.js?v=20261225t';
+import { createPlayer } from './player.js?v=20261225t';
+import { giveWeapon } from './weapons.js?v=20261225t';
+import { spawnEnemy, spawnBoss } from './enemies.js?v=20261225t';
+import { seedAmbient } from './world.js?v=20261225t';
 
 function stagePlayer(world, x, y, { hp = 100, level = 1, weapons = [] } = {}) {
   const player = createPlayer(x, y);

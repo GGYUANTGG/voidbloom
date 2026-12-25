@@ -6,7 +6,7 @@
 // art covers until paintings arrive.
 let ASSET_DATA = {};
 export let assetsReady = false;
-import('./assets-data.js?v=20261225s').then((m) => {
+import('./assets-data.js?v=20261225t').then((m) => {
   ASSET_DATA = m.ASSET_DATA || {};
   assetsReady = true;
   cache.clear();
@@ -14,8 +14,11 @@ import('./assets-data.js?v=20261225s').then((m) => {
   loadBackgrounds();
 }).catch((err) => {
   console.error('voidbloom assets failed to load', err);
-  const el = document.getElementById('loading-note');
-  if (el) el.textContent = '素材加载失败，已切换程序化画面 / Art assets failed, using fallback art';
+  const note = document.createElement('div');
+  note.textContent = '素材加载失败，已切换程序化画面 / Art assets failed, using fallback art';
+  note.style.cssText = 'position:fixed;left:50%;bottom:18px;transform:translateX(-50%);background:rgba(10,8,28,.88);color:#fde68a;padding:8px 14px;border-radius:8px;font:600 13px system-ui;z-index:99';
+  document.body.appendChild(note);
+  setTimeout(() => note.remove(), 6000);
 });
 
 const NAMES = ['player', 'drifter', 'darter', 'spitter', 'weaver', 'brute', 'boss', 'boss-eye', 'boss-magma', 'boss-mother', 'rooter', 'prism', 'siphon', 'splitter', 'shieldbearer', 'healer', 'sniper'];

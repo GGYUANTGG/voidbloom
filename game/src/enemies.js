@@ -3,10 +3,10 @@
 // with multi-phase state machines, entrance telegraphs, output windows, and
 // global cooldown gating so high-danger attacks never stack unfairly.
 
-import { rng } from './random.js?v=20261225s';
-import { sound } from './audio.js?v=20261225s';
-import { biomeIndexForWave, BOSS_BY_BIOME, BOSS_BY_WAVE } from './config.js?v=20261225s';
-import { damagePlayer } from './player.js?v=20261225s';
+import { rng } from './random.js?v=20261225t';
+import { sound } from './audio.js?v=20261225t';
+import { biomeIndexForWave, BOSS_BY_BIOME, BOSS_BY_WAVE } from './config.js?v=20261225t';
+import { damagePlayer } from './player.js?v=20261225t';
 
 export const BOSS_SPECS = {
   'void-eye': {
@@ -205,12 +205,15 @@ export function updateEnemies(world, dt) {
       steer(enemy, player.x, player.y, dt, slowMul);
     } else if (enemy.kind === 'darter') {
       // 4-phase lunge cycle in live gameplay so Darter's charge/dash/brake/recover rig fires!
-      enemy._darterCycle = (enemy._darterCycle ?? rng.range(0, 1.65)) + dt;
+      // Cycle only runs in range and always starts at charge on entry,
+      // so the dash never fires without its 0.5s telegraph.
+      if (enemy._darterCycle === undefined) enemy._darterCycle = 0;
       const cyc = enemy._darterCycle % 1.65;
       const dx = player.x - enemy.x;
       const dy = player.y - enemy.y;
       const distance = Math.hypot(dx, dy) || 1;
       if (distance < 340) {
+        enemy._darterCycle += dt;
         if (cyc < 0.5) {
           // Charge: aim at player and coil back slightly
           enemy._darterAim = Math.atan2(dy, dx);
@@ -236,6 +239,7 @@ export function updateEnemies(world, dt) {
           enemy.vy = ((dy / distance) + (dx / distance) * perpendicular) * enemy.speed * 0.9 * slowMul;
         }
       } else {
+        enemy._darterCycle = 0;
         enemy._darterPhase = 'idle';
         const perpendicular = Math.sin(enemy.wobble * 2.2) * 0.9;
         enemy.vx = ((dx / distance) - (dy / distance) * perpendicular) * enemy.speed * slowMul;

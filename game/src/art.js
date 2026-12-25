@@ -7,14 +7,14 @@
 // violet-magenta-organic with one accent hue per kind. Backgrounds stay
 // darker and less saturated than anything that can hurt you.
 
-import { sprite, spriteWhite } from './painted.js?v=20261225s';
+import { sprite, spriteWhite } from './painted.js?v=20261225t';
 import {
   drawRiggedPlayer, drawRiggedDrifter, drawRiggedDarter, drawRiggedSpitter,
   drawRiggedWeaver, drawRiggedBrute, drawRiggedBoss,
   drawRiggedRooter, drawRiggedPrism, drawRiggedSiphon, drawRiggedSplitter,
   drawRiggedShieldbearer, drawRiggedHealer, drawRiggedSniper,
-} from './rigged.js?v=20261225s';
-import { getSettings } from './settings.js?v=20261225s';
+} from './rigged.js?v=20261225t';
+import { getSettings } from './settings.js?v=20261225t';
 
 let cachedFrameTime = -1;
 let cachedFrameDt = 1 / 60;
@@ -767,10 +767,21 @@ const KIND_ART = {
 export function drawEnemyBody(ctx, world, enemy) {
   const dt = frameDt(world);
   if (enemy.kind === 'drifter' && drawRiggedDrifter(ctx, world, enemy, dt, { flash: enemy.flash })) return;
+  if (enemy.kind === 'darter' && enemy._darterPhase === 'charge' && enemy._darterAim !== undefined) {
+    ctx.save();
+    ctx.strokeStyle = 'rgba(255, 90, 110, 0.65)';
+    ctx.lineWidth = 2.5;
+    ctx.setLineDash([9, 7]);
+    ctx.beginPath();
+    ctx.moveTo(enemy.x, enemy.y);
+    ctx.lineTo(enemy.x + Math.cos(enemy._darterAim) * 300, enemy.y + Math.sin(enemy._darterAim) * 300);
+    ctx.stroke();
+    ctx.restore();
+  }
   if (enemy.kind === 'darter' && drawRiggedDarter(ctx, world, enemy, dt, {
     flash: enemy.flash,
     attackCycle: enemy._darterPhase && enemy._darterPhase !== 'idle' ? enemy._darterCycle : undefined,
-    heading: enemy._darterPhase === 'charge' || enemy._darterPhase === 'dash' ? enemy._darterAim : undefined,
+    heading: ['charge','dash','brake'].includes(enemy._darterPhase) ? enemy._darterAim : undefined,
   })) return;
   if (enemy.kind === 'spitter' && drawRiggedSpitter(ctx, world, enemy, dt, { flash: enemy.flash })) return;
   if (enemy.kind === 'weaver' && drawRiggedWeaver(ctx, world, enemy, dt, { flash: enemy.flash })) return;

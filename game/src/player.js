@@ -1,10 +1,10 @@
 // The Warden: movement, dashing with i-frames, taking damage through armour
 // and build shields, and the passive stats that upgrades grow.
 
-import { PLAYER } from './config.js?v=20261225s';
-import { sound } from './audio.js?v=20261225s';
-import { createBuild, evolutionStage, healPlayer, onPlayerDashStart, onPlayerShieldBreak } from './builds.js?v=20261225s';
-import { vibrate } from './settings.js?v=20261225s';
+import { PLAYER } from './config.js?v=20261225t';
+import { sound } from './audio.js?v=20261225t';
+import { createBuild, evolutionStage, healPlayer, onPlayerDashStart, onPlayerShieldBreak } from './builds.js?v=20261225t';
+import { vibrate } from './settings.js?v=20261225t';
 
 export function createPlayer(x, y) {
   return {
