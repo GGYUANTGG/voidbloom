@@ -2,14 +2,14 @@
 // level-up draft, game over and victory. Each returns its clickable buttons
 // so main.js can route mouse clicks without knowing the layout.
 
-import { ICON_COLOR, drawIcon, traceCutDiamond } from './icons.js?v=20261226h';
-import { getSettings } from './settings.js?v=20261226h';
-import { MODES, ACHIEVEMENTS, CODEX_ENEMIES, getStats } from './meta.js?v=20261226h';
-import { SCHOOLS, EVOLUTION_NAMES, evolutionStage } from './builds.js?v=20261226h';
-import { sprite, spriteWhite } from './painted.js?v=20261226h';
-import { formatBuildSummary } from './world.js?v=20261226h';
-import { L } from './i18n.js?v=20261226h';
-import { getQuality } from './backdrop.js?v=20261226h';
+import { ICON_COLOR, drawIcon, traceCutDiamond } from './icons.js?v=20261226i';
+import { getSettings } from './settings.js?v=20261226i';
+import { MODES, ACHIEVEMENTS, CODEX_ENEMIES, getStats } from './meta.js?v=20261226i';
+import { SCHOOLS, EVOLUTION_NAMES, evolutionStage } from './builds.js?v=20261226i';
+import { sprite, spriteWhite } from './painted.js?v=20261226i';
+import { formatBuildSummary } from './world.js?v=20261226i';
+import { L } from './i18n.js?v=20261226i';
+import { getQuality } from './backdrop.js?v=20261226i';
 
 // UI language: settings.language switches main-menu/settings/codex chrome.
 // (Ability/enemy names stay bilingual by design.)
@@ -1015,7 +1015,7 @@ export function drawLevelUp(ctx, world) {
   const total = cardW * count + gap * (count - 1);
   const baseY = Math.min(
     Math.max(headerY + 50, world.height * 0.54 - cardH * 0.5),
-    world.height - cardH - 30,
+    world.height - cardH - 64,
   );
 
   const hoverBlend = 1 - Math.exp(-dt * 15);
@@ -1246,6 +1246,11 @@ export function drawLevelUp(ctx, world) {
 
     ctx.restore();
   });
+
+  if ((world.rerolls || 0) > 0) {
+    button(ctx, world, cx - 110, baseY + cardH + 12, 220, 40,
+      t(`重抽 (R) · 剩 ${world.rerolls} 次`, `Reroll (R) · ${world.rerolls} left`), 'reroll', '#67e8f9');
+  }
 
   ctx.restore();
 }

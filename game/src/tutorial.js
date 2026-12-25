@@ -21,14 +21,14 @@ export const TUTORIAL_STEPS = [
     en: 'Dash: Shift / Space, or the dash button',
   },
   {
-    id: 'levelup',
-    zh: '升级：吸收掉落光晶升级，挑选流派或通用强化',
-    en: 'Level Up: Gather shards to level up and draft an upgrade',
-  },
-  {
     id: 'resonance',
     zh: '生态共鸣：连杀不同物种集齐图标触发回血减速吸晶，重复物种只少量续时',
     en: 'Resonance: kill varied species to fill the icons — heal, slow, vacuum. Repeats barely extend the timer',
+  },
+  {
+    id: 'levelup',
+    zh: '升级：吸收掉落光晶升级，挑选流派或通用强化',
+    en: 'Level Up: Gather shards to level up and draft an upgrade',
   },
   {
     id: 'overload',

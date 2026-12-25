@@ -2,13 +2,13 @@
 // weapon the Warden already carries, a school ability, a fusion, or a capped
 // passive boon. The draft always offers three distinct cards.
 
-import { rng } from './random.js?v=20261226h';
-import { L } from './i18n.js?v=20261226h';
-import { WEAPONS, giveWeapon } from './weapons.js?v=20261226h';
+import { rng } from './random.js?v=20261226i';
+import { L } from './i18n.js?v=20261226i';
+import { WEAPONS, giveWeapon } from './weapons.js?v=20261226i';
 import {
   ABILITIES, FUSIONS, SCHOOLS,
   applyAbility, applyFusion, availableFusions, fusionHintForAbility, healPlayer,
-} from './builds.js?v=20261226h';
+} from './builds.js?v=20261226i';
 
 export const PASSIVE_CAPS = {
   speedBonus: 0.85,
@@ -122,15 +122,15 @@ export function rollChoices(player, challengeSchool = null) {
     for (const [id, weapon] of Object.entries(WEAPONS)) {
       const owned = player.weapons.find((carried) => carried.id === id);
       if (!owned) {
-        pool.push({ kind: 'weapon', id, title: L(weapon.name), behavior: L(WEAPON_BEHAVIOR[id]), text: L('新武器'), detail: L(WEAPON_STATS[id](1)), color: weapon.color, tag: L('武器') });
+        pool.push({ kind: 'weapon', id, title: L(weapon.name), behavior: L(WEAPON_BEHAVIOR[id]), text: L('新武器'), detail: L(WEAPON_STATS[id](1)), color: weapon.color, tag: L('武器'), weight: 1 });
       } else if (owned.level < weapon.maxLevel) {
-        pool.push({ kind: 'weapon', id, title: L(weapon.name), behavior: L(WEAPON_BEHAVIOR[id]), text: L(`等级 ${owned.level} → ${owned.level + 1}`), detail: L(`${WEAPON_STATS[id](owned.level)}  →  ${WEAPON_STATS[id](owned.level + 1)}`), color: weapon.color, tag: L('武器') });
+        pool.push({ kind: 'weapon', id, title: L(weapon.name), behavior: L(WEAPON_BEHAVIOR[id]), text: L(`等级 ${owned.level} → ${owned.level + 1}`), detail: L(`${WEAPON_STATS[id](owned.level)}  →  ${WEAPON_STATS[id](owned.level + 1)}`), color: weapon.color, tag: L('武器'), weight: 1.6 });
       }
     }
   }
   for (const [id, passive] of Object.entries(PASSIVES)) {
     if (passive.canPick && !passive.canPick(player)) continue;
-    pool.push({ kind: 'passive', id, title: L(passive.name), behavior: L(passive.describe()), text: L(passive.describe()), detail: L(PASSIVE_DETAIL[id](player)), color: '#86efac', rarity: 'common', tag: L('通用') });
+    pool.push({ kind: 'passive', id, title: L(passive.name), behavior: L(passive.describe()), text: L(passive.describe()), detail: L(PASSIVE_DETAIL[id](player)), color: '#86efac', rarity: 'common', tag: L('通用'), weight: 0.8 });
   }
   if (player.build) {
     for (const [id, ab] of Object.entries(ABILITIES)) {
@@ -139,16 +139,19 @@ export function rollChoices(player, challengeSchool = null) {
       const req = ABILITY_PREREQS[id];
       if (req && !player.build.abilities.has(req)) continue;
       const owned = player.build.schoolCount[ab.school] || 0;
+      const hint = lockedSchool ? '' : fusionHintForAbility(player.build, id);
       pool.push({
         kind: 'ability', id, title: L(ab.name),
         behavior: L(ABILITY_BEHAVIOR[id] || ab.text),
         text: L(`代价：${ab.cost}`),
         detail: L(`${SCHOOLS[ab.school].name} ${owned} → ${owned + 1} 件`),
-        fusionHint: lockedSchool ? '' : L(fusionHintForAbility(player.build, id)),
+        fusionHint: hint ? L(hint) : '',
         color: SCHOOLS[ab.school].color,
         rarity: owned >= 2 ? 'epic' : owned >= 1 ? 'rare' : 'common',
         tag: L(SCHOOLS[ab.school].name),
-        weight: (lockedSchool ? 2.4 : 1) + owned * 0.7,
+        // Targeting: deepen the schools already invested in, and surface
+        // fusion-completing pieces, instead of a flat pool.
+        weight: (lockedSchool ? 2.4 : 1) + owned * 1.1 + (hint ? 1.2 : 0),
       });
     }
     if (!lockedSchool) {
@@ -157,7 +160,7 @@ export function rollChoices(player, challengeSchool = null) {
         pool.push({
           kind: 'fusion', id, title: L(`融合·${f.name}`), behavior: L(f.text), text: L(f.text),
           color: '#ffd166', rarity: 'legendary',
-          tag: f.schools.map((s) => L(SCHOOLS[s].name)).join(' + '), weight: 2.2,
+          tag: f.schools.map((s) => L(SCHOOLS[s].name)).join(' + '), weight: 3,
         });
       }
     }

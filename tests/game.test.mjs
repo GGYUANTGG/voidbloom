@@ -232,22 +232,23 @@ test('resonance thresholds/windows/refresh/cooldown', () => {
   assert.equal(addResonanceKind(w, 'drifter'), 'added');
   w.resonanceTimer = 3;
   assert.equal(addResonanceKind(w, 'drifter'), 'repeat');
-  assert.equal(w.resonanceTimer, 4.5); // partial refresh only
+  assert.equal(w.resonanceTimer, 3.5); // repeat +0.5s only
   assert.equal(addResonanceKind(w, 'darter'), 'triggered');
   assert.equal(addResonanceKind(w, 'spitter'), 'cooldown');
-  updateResonance(w, 4.1);
+  updateResonance(w, 8.1); // cooldown 8s
   assert.equal(addResonanceKind(w, 'spitter'), 'added');
   assert.equal(w.resonanceTimer, 10); // new kind full refresh
   updateResonance(w, 10.1);
   assert.equal(w.resonanceKinds.length, 0); // expiry clears
-  assert.equal(resonanceThreshold({ wave: 3 }), 2); // boss wave -1
+  assert.equal(resonanceThreshold({ wave: 3 }), 3); // boss wave same, tokens cover adds
   assert.equal(resonanceThreshold({ wave: 6 }), 4);
   assert.equal(resonanceThreshold({ wave: 8 }), 4);
-  assert.equal(resonanceThreshold({ wave: 9 }), 5);
+  assert.equal(resonanceThreshold({ wave: 10 }), 4);
+  assert.equal(resonanceThreshold({ wave: 9 }), 4);
   assert.equal(resonanceThreshold({ wave: 12, endless: true }), 4);
   assert.equal(resonanceThreshold({ wave: 15, endless: true }), 3);
   assert.equal(resonanceWindow({ wave: 4 }), 8);
-  assert.equal(resonanceWindow({ wave: 7 }), 6);
+  assert.equal(resonanceWindow({ wave: 7 }), 5);
 });
 
 test('xp early curve 4/8/14/20 then +6', () => {
@@ -312,4 +313,21 @@ test('h-round rig: rotation spring inertia, dedicated open, hit phase delay', ()
   const core = evalDelayedHitSquash(0.05, 0.08, 1);
   assert.ok(inner.deltaOffset < 0 && core.deltaOffset < inner.deltaOffset); // ripple inward
   assert.equal(evalDelayedHitSquash(0.05, 0, 1).deltaOffset, 0);
+});
+
+import { TUTORIAL_STEPS } from '../game/src/tutorial.js';
+import { damagePlayer } from '../game/src/player.js';
+
+test('g tuning: tutorial resonance before upgrade, early iframes 0.7s', () => {
+  const ids = TUTORIAL_STEPS.map((s) => s.id);
+  assert.ok(ids.indexOf('resonance') < ids.indexOf('levelup'));
+  const mk = (wave) => {
+    const player = createPlayer(0, 0);
+    const world = { wave, shake: 0, stats: {}, addFloater() {} };
+    damagePlayer(player, 5, world, 0, 'test');
+    return player.invulnerable;
+  };
+  assert.equal(mk(1), 0.7);
+  assert.equal(mk(2), 0.7);
+  assert.equal(mk(3), 0.6);
 });

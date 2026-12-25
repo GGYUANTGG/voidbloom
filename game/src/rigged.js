@@ -3,10 +3,10 @@
 // and counter-rotate on their own pivots, jellyfish tentacles are smooth tapered
 // verlet splines tucked under a feathered bell, armor plates hinge and breathe.
 // Whole-image translation/rotation only places the rig; it is not the motion.
-import { sprite, spriteWhite } from './painted.js?v=20261226h';
-import { getSettings } from './settings.js?v=20261226h';
-import { evolutionStage, dominantSchool, SCHOOLS } from './builds.js?v=20261226h';
-import { MASS_TIER } from './config.js?v=20261226h';
+import { sprite, spriteWhite } from './painted.js?v=20261226i';
+import { getSettings } from './settings.js?v=20261226i';
+import { evolutionStage, dominantSchool, SCHOOLS } from './builds.js?v=20261226i';
+import { MASS_TIER } from './config.js?v=20261226i';
 export { MASS_TIER };
 
 const TAU = Math.PI * 2;

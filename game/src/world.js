@@ -2,19 +2,19 @@
 // spawning, kills and their rewards, experience shards, hearts, collisions
 // and the win/lose edges of a run. Rendering and input live elsewhere.
 
-import { RUN, ARENA, STORAGE_KEY, isBossWave, enemyHpScale, biomeForWave, biomeIndexForWave, xpNextForLevel } from './config.js?v=20261226h';
-import { resonanceThreshold, addResonanceKind, updateResonance, resetResonance } from './resonance.js?v=20261226h';
+import { RUN, ARENA, STORAGE_KEY, isBossWave, enemyHpScale, biomeForWave, biomeIndexForWave, xpNextForLevel } from './config.js?v=20261226i';
+import { resonanceThreshold, addResonanceKind, updateResonance, resetResonance } from './resonance.js?v=20261226i';
 export { isBossWave, enemyHpScale, biomeForWave, biomeIndexForWave };
-import { ParticleField } from './particles.js?v=20261226h';
-import { createPlayer, updatePlayer, damagePlayer, playerMagnet } from './player.js?v=20261226h';
-import { spawnEnemy, spawnBoss, updateEnemies, damageEnemy } from './enemies.js?v=20261226h';
-import { updateWeapons, updateBullets, giveWeapon, COMBAT_FEEL } from './weapons.js?v=20261226h';
-import { rng } from './random.js?v=20261226h';
-import { sound } from './audio.js?v=20261226h';
-import { updateBuild, SCHOOLS, FUSIONS, evolutionStage, EVOLUTION_NAMES, healPlayer } from './builds.js?v=20261226h';
-import { recordRun, CODEX_ENEMIES } from './meta.js?v=20261226h';
-import { createTutorialState, updateTutorial } from './tutorial.js?v=20261226h';
-import { L } from './i18n.js?v=20261226h';
+import { ParticleField } from './particles.js?v=20261226i';
+import { createPlayer, updatePlayer, damagePlayer, playerMagnet } from './player.js?v=20261226i';
+import { spawnEnemy, spawnBoss, updateEnemies, damageEnemy } from './enemies.js?v=20261226i';
+import { updateWeapons, updateBullets, giveWeapon, COMBAT_FEEL } from './weapons.js?v=20261226i';
+import { rng } from './random.js?v=20261226i';
+import { sound } from './audio.js?v=20261226i';
+import { updateBuild, SCHOOLS, FUSIONS, evolutionStage, EVOLUTION_NAMES, healPlayer } from './builds.js?v=20261226i';
+import { recordRun, CODEX_ENEMIES } from './meta.js?v=20261226i';
+import { createTutorialState, updateTutorial } from './tutorial.js?v=20261226i';
+import { L } from './i18n.js?v=20261226i';
 
 const ENEMY_NAMES = Object.fromEntries(CODEX_ENEMIES.map(([id, name]) => [id, name]));
 const BOSS_NAMES = {
@@ -86,7 +86,7 @@ export function createWorld(width, height) {
     particles: new ParticleField(),
     ambient: [],
     buttons: [],
-    choices: [],
+    choices: [], rerolls: 2,
     wave: 0,
     score: 0,
     kills: 0,
@@ -312,7 +312,7 @@ export function createWorld(width, height) {
           x: enemy.x, y: enemy.y,
           vx: Math.cos(angle) * rng.range(30, 120),
           vy: Math.sin(angle) * rng.range(30, 120),
-          value, big: value >= 3,
+          value, big: value >= 3, age: 0,
         });
       }
       if (enemy.kind === 'brute') {
@@ -562,6 +562,7 @@ export function startRun(world, options = {}) {
   world.runTime = 0;
   world.boss = null;
   world.pendingLevels = 0;
+  world.rerolls = 2;
   world.deaths = []; world.wells = []; world.funnels = []; world.summons = []; world.laser = null;
   world.combo = 0; world.comboTimer = 0; world.bestCombo = 0;
   world.overload = 0; world.overloadActive = 0; world.grazes = 0; world.perfectDashes = 0;
@@ -773,15 +774,18 @@ export function updateWorld(world, input, dt) {
       // so a surround in the first minute cannot melt a new player.
       const contactMul = world.wave <= 1 ? 0.5 : world.wave === 2 ? 0.75 : 1;
       // Same-enemy contact cooldown: one body cannot re-hit every i-frame
-      // expiry; separation knockback (player 140 / enemy 90) opens a gap.
+      // expiry; separation knockback (enemy 140 / player 90) opens a gap —
+      // the enemy gets shoved off, the player keeps footing.
       if (enemy.damage > 0 && (enemy.contactCd || 0) <= 0 && damagePlayer(player, Math.max(1, Math.round(enemy.damage * contactMul)), world, Math.atan2(enemy.y - player.y, enemy.x - player.x), `${enemyDisplayName(enemy)} 撞击`)) {
         enemy.contactCd = 0.8;
         const cd = Math.max(1, distance);
         const ux = (player.x - enemy.x) / cd, uy = (player.y - enemy.y) / cd;
-        player.knockX = (player.knockX || 0) + ux * 140;
-        player.knockY = (player.knockY || 0) + uy * 140;
-        enemy.knockX -= ux * 90;
-        enemy.knockY -= uy * 90;
+        player.knockX = (player.knockX || 0) + ux * 90;
+        player.knockY = (player.knockY || 0) + uy * 90;
+        if (!enemy.isBoss) {
+          enemy.knockX -= ux * 140;
+          enemy.knockY -= uy * 140;
+        }
         if (enemy.elite === 'vampiric' && enemy.hp > 0) {
           const heal = Math.max(6, Math.round(enemy.maxHp * 0.15));
           enemy.hp = Math.min(enemy.maxHp, enemy.hp + heal);
@@ -837,6 +841,10 @@ export function updateWorld(world, input, dt) {
     const dx = player.x - shard.x;
     const dy = player.y - shard.y;
     const distance = Math.hypot(dx, dy) || 1;
+    // Crystals left unpicked for 3s fly home on their own — no XP stranded
+    // across the arena forcing a risky detour.
+    shard.age = (shard.age || 0) + dt;
+    if (shard.age >= 3) shard.homingToPlayer = true;
     if (shard.homingToPlayer) {
       shard.vx = (dx / distance) * 580;
       shard.vy = (dy / distance) * 580;

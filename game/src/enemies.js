@@ -3,11 +3,11 @@
 // with multi-phase state machines, entrance telegraphs, output windows, and
 // global cooldown gating so high-danger attacks never stack unfairly.
 
-import { rng } from './random.js?v=20261226h';
-import { sound } from './audio.js?v=20261226h';
-import { biomeIndexForWave, BOSS_BY_BIOME, BOSS_BY_WAVE, MASS_TIER } from './config.js?v=20261226h';
-import { damagePlayer } from './player.js?v=20261226h';
-import { addResonanceKind } from './resonance.js?v=20261226h';
+import { rng } from './random.js?v=20261226i';
+import { sound } from './audio.js?v=20261226i';
+import { biomeIndexForWave, BOSS_BY_BIOME, BOSS_BY_WAVE, MASS_TIER } from './config.js?v=20261226i';
+import { damagePlayer } from './player.js?v=20261226i';
+import { addResonanceKind } from './resonance.js?v=20261226i';
 
 export const BOSS_SPECS = {
   'void-eye': {
@@ -1173,6 +1173,7 @@ function updateBoss(world, boss, dt) {
       finishBossAction(boss, 0.85);
     }
     if (boss.bossKind === 'void-eye' && nextPhase === 2) boss.cd3 = 0.25;
+    grantResonanceToken(world, boss, `boss-token-p${nextPhase}`);
     if (boss.bossKind === 'final-bloom') {
       // Clear tight point-blank enemy bullets on phase transition.
       for (let i = world.enemyBullets.length - 1; i >= 0; i--) {
@@ -1196,6 +1197,12 @@ function updateBoss(world, boss, dt) {
   else updateFinalBloom(world, boss, dt);
 }
 
+function grantResonanceToken(world, boss, kind) {
+  if (!world?.resonanceKinds) return;
+  world.addFloater?.(boss.x, boss.y - boss.radius - 16, '共鸣令牌!', '#a5f3fc');
+  if (addResonanceKind(world, kind) === 'triggered') world.applyResonanceReward?.();
+}
+
 export function damageEnemy(world, enemy, amount, angle, knockback = 130) {
   let dealt = 0;
   if (enemy.shieldHp > 0) {
@@ -1215,13 +1222,13 @@ export function damageEnemy(world, enemy, amount, angle, knockback = 130) {
   if (enemy.damageMult !== undefined && enemy.damageMult !== 1) amount *= enemy.damageMult;
   enemy.hp -= amount;
   dealt += amount;
-  // Boss at 25% HP grants a one-time resonance token kind, so a boss wave
-  // streak can complete without farming adds to the last second.
-  if (enemy.isBoss && !enemy.resonanceTokenGiven && enemy.hp > 0
-    && enemy.hp <= enemy.maxHp * 0.25 && world?.resonanceKinds) {
-    enemy.resonanceTokenGiven = true;
-    world.addFloater?.(enemy.x, enemy.y - enemy.radius - 16, '共鸣令牌!', '#a5f3fc');
-    if (addResonanceKind(world, 'boss-token') === 'triggered') world.applyResonanceReward?.();
+  // Boss at 75% HP grants a resonance token kind (phase changes grant
+  // another, see updateBoss), so a boss-wave streak can complete without
+  // farming adds to the last second. Distinct kind per grant.
+  if (enemy.isBoss && !enemy.resonanceToken75 && enemy.hp > 0
+    && enemy.hp <= enemy.maxHp * 0.75) {
+    enemy.resonanceToken75 = true;
+    grantResonanceToken(world, enemy, 'boss-token-75');
   }
   if (world?.stats) world.stats.damageDealt += dealt;
   enemy.flash = 1;

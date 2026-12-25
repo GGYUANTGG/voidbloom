@@ -1,10 +1,10 @@
 // The Warden: movement, dashing with i-frames, taking damage through armour
 // and build shields, and the passive stats that upgrades grow.
 
-import { PLAYER, xpNextForLevel } from './config.js?v=20261226h';
-import { sound } from './audio.js?v=20261226h';
-import { createBuild, evolutionStage, healPlayer, onPlayerDashStart, onPlayerShieldBreak } from './builds.js?v=20261226h';
-import { vibrate, getSettings } from './settings.js?v=20261226h';
+import { PLAYER, xpNextForLevel } from './config.js?v=20261226i';
+import { sound } from './audio.js?v=20261226i';
+import { createBuild, evolutionStage, healPlayer, onPlayerDashStart, onPlayerShieldBreak } from './builds.js?v=20261226i';
+import { vibrate, getSettings } from './settings.js?v=20261226i';
 
 export function createPlayer(x, y) {
   return {
@@ -148,6 +148,8 @@ export function recordPlayerHit(player, world, fromAngle) {
 
 export function damagePlayer(player, amount, world, fromAngle = null, source = null) {
   if (player.invulnerable > 0 || player.dead) return false;
+  // Early waves get a longer grace window (0.7s W1-2 vs 0.6s after).
+  const iframeTime = (world?.wave || 1) <= 2 ? 0.7 : PLAYER.invulnerableTime;
   let incoming = amount;
   // Gravity: event_horizon cost (+10% damage taken).
   if (player.build?.abilities.has('event_horizon')) incoming *= 1.1;
@@ -161,13 +163,13 @@ export function damagePlayer(player, amount, world, fromAngle = null, source = n
       onPlayerShieldBreak(world);
     }
     if (dealt <= 0) {
-      player.invulnerable = PLAYER.invulnerableTime;
+      player.invulnerable = iframeTime;
       recordPlayerHit(player, world, fromAngle);
       return true;
     }
   }
   player.hp -= dealt;
-  player.invulnerable = PLAYER.invulnerableTime;
+  player.invulnerable = iframeTime;
   world.shake = Math.min(14, world.shake + 6);
   recordPlayerHit(player, world, fromAngle);
   if (world.stats) {

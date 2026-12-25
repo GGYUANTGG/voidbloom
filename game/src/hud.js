@@ -2,15 +2,15 @@
 // the dash cooldown, carried weapons and the wave banner. Drawn on canvas so
 // screenshots show the full game, chrome and all.
 
-import { WEAPONS } from './weapons.js?v=20261226h';
-import { biomeForWave } from './config.js?v=20261226h';
-import { ICON_COLOR, drawIcon, traceCutRect, traceCutDiamond } from './icons.js?v=20261226h';
-import { SCHOOLS } from './builds.js?v=20261226h';
-import { TUTORIAL_STEPS, currentTutorialStep, wrapTutorialText } from './tutorial.js?v=20261226h';
-import { getSettings } from './settings.js?v=20261226h';
-import { computeTouchLayout } from './input.js?v=20261226h';
-import { L } from './i18n.js?v=20261226h';
-import { resonanceThreshold, resonanceWindow, RESONANCE_COOLDOWN } from './resonance.js?v=20261226h';
+import { WEAPONS } from './weapons.js?v=20261226i';
+import { biomeForWave } from './config.js?v=20261226i';
+import { ICON_COLOR, drawIcon, traceCutRect, traceCutDiamond } from './icons.js?v=20261226i';
+import { SCHOOLS } from './builds.js?v=20261226i';
+import { TUTORIAL_STEPS, currentTutorialStep, wrapTutorialText } from './tutorial.js?v=20261226i';
+import { getSettings } from './settings.js?v=20261226i';
+import { computeTouchLayout } from './input.js?v=20261226i';
+import { L } from './i18n.js?v=20261226i';
+import { resonanceThreshold, resonanceWindow, RESONANCE_COOLDOWN } from './resonance.js?v=20261226i';
 
 // Bar fill gradients are vertical and bars sit at fixed y/h per layout, so
 // cache by geometry+color instead of allocating ~4 gradients per frame.
@@ -79,7 +79,8 @@ const RESONANCE_GLYPHS = {
   prism: ['diamond', '#67e8f9'], siphon: ['drop', '#f43f5e'],
   splitter: ['circle', '#facc15'], shieldbearer: ['hex', '#60a5fa'],
   healer: ['cross', '#86efac'], sniper: ['triangle', '#e879f9'],
-  'boss-token': ['star', '#fde68a'],
+  'boss-token-75': ['star', '#fde68a'], 'boss-token-p2': ['star', '#f0abfc'],
+  'boss-token-p3': ['star', '#fb7185'],
 };
 function drawResonanceIcon(ctx, kind, cx, cy, r, alpha = 1, dim = false) {
   const glyph = kind ? RESONANCE_GLYPHS[kind] : null;

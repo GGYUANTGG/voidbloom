@@ -4,28 +4,27 @@
 // Pure state logic here so world/enemies/hud share one definition and the
 // numbers can be unit/sim checked without a canvas.
 
-import { isBossWave } from './config.js?v=20261226h';
+import { isBossWave } from './config.js?v=20261226i';
 
-// Distinct kinds needed: W1=2, W2-5=3, W6-7=4, W8-10=5; boss waves -1
-// (adds are scarce while the boss is up); endless 4, endless boss wave 3.
+// Distinct kinds needed: W1=2, W2-5=3, W6-10=4 (boss waves included —
+// boss tokens at 75% HP / phase change cover scarce adds); endless 4,
+// endless boss wave 3.
 export function resonanceThreshold(world) {
   const wave = Math.max(1, world?.wave || 1);
   if (world?.endless || wave > 10) return isBossWave(wave, true) ? 3 : 4;
-  let need = wave === 1 ? 2 : wave <= 5 ? 3 : wave <= 7 ? 4 : 5;
-  if (isBossWave(wave, false)) need -= 1;
-  return Math.max(2, need);
+  return wave === 1 ? 2 : wave <= 5 ? 3 : 4;
 }
 
 // Streak window, decoupled from the combo timer: generous early while
 // species are scarce, tighter late when the field is dense.
 export function resonanceWindow(world) {
   const wave = Math.max(1, world?.wave || 1);
-  if (world?.endless || wave > 10) return 6;
-  return wave <= 2 ? 10 : wave <= 5 ? 8 : 6;
+  if (world?.endless || wave > 10) return 5;
+  return wave <= 2 ? 10 : wave <= 5 ? 8 : 5;
 }
 
-export const RESONANCE_COOLDOWN = 4; // s after a bloom before kinds count again
-export const RESONANCE_REPEAT_REFRESH = 1.5; // repeat kind: partial refresh only
+export const RESONANCE_COOLDOWN = 8; // sim median 16/run at 6s, target 12-15 // s after a bloom before kinds count again
+export const RESONANCE_REPEAT_REFRESH = 0.5; // repeat kind: partial refresh only
 
 export function resetResonance(world) {
   world.resonanceKinds = [];
