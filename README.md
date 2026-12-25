@@ -1,7 +1,7 @@
 # Voidbloom
 
 voidbloom is a small twin-stick shooter that runs in the browser. You
-hold a garden arena for ten waves, collect shards from enemies, and
+hold a fixed arena for ten waves, collect shards from enemies, and
 pick a new weapon or upgrade each time you level up. It's plain
 JavaScript modules and canvas — no engine, no build step, and the
 sound effects are generated with WebAudio. A full run takes about five
@@ -17,7 +17,8 @@ minutes.
 |---|---|---|
 | Move | WASD or arrow keys | Left thumb |
 | Aim and fire | Mouse, hold to fire | Right thumb (push to fire) |
-| Dash | Shift or Space | Double-tap the left half |
+| Dash | Shift or Space | Dash button (or double-tap left half) |
+| Overload bloom | Q when the bar is full | Bloom button |
 | Pause | P or Esc | ❚❚ button, top right |
 | Mute | M | ♪ button, top right |
 | Pick an upgrade | Click, or press 1 / 2 / 3 | Tap a card |
@@ -34,11 +35,18 @@ weapon (homing missiles, orbiting blades, a chain-lightning coil), a
 level-up for one you already carry, or a passive like more speed or
 armour. Hearts drop now and then and heal 22.
 
-The five regular enemies each do one annoying thing: Drifters just
-chase you, Darters weave, Spitters keep their distance and shoot,
-Weavers orbit, and Brutes split into Darters when they die. The boss
-fires rings of petals, summons help, and charges — watch for the red
-dashed line, that is where it is about to go.
+There are twelve regular enemies — drifters, darters, spitters, weavers,
+brutes, rooters, prisms, siphons, splitters, shielders, menders and
+snipers — plus elite variants, and a different boss on waves 3, 5, 8
+and 10. Each biome has its own backdrop and battlefield hazard. Level-up
+cards lean into eight build schools (lightning, gravity, crystal
+funnels, prism laser, life drain, spores, star-ring blades, magma
+overload) with fusion picks when two schools meet, and your flower
+visibly evolves through five stages as you level. Killing several
+different species in one streak triggers an ecology resonance: a heal,
+slowed enemies, and every shard on screen flies to you. Modes: standard,
+endless, challenge (locked school), and practice. There is a codex,
+achievements, and settings for sticks, shake, flash and volume.
 
 | | |
 |---|---|
@@ -64,7 +72,7 @@ npm test
 
 ## How the code is laid out
 
-Everything is plain ES modules and canvas, about 2,200 lines under
+Everything is plain ES modules and canvas, about 9,000 lines under
 `game/src/`. Sound is synthesized with WebAudio, so there are no audio
 or image assets to load and the game works offline once the page is open.
 
@@ -101,16 +109,17 @@ enemy twice, the help screen letting clicks through, no sound on iOS,
 upgrade cards running off the edge of phone screens), and put it online
 properly.
 
-Known rough edges: on a narrow phone screen the upgrade cards get
-small, and the arena is the size of your window, so a big monitor
-is an easier game than a phone. If something breaks for
-you, open an issue with your browser and screen size.
+Known rough edges: it has mostly been tested headless and on desktop
+browsers, so touch feel and frame rate on real tablets are still being
+checked. If something breaks for you, open an issue with your browser
+and screen size.
 
 ## 中文说明
 
-一个能在浏览器里直接玩的双摇杆竞技场射击小游戏。守住花园，打完
-10 波，升级时三选一拿新武器，第 5 波和第 10 波打 Boss。电脑用
-WASD + 鼠标，手机用左右两个虚拟摇杆，左半屏双击是冲刺。在线玩：
+一个能在浏览器里直接玩的双摇杆竞技场射击小游戏。打完 10 波，
+第 3、5、8、10 波各有一个 Boss，12 种普通敌人加精英变体。升级
+三选一，八个流派可以融合，花会随等级进化五个阶段。电脑用
+WASD + 鼠标，手机用左右两个虚拟摇杆，有冲刺和绽放按钮。在线玩：
 https://ggyuantgg.github.io/voidbloom/ 。本地跑的话 `npm start`
 就行，没有依赖，不用构建。玩出 bug 欢迎开 issue，说一下浏览器和
 屏幕大小就好。

@@ -14,7 +14,7 @@ export const PLAYER = {
   dashTime: 0.16,
   dashCooldown: 1.6,
   invulnerableTime: 0.45,
-  magnetBase: 74,
+  magnetBase: 150,
   regenBase: 0,
   armorBase: 0,
 };

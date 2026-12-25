@@ -2,12 +2,12 @@
 // weapon the Warden already carries, a school ability, a fusion, or a capped
 // passive boon. The draft always offers three distinct cards.
 
-import { rng } from './random.js?v=20261225q';
-import { WEAPONS, giveWeapon } from './weapons.js?v=20261225q';
+import { rng } from './random.js?v=20261225r';
+import { WEAPONS, giveWeapon } from './weapons.js?v=20261225r';
 import {
   ABILITIES, FUSIONS, SCHOOLS,
   applyAbility, applyFusion, availableFusions, fusionHintForAbility, healPlayer,
-} from './builds.js?v=20261225q';
+} from './builds.js?v=20261225r';
 
 export const PASSIVE_CAPS = {
   speedBonus: 0.85,
@@ -72,7 +72,7 @@ const WEAPON_STATS = {
 };
 const PASSIVE_DETAIL = {
   swift: (p) => `移速加成 ${Math.round((p.speedBonus || 0) * 100)}% → ${Math.round(Math.min(PASSIVE_CAPS.speedBonus, (p.speedBonus || 0) + 0.12) * 100)}%`,
-  magnet: (p) => `拾取范围 ${74 + (p.magnetBonus || 0)} → ${74 + Math.min(270, (p.magnetBonus || 0) + 45)}`,
+  magnet: (p) => `拾取范围 ${150 + (p.magnetBonus || 0)} → ${150 + Math.min(270, (p.magnetBonus || 0) + 45)}`,
   thorns: (p) => `护甲 ${(p.armor || 0)} → ${Math.min(PASSIVE_CAPS.armor, (p.armor || 0) + 2)} · 生命上限 ${p.maxHp} → ${p.maxHp + 15}`,
   regen: (p) => `回复 ${(p.regenBonus || 0).toFixed(1)}/s → ${Math.min(6.4, (p.regenBonus || 0) + 0.8).toFixed(1)}/s`,
   power: (p) => `伤害加成 ${Math.round((p.damageBonus || 0) * 100)}% → ${Math.round(((p.damageBonus || 0) + 0.12) * 100)}%`,

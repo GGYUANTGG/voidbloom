@@ -2,9 +2,9 @@
 // Every ability and fusion has real runtime effects routed through damageEnemy
 // and unified kill handling — zero dead or penalty-only trap cards.
 
-import { rng } from './random.js?v=20261225q';
-import { damageEnemy } from './enemies.js?v=20261225q';
-import { sound } from './audio.js?v=20261225q';
+import { rng } from './random.js?v=20261225r';
+import { damageEnemy } from './enemies.js?v=20261225r';
+import { sound } from './audio.js?v=20261225r';
 
 export const SCHOOLS = {
   thunder: { name: '雷霆连锁', color: '#facc15' },

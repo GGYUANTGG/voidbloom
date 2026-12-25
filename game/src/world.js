@@ -2,17 +2,17 @@
 // spawning, kills and their rewards, experience shards, hearts, collisions
 // and the win/lose edges of a run. Rendering and input live elsewhere.
 
-import { RUN, ARENA, STORAGE_KEY, isBossWave, enemyHpScale, biomeForWave, biomeIndexForWave } from './config.js?v=20261225q';
+import { RUN, ARENA, STORAGE_KEY, isBossWave, enemyHpScale, biomeForWave, biomeIndexForWave } from './config.js?v=20261225r';
 export { isBossWave, enemyHpScale, biomeForWave, biomeIndexForWave };
-import { ParticleField } from './particles.js?v=20261225q';
-import { createPlayer, updatePlayer, damagePlayer, playerMagnet } from './player.js?v=20261225q';
-import { spawnEnemy, spawnBoss, updateEnemies, damageEnemy } from './enemies.js?v=20261225q';
-import { updateWeapons, updateBullets, giveWeapon, COMBAT_FEEL } from './weapons.js?v=20261225q';
-import { rng } from './random.js?v=20261225q';
-import { sound } from './audio.js?v=20261225q';
-import { updateBuild, SCHOOLS, FUSIONS, evolutionStage, EVOLUTION_NAMES, healPlayer } from './builds.js?v=20261225q';
-import { recordRun, CODEX_ENEMIES } from './meta.js?v=20261225q';
-import { createTutorialState, updateTutorial } from './tutorial.js?v=20261225q';
+import { ParticleField } from './particles.js?v=20261225r';
+import { createPlayer, updatePlayer, damagePlayer, playerMagnet } from './player.js?v=20261225r';
+import { spawnEnemy, spawnBoss, updateEnemies, damageEnemy } from './enemies.js?v=20261225r';
+import { updateWeapons, updateBullets, giveWeapon, COMBAT_FEEL } from './weapons.js?v=20261225r';
+import { rng } from './random.js?v=20261225r';
+import { sound } from './audio.js?v=20261225r';
+import { updateBuild, SCHOOLS, FUSIONS, evolutionStage, EVOLUTION_NAMES, healPlayer } from './builds.js?v=20261225r';
+import { recordRun, CODEX_ENEMIES } from './meta.js?v=20261225r';
+import { createTutorialState, updateTutorial } from './tutorial.js?v=20261225r';
 
 const ENEMY_NAMES = Object.fromEntries(CODEX_ENEMIES.map(([id, name]) => [id, name]));
 const BOSS_NAMES = {
@@ -594,6 +594,7 @@ export function updateWorld(world, input, dt) {
     }
   } else if (world.enemies.length === 0 && (!world.spawnWarnings || world.spawnWarnings.length === 0) && world.state === 'playing') {
     world.breather += dt;
+    for (const shard of world.shards) shard.homingToPlayer = true;
     if (world.breather > RUN.waveBreather) {
       if (!world.endless && world.wave >= RUN.finalWave) world.finishRun(true);
       else beginWave(world, world.wave + 1);
