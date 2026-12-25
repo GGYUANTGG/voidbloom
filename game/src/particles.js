@@ -3,9 +3,9 @@
 // blooms. Particles are plain data in one array, recycled in place, and drawn
 // with cheap vector primitives or pre-rendered glow sprites.
 
-import { rng } from './random.js?v=20261225k';
-import { sprites } from './sprites.js?v=20261225k';
-import { getSettings } from './settings.js?v=20261225k';
+import { rng } from './random.js?v=20261225l';
+import { sprites } from './sprites.js?v=20261225l';
+import { getSettings } from './settings.js?v=20261225l';
 
 const MAX_PARTICLES = 900;
 const TAU = Math.PI * 2;
@@ -81,7 +81,9 @@ export class ParticleField {
 
   // Tight forward spark spray at petal tip on pulse fire.
   muzzleBurst(x, y, angle, { level = 1, color = '#fde68a' } = {}) {
-    const count = 3 + Math.min(3, Math.floor(level / 2));
+    const scale = getSettings().particles;
+    if (scale <= 0) return;
+    const count = Math.max(1, Math.round((3 + Math.min(3, Math.floor(level / 2))) * scale));
     for (let i = 0; i < count; i++) {
       const a = angle + rng.range(-0.34, 0.34);
       const speed = rng.range(180, 340);
@@ -106,7 +108,9 @@ export class ParticleField {
   // Directional hit sparks sprayed along the bullet travel vector + ricochet,
   // with an amplified star flash and shockwave ring on critical hits.
   hitSparks(x, y, angle, { crit = false, color = '#fde68a', accent = '#7dd3fc', count = null } = {}) {
-    const forwardCount = count !== null ? count : (crit ? 12 : 6);
+    const scale = getSettings().particles;
+    if (scale <= 0) return;
+    const forwardCount = Math.max(1, Math.round((count !== null ? count : (crit ? 12 : 6)) * scale));
     const sparkColor = crit ? '#fef08a' : color;
 
     // Exit spray along bullet angle.
@@ -187,9 +191,11 @@ export class ParticleField {
   //   weaver       -> fluttering crescent wing fragments + cyan scale dust
   //   boss         -> multi-layer crystalline nova + petal shatter
   deathByMaterial(x, y, kind, radius = 16, hitAngle = 0) {
+    const pScale = getSettings().particles;
+    if (pScale <= 0) return;
     if (kind === 'darter' || kind === 'brute') {
       const isBrute = kind === 'brute';
-      const count = isBrute ? 18 : 11;
+      const count = Math.max(2, Math.round((isBrute ? 18 : 11) * pScale));
       const palette = isBrute
         ? ['#f97316', '#fbbf24', '#ea580c', '#ffedd5']
         : ['#fb7185', '#f43f5e', '#fda4af', '#fff1f2'];
@@ -363,6 +369,18 @@ export class ParticleField {
           coreColor: '#ffffff',
           additive: true,
         });
+      }
+      return;
+    }
+
+    if (kind !== 'boss') {
+      // Newer species: modest material burst, never the boss explosion.
+      const palettes = { rooter: ['#65a30d', '#a3e635'], prism: ['#67e8f9', '#e0f2fe'], siphon: ['#f472b6', '#fbcfe8'], splitter: ['#4ade80', '#bbf7d0'], shieldbearer: ['#93c5fd', '#dbeafe'], healer: ['#6ee7b7', '#ecfdf5'], sniper: ['#fca5a5', '#fee2e2'] };
+      const palette = palettes[kind] || ['#c4b5fd', '#ede9fe'];
+      for (let i = 0; i < 10; i++) {
+        const a = (i / 10) * TAU + rng.range(-0.3, 0.3);
+        const speed = rng.range(60, 220);
+        this.spawn({ x, y, vx: Math.cos(a) * speed, vy: Math.sin(a) * speed, life: rng.range(0.3, 0.7), size: rng.range(4, 9), drag: 3, spin: rng.range(-8, 8), kind: 'shard', color: palette[i % palette.length], coreColor: '#ffffff' });
       }
       return;
     }

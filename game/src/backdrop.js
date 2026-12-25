@@ -17,8 +17,8 @@
 // All static layers are pre-rendered into offscreen canvases keyed by
 // dimensions + biome + quality tier so per-frame cost stays minimal.
 
-import { Random } from './random.js?v=20261225k';
-import { backgroundImage } from './painted.js?v=20261225k';
+import { Random } from './random.js?v=20261225l';
+import { backgroundImage } from './painted.js?v=20261225l';
 
 const QUALITY_LEVELS = ['low', 'medium', 'high'];
 let currentQuality = 'high';
@@ -1767,8 +1767,8 @@ export function drawBackdrop(ctx, world, biome) {
   ctx.fillStyle = rgba(palette.abyss, 1);
   ctx.fillRect(-24, -24, width + 48, height + 48);
 
-  const cached = getStaticLayer(width, height, biome, palette, quality);
   const painting = backgroundImage(biome);
+  const cached = painting ? null : getStaticLayer(width, height, biome, palette, quality);
   if (painting) {
     // Painted nebula/planet backdrop, cover-fit with slow parallax drift,
     // tinted toward the biome so each region keeps its identity.

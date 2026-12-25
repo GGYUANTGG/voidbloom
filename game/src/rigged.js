@@ -3,7 +3,9 @@
 // and counter-rotate on their own pivots, jellyfish tentacles are smooth tapered
 // verlet splines tucked under a feathered bell, armor plates hinge and breathe.
 // Whole-image translation/rotation only places the rig; it is not the motion.
-import { sprite, spriteWhite } from './painted.js?v=20261225k';
+import { sprite, spriteWhite } from './painted.js?v=20261225l';
+import { getSettings } from './settings.js?v=20261225l';
+import { evolutionStage, dominantSchool, SCHOOLS } from './builds.js?v=20261225l';
 
 const TAU = Math.PI * 2;
 export const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -66,11 +68,12 @@ export class Chain {
     n[0].x = ax; n[0].y = ay; n[0].px = ax; n[0].py = ay;
     const len = n.length;
     const freq2 = freq * 1.618;
+    const dragStep = Math.pow(drag, sdt * 60);
     for (let i = 1; i < len; i++) {
       const p = n[i];
       const frac = i / (len - 1);
-      const vx = (p.x - p.px) * drag;
-      const vy = (p.y - p.py) * drag;
+      const vx = (p.x - p.px) * dragStep;
+      const vy = (p.y - p.py) * dragStep;
       p.px = p.x; p.py = p.y;
       const w1 = Math.sin(t * freq - i * 0.78 + phase);
       const w2 = Math.sin(t * freq2 - i * 1.15 + phase * 1.7) * 0.35;
@@ -362,11 +365,11 @@ function getDarterAtlas(img) {
   const base = makeCanvas(S, S);
   if (!base) return null;
   const ctx = base.getContext('2d');
-  // Straighten darter.png (tip at -0.964 rad) onto canonical +X axis.
+  // Straighten vertical darter.png (tip at -PI/2, 234x512) cleanly onto +X axis with zero clipping.
   ctx.save();
   ctx.translate(S / 2, S / 2);
-  ctx.rotate(0.964);
-  const sc = 0.78;
+  ctx.rotate(Math.PI / 2);
+  const sc = (S * 0.88) / Math.max(img.naturalWidth, img.naturalHeight);
   ctx.drawImage(img, -img.naturalWidth * sc * 0.5, -img.naturalHeight * sc * 0.5,
     img.naturalWidth * sc, img.naturalHeight * sc);
   ctx.restore();
@@ -480,13 +483,17 @@ function crop(ctx, img, sx, sy, sw, sh, dx, dy, dw, dh, rot = 0) {
 }
 
 function flashOverlay(ctx, name, size, rot, flash, customWhite = null) {
-  if (flash <= 0) return;
+  const flashGain = getSettings().flash;
+  if (flash <= 0 || flashGain <= 0) return;
   const w = customWhite || spriteWhite(name);
   if (!w) return;
+  const natW = w.naturalWidth || w.width || 1;
+  const natH = w.naturalHeight || w.height || 1;
+  const drawW = customWhite ? size : size * (natW / natH);
   ctx.save();
-  ctx.globalAlpha = clamp(flash, 0, 1) * 0.62;
+  ctx.globalAlpha = clamp(flash * flashGain, 0, 1) * 0.62;
   ctx.rotate(rot);
-  ctx.drawImage(w, -size / 2, -size / 2, size, size);
+  ctx.drawImage(w, -drawW / 2, -size / 2, drawW, size);
   ctx.restore();
 }
 
@@ -561,11 +568,14 @@ function drawTaperedTentacle(ctx, pts, rootWidth, layers) {
 }
 
 // ---------- Per-entity rig state ----------
+let rigSerial = 1;
 export function rigState(entity) {
   if (!entity._rig) {
-    const seed = entity.seed ?? Math.random();
-    const randPhase = (seed * 11.37 + Math.random() * TAU) % TAU;
-    const freqMul = 0.90 + (Math.random() * 0.20);
+    const serial = (rigSerial = (rigSerial * 1664525 + 1013904223) >>> 0);
+    const det = (serial & 0xffff) / 0xffff;
+    const seed = entity.seed ?? det;
+    const randPhase = (seed * 11.37 + det * TAU) % TAU;
+    const freqMul = 0.90 + (det * 0.20);
     const shardSpecs = [
       { speed: 0.68, ecc: 0.88, tilt: 0.25, rMul: 0.66, k: 34, c: 5.2, sizeMul: 0.36 },
       { speed: 1.05, ecc: 0.96, tilt: -0.4, rMul: 0.58, k: 52, c: 6.6, sizeMul: 0.30 },
@@ -574,7 +584,7 @@ export function rigState(entity) {
       { speed: 1.24, ecc: 0.85, tilt: 0.15, rMul: 0.69, k: 30, c: 4.9, sizeMul: 0.32 },
     ];
     entity._rig = {
-      t: randPhase * 3.1 + Math.random() * 6,
+      t: randPhase * 3.1 + det * 6,
       phase: randPhase,
       freqMul,
       lastX: entity.x, lastY: entity.y,
@@ -615,8 +625,9 @@ function trackVelocity(rig, e, dt) {
   const instVx = (e.x - rig.lastX) / sdt;
   const instVy = (e.y - rig.lastY) / sdt;
   rig.prevSpeed = rig.speed;
-  rig.vx = lerp(rig.vx, instVx, 0.42);
-  rig.vy = lerp(rig.vy, instVy, 0.42);
+  const velAlpha = 1 - Math.exp(-sdt * 32);
+  rig.vx = lerp(rig.vx, instVx, velAlpha);
+  rig.vy = lerp(rig.vy, instVy, velAlpha);
   rig.lastX = e.x; rig.lastY = e.y;
   const speed = Math.hypot(rig.vx, rig.vy);
   rig.speed = speed;
@@ -804,6 +815,101 @@ export function drawRiggedPlayer(ctx, world, p, dt, opts = {}) {
   const emitterPush = (opts.firing ? size * 0.035 : 0) - rig.recoilVal * size * 0.085;
   sector(ctx, img, size * 1.02, -0.28, 0.28, 0.54, 1.02, 0, emitterPush);
   ctx.restore();
+
+  // Evolution stage 1..4 visual layers driven by evolutionStage() & dominantSchool().
+  const stage = evolutionStage(p);
+  const dom = dominantSchool(p.build);
+  const evoColor = dom && SCHOOLS[dom] ? SCHOOLS[dom].color : '#67e8f9';
+  if (stage >= 1) {
+    ctx.save();
+    // Stage 1 (萌芽): school-tinted luminous inner halo + orbiting crystal buds.
+    ctx.strokeStyle = evoColor;
+    ctx.globalAlpha = (opts.alpha ?? 1) * (0.35 + stage * 0.12);
+    ctx.lineWidth = 1.4 + stage * 0.4;
+    ctx.beginPath();
+    ctx.arc(0, 0, size * (0.34 + Math.sin(rig.t * 3.2) * 0.015), 0, TAU);
+    ctx.stroke();
+
+    const budCount = stage >= 4 ? 6 : stage >= 2 ? 4 : 2;
+    for (let i = 0; i < budCount; i++) {
+      const a = rig.t * (1.2 + stage * 0.25) + (i / budCount) * TAU;
+      const r = size * (0.50 + stage * 0.045);
+      ctx.save();
+      ctx.translate(Math.cos(a) * r, Math.sin(a) * r);
+      ctx.rotate(a + Math.PI / 2);
+      ctx.fillStyle = evoColor;
+      ctx.globalAlpha = (opts.alpha ?? 1) * 0.85;
+      ctx.beginPath();
+      ctx.moveTo(0, -size * (0.055 + stage * 0.01));
+      ctx.lineTo(size * 0.03, 0);
+      ctx.lineTo(0, size * 0.04);
+      ctx.lineTo(-size * 0.03, 0);
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
+    }
+
+    // Stage 2 (生长装甲): segmented geometric armor ring.
+    if (stage >= 2) {
+      ctx.strokeStyle = evoColor;
+      ctx.globalAlpha = (opts.alpha ?? 1) * 0.65;
+      ctx.lineWidth = 2.2;
+      const segs = 6;
+      const step = TAU / segs;
+      for (let i = 0; i < segs; i++) {
+        const s0 = -rig.t * 0.65 + i * step;
+        ctx.beginPath();
+        ctx.arc(0, 0, size * 0.56, s0, s0 + step * 0.55);
+        ctx.stroke();
+      }
+    }
+
+    // Stage 3 (觉醒): dual counter-rotating energy crown arcs.
+    if (stage >= 3) {
+      ctx.strokeStyle = '#ffffff';
+      ctx.globalAlpha = (opts.alpha ?? 1) * 0.55;
+      ctx.lineWidth = 1.6;
+      for (let i = 0; i < 3; i++) {
+        const s0 = rig.t * 1.15 + (i / 3) * TAU;
+        ctx.beginPath();
+        ctx.arc(0, 0, size * 0.66, s0, s0 + 0.85);
+        ctx.stroke();
+      }
+    }
+
+    // Stage 4 (终极绽放): radiant star-bloom crest & golden outer crown.
+    if (stage >= 4) {
+      ctx.strokeStyle = '#fde68a';
+      ctx.globalAlpha = (opts.alpha ?? 1) * (0.65 + Math.sin(rig.t * 5) * 0.2);
+      ctx.lineWidth = 2.4;
+      ctx.beginPath();
+      for (let i = 0; i < 12; i++) {
+        const a = rig.t * 0.45 + (i / 12) * TAU;
+        const rr = i % 2 === 0 ? size * 0.78 : size * 0.60;
+        if (i === 0) ctx.moveTo(Math.cos(a) * rr, Math.sin(a) * rr);
+        else ctx.lineTo(Math.cos(a) * rr, Math.sin(a) * rr);
+      }
+      ctx.closePath();
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  // Overload active overdrive visual aura.
+  if ((world?.overloadActive || 0) > 0) {
+    const ovFrac = Math.min(1, world.overloadActive / 3);
+    ctx.save();
+    ctx.strokeStyle = '#fde047';
+    ctx.globalAlpha = 0.55 + Math.sin(rig.t * 14) * 0.25;
+    ctx.lineWidth = 3;
+    ctx.setLineDash([10, 6]);
+    ctx.lineDashOffset = -rig.t * 60;
+    ctx.beginPath();
+    ctx.arc(0, 0, size * (0.72 + ovFrac * 0.08), 0, TAU);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.restore();
+  }
 
   flashOverlay(ctx, 'player', size, 0, opts.flash ?? 0);
   ctx.restore();
@@ -1090,7 +1196,7 @@ export function drawRiggedDarter(ctx, world, e, dt, opts = {}) {
   } else {
     // Non-DOM fallback (e.g. headless Node unit tests).
     ctx.save();
-    ctx.rotate(0.964);
+    ctx.rotate(Math.PI / 2);
     ctx.drawImage(img, -size * 0.4, -size * 0.5, size * 0.8, size);
     ctx.restore();
   }
@@ -1107,7 +1213,7 @@ export function drawRiggedDarter(ctx, world, e, dt, opts = {}) {
   return true;
 }
 
-// ---------- Spitter: venom sac beast ----------
+// ---------- Spitter: venom sac beast (vertical, jaw at bottom +Y) ----------
 export function drawRiggedSpitter(ctx, world, e, dt, opts = {}) {
   const img = sprite('spitter');
   if (!img) return false;
@@ -1116,6 +1222,8 @@ export function drawRiggedSpitter(ctx, world, e, dt, opts = {}) {
   const speed = trackVelocity(rig, e, dt);
   const hit = stepHit(rig, e, dt, opts);
   const size = e.radius * 2 * 2.7;
+  const ar = (img.naturalWidth || 279) / (img.naturalHeight || 448);
+  const w = size * ar;
   const heading = rig.heading;
   const charge = e.fireTimer !== undefined && e.fireTimer < 0.6
     ? clamp(1 - e.fireTimer / 0.6, 0, 1) : 0;
@@ -1123,41 +1231,63 @@ export function drawRiggedSpitter(ctx, world, e, dt, opts = {}) {
   rig.lastFire = e.fireTimer;
   const recoil = rig.plate.step(0, dt);
   const breathe = 1 + Math.sin(rig.t * Math.PI + rig.phase) * 0.055;
-  const sac = breathe * (1 + charge * 0.2) + recoil * 0.03;
+  const sac = breathe * (1 + charge * 0.22) + recoil * 0.025;
+  const rot = heading - Math.PI / 2; // sprite jaw faces +Y (down), rotate so jaw faces heading
 
   ctx.save();
   ctx.translate(e.x, e.y);
   applyHitTransform(ctx, hit, rig.hitAngle, size);
-  ctx.rotate(heading);
-  for (let i = 0; i < 6; i++) {
-    const side = i % 2 ? 1 : -1;
-    const phase = Math.sin(rig.t * 8.5 + i * Math.PI + rig.phase) * (speed > 10 ? 0.35 : 0.12);
-    crop(ctx, img, 0.05 + i * 0.13, 0.62, 0.16, 0.38,
-      -size * 0.28 + Math.cos(phase) * size * 0.05,
-      side * size * (0.22 + (i >> 1) * 0.1) + Math.sin(phase) * size * 0.06,
-      size * 0.34, size * 0.4, side * (0.7 + phase * 0.4));
+  ctx.rotate(rot);
+
+  // 1. Articulated outer venom tendrils (left & right organic fringes, NOT the skull!).
+  for (const side of [-1, 1]) {
+    for (let j = 0; j < 2; j++) {
+      const sway = Math.sin(rig.t * (speed > 10 ? 7.2 : 3.4) + j * 1.9 + side * 1.3 + rig.phase);
+      const sx = side < 0 ? 0.0 : 0.70;
+      const sy = j === 0 ? 0.14 : 0.52;
+      const sh = j === 0 ? 0.42 : 0.44;
+      const anchorX = side * w * 0.34;
+      const anchorY = (j === 0 ? -0.14 : 0.20) * size;
+      ctx.save();
+      ctx.translate(anchorX, anchorY);
+      ctx.rotate(side * sway * (speed > 10 ? 0.26 : 0.12));
+      crop(ctx, img, sx, sy, 0.30, sh, side * w * 0.04, 0, w * 0.34, size * sh * 1.02);
+      ctx.restore();
+    }
   }
+
+  // 2. Pulsing translucent venom sac (upper & middle body, swells on charge).
   ctx.save();
-  ctx.scale(sac, 2 - sac > 0.8 ? 1 / Math.sqrt(Math.max(0.5, sac)) : 1);
-  ctx.rotate(Math.sin(rig.t * 2.2 + rig.phase) * 0.07);
-  crop(ctx, img, 0.08, 0.08, 0.72, 0.72, 0, 0, size * 0.92, size * 0.92);
-  crop(ctx, img, 0.3, 0.3, 0.4, 0.4,
-    rig.lagX * 0.85, rig.lagY * 0.85, size * 0.5, size * 0.5, rig.t * 0.5 + rig.phase);
+  ctx.translate(0, -size * 0.08 - recoil * 1.1);
+  ctx.scale(sac, 1 / Math.sqrt(Math.max(0.65, sac)) * (1 + charge * 0.12));
+  ctx.rotate(Math.sin(rig.t * 2.2 + rig.phase) * 0.05);
+  crop(ctx, img, 0.06, 0.02, 0.88, 0.68, 0, 0, w * 0.90, size * 0.70);
+  // Churning inner acid core drifting with inertia lag.
+  crop(ctx, img, 0.22, 0.22, 0.56, 0.38,
+    clamp(rig.lagX * 0.25, -4, 4), clamp(rig.lagY * 0.25, -4, 4) + size * 0.03,
+    w * 0.52, size * 0.36, Math.sin(rig.t * 2.8 + rig.phase) * 0.08);
   ctx.restore();
-  crop(ctx, img, 0.62, 0.34, 0.38, 0.32,
-    size * (0.4 - charge * 0.04) + recoil * 1.2, 0,
-    size * 0.46, size * 0.4, recoil * 0.04);
+
+  // 3. Hinged bone skull jaw at front (+Y): extends on charge, kicks back on fire.
+  const jawY = size * (0.28 + charge * 0.045) + recoil * 1.6;
+  const jawScaleX = 1 + charge * 0.14;
+  ctx.save();
+  ctx.translate(0, jawY);
+  ctx.scale(jawScaleX, 1);
+  crop(ctx, img, 0.20, 0.62, 0.60, 0.38, 0, 0, w * 0.62, size * 0.40);
+  ctx.restore();
+
   ctx.restore();
 
   ctx.save();
   ctx.translate(e.x, e.y);
   applyHitTransform(ctx, hit, rig.hitAngle, size);
-  flashOverlay(ctx, 'spitter', size, heading, opts.flash ?? 0);
+  flashOverlay(ctx, 'spitter', size, rot, opts.flash ?? 0);
   ctx.restore();
   return true;
 }
 
-// ---------- Weaver: crescent moth ----------
+// ---------- Weaver: crescent moth (vertical, head up -Y, symmetric wings) ----------
 export function drawRiggedWeaver(ctx, world, e, dt, opts = {}) {
   const img = sprite('weaver');
   if (!img) return false;
@@ -1166,38 +1296,52 @@ export function drawRiggedWeaver(ctx, world, e, dt, opts = {}) {
   trackVelocity(rig, e, dt);
   const hit = stepHit(rig, e, dt, opts);
   const size = e.radius * 2 * 2.9;
+  const ar = (img.naturalWidth || 477) / (img.naturalHeight || 512);
+  const w = size * ar;
   const heading = rig.heading;
-  const flap = Math.sin(rig.t * (TAU / 0.45) + rig.phase);
-  const flapBack = Math.sin(rig.t * (TAU / 0.45) - 1.1 + rig.phase);
-  const bob = flap * size * 0.06;
+  const rot = heading + Math.PI / 2;
+  const flap = Math.sin(rig.t * (TAU / 0.46) + rig.phase);
+  const flapHind = Math.sin(rig.t * (TAU / 0.46) - 0.55 + rig.phase);
+  const bob = flap * size * 0.045;
 
   ctx.save();
   ctx.translate(e.x, e.y + bob * 0.4);
   applyHitTransform(ctx, hit, rig.hitAngle, size);
-  ctx.rotate(heading + Math.PI / 2);
-  ctx.rotate(clamp(rig.lagX * Math.sin(heading) - rig.lagY * Math.cos(heading), -8, 8) * 0.032);
-  // Wing halves flap toward/away from viewer: horizontal squash per side, hindwing lag.
+  ctx.rotate(rot);
+  ctx.rotate(clamp(rig.lagX * Math.sin(heading) - rig.lagY * Math.cos(heading), -8, 8) * 0.025);
+
+  // Symmetric left & right wing flapping (exact half-width proportions; hindwing lags forewing slightly).
+  const foreSquash = 0.62 + 0.38 * (0.5 + 0.5 * flap);
+  const hindSquash = 0.66 + 0.34 * (0.5 + 0.5 * flapHind);
   for (const side of [-1, 1]) {
-    const f = side < 0 ? flap : flapBack;
-    const squash = 0.62 + 0.38 * Math.abs(f);
+    const sx = side < 0 ? 0.0 : 0.5;
+    // Hindwing (lower 46%) drawn behind forewing with phase lag
     ctx.save();
-    ctx.scale(side * squash, 1);
-    crop(ctx, img, 0.5, 0.0, 0.5, 1.0, size * 0.46, 0, size * 0.92, size * 0.98);
+    ctx.scale(hindSquash, 1);
+    ctx.rotate(side * flapHind * 0.08);
+    crop(ctx, img, sx, 0.54, 0.5, 0.46, side * w * 0.25, size * 0.27, w * 0.5, size * 0.46);
+    ctx.restore();
+    // Forewing (upper 58%)
+    ctx.save();
+    ctx.scale(foreSquash, 1);
+    ctx.rotate(-side * flap * 0.09);
+    crop(ctx, img, sx, 0.0, 0.5, 0.58, side * w * 0.25, -size * 0.21, w * 0.5, size * 0.58);
     ctx.restore();
   }
-  const weave = 1 + Math.sin(rig.t * 7.8 + rig.phase) * 0.06;
-  crop(ctx, img, 0.4, 0.32, 0.2, 0.5, 0, size * 0.02, size * 0.3 * weave, size * 0.72);
+  // Central thorax, eyes & antennae.
+  const breathe = 1 + Math.sin(rig.t * 6.5 + rig.phase) * 0.04;
+  crop(ctx, img, 0.38, 0.24, 0.24, 0.62, 0, size * 0.05, w * 0.26 * breathe, size * 0.62);
   ctx.restore();
 
   ctx.save();
-  ctx.translate(e.x, e.y);
+  ctx.translate(e.x, e.y + bob * 0.4);
   applyHitTransform(ctx, hit, rig.hitAngle, size);
-  flashOverlay(ctx, 'weaver', size, heading, opts.flash ?? 0);
+  flashOverlay(ctx, 'weaver', size, rot, opts.flash ?? 0);
   ctx.restore();
   return true;
 }
 
-// ---------- Brute: armored golem beetle ----------
+// ---------- Brute: armored lava beetle (vertical, mandibles up -Y) ----------
 export function drawRiggedBrute(ctx, world, e, dt, opts = {}) {
   const img = sprite('brute');
   if (!img) return false;
@@ -1205,44 +1349,431 @@ export function drawRiggedBrute(ctx, world, e, dt, opts = {}) {
   rig.t += dt * rig.freqMul;
   const speed = trackVelocity(rig, e, dt);
   const hit = stepHit(rig, e, dt, opts);
-  const size = e.radius * 2 * 2.05;
+  const size = e.radius * 2 * 2.25;
+  const ar = (img.naturalWidth || 442) / (img.naturalHeight || 512);
+  const w = size * ar;
   const heading = rig.heading;
-  const stepPhase = rig.t * (speed > 8 ? 5.2 : 1.7) + rig.phase;
+  const rot = heading + Math.PI / 2;
+  const stepPhase = rig.t * (speed > 8 ? 5.2 : 1.8) + rig.phase;
 
   ctx.save();
   ctx.translate(e.x, e.y);
   applyHitTransform(ctx, hit, rig.hitAngle, size);
-  ctx.rotate(heading);
-  for (let i = 0; i < 6; i++) {
-    const side = i % 2 ? 1 : -1;
-    const lift = Math.max(0, Math.sin(stepPhase + i * Math.PI * 0.66));
-    crop(ctx, img, 0.04 + (i % 3) * 0.3, side < 0 ? 0.55 : 0.05, 0.3, 0.4,
-      size * (0.26 - (i >> 1) * 0.26), side * size * (0.4 + lift * 0.05),
-      size * 0.42, size * 0.42, side * (0.5 + lift * 0.25));
+  ctx.rotate(rot);
+
+  // 1. Six articulated side legs (true left x=0..0.26 & right x=0.74..1.0 margins, tripod gait).
+  const legBands = [
+    { sy: 0.02, sh: 0.36, anchorY: -0.26 },
+    { sy: 0.40, sh: 0.30, anchorY: 0.05 },
+    { sy: 0.66, sh: 0.34, anchorY: 0.30 },
+  ];
+  for (let row = 0; row < 3; row++) {
+    const band = legBands[row];
+    for (const side of [-1, 1]) {
+      // Alternating tripod gait: (L0, R1, L2) vs (R0, L1, R2)
+      const tripod = ((row + (side > 0 ? 1 : 0)) % 2) * Math.PI;
+      const stride = Math.sin(stepPhase + tripod);
+      const lift = Math.max(0, stride);
+      const hipX = side * w * 0.27;
+      const hipY = band.anchorY * size;
+      const sx = side < 0 ? 0.0 : 0.74;
+      ctx.save();
+      ctx.translate(hipX, hipY);
+      ctx.rotate(side * stride * (speed > 8 ? 0.22 : 0.07));
+      ctx.translate(side * lift * w * 0.03, -stride * size * (speed > 8 ? 0.04 : 0.01));
+      crop(ctx, img, sx, band.sy, 0.26, band.sh, side * w * 0.11, 0, w * 0.27, size * band.sh);
+      ctx.restore();
+    }
   }
-  ctx.rotate(Math.sin(stepPhase) * 0.045);
-  ctx.translate(0, Math.abs(Math.sin(stepPhase)) * -size * 0.015);
-  // Whole shell first (sprite head up -> rotate to heading), then two
-  // plate bands sliding a few px against it inside an elliptical clip.
+
+  // 2. Heavy armored body rock + magma shell breathing.
+  ctx.rotate(Math.sin(stepPhase) * 0.038);
+  const breathe = 1 + Math.sin(rig.t * 2.6 + rig.phase) * 0.025;
+  crop(ctx, img, 0.18, 0.14, 0.64, 0.84, 0, size * 0.06, w * 0.66 * breathe, size * 0.84);
+
+  // 3. Articulated front pincer mandibles pinching rhythmically.
+  const pinch = Math.sin(rig.t * 3.8 + rig.phase) * 0.09;
+  for (const side of [-1, 1]) {
+    const sx = side < 0 ? 0.24 : 0.50;
+    ctx.save();
+    ctx.translate(side * w * 0.12, -size * 0.34);
+    ctx.rotate(-side * pinch);
+    crop(ctx, img, sx, 0.0, 0.26, 0.22, side * w * 0.04, -size * 0.04, w * 0.27, size * 0.22);
+    ctx.restore();
+  }
+  ctx.restore();
+
   ctx.save();
-  ctx.rotate(Math.PI / 2);
-  const breathe = 1 + Math.sin(rig.t * 2.4 + rig.phase) * 0.018;
-  ctx.drawImage(img, -size * 0.52 * breathe, -size * 0.56, size * 1.04 * breathe, size * 1.12);
+  ctx.translate(e.x, e.y);
+  applyHitTransform(ctx, hit, rig.hitAngle, size);
+  flashOverlay(ctx, 'brute', size, rot, opts.flash ?? 0);
+  ctx.restore();
+  return true;
+}
+
+// ---------- Rooter: gnarled root cluster + pulsing spore pods + rotating vent ----------
+export function drawRiggedRooter(ctx, world, e, dt, opts = {}) {
+  const img = sprite('rooter');
+  if (!img) return false;
+  const rig = rigState(e);
+  rig.t += dt * rig.freqMul;
+  trackVelocity(rig, e, dt);
+  const hit = stepHit(rig, e, dt, opts);
+  const size = e.radius * 2 * 2.6;
+  const rooted = Boolean(e._rooted);
+  const aim = world?.player ? Math.atan2(world.player.y - e.y, world.player.x - e.x) : rig.heading;
+
+  ctx.save();
+  ctx.translate(e.x, e.y);
+  applyHitTransform(ctx, hit, rig.hitAngle, size);
+
+  // 1. Articulated outer root base: 4 gnarled root quadrants gripping outward when rooted.
+  const grip = rooted ? 0.045 : 0.015;
+  for (let i = 0; i < 4; i++) {
+    const a0 = (i / 4) * TAU;
+    const a1 = ((i + 1) / 4) * TAU;
+    const sway = Math.sin(rig.t * 2.6 + i * 1.5 + rig.phase) * (rooted ? 0.04 : 0.08);
+    sector(ctx, img, size, a0, a1, 0.42, 1.02, sway, size * grip);
+  }
+
+  // 2. Central pulsing green spore pod cluster (swells right before firing).
+  const charge = e.fireTimer !== undefined && e.fireTimer < 0.65 ? clamp(1 - e.fireTimer / 0.65, 0, 1) : 0;
+  const pulse = 1 + Math.sin(rig.t * 4.2 + rig.phase) * 0.06 + charge * 0.14;
+  circleCrop(ctx, img, size, 0.56, 0, 0, pulse, Math.sin(rig.t * 1.4 + rig.phase) * 0.06);
+
+  // 3. Upper spore vent turret tracking player.
+  ctx.save();
+  ctx.rotate(aim + Math.PI / 2);
+  const ventScale = 1 + charge * 0.18;
+  crop(ctx, img, 0.36, 0.06, 0.30, 0.30, 0, -size * 0.18, size * 0.30 * ventScale, size * 0.30 * ventScale);
+  ctx.restore();
+
+  flashOverlay(ctx, 'rooter', size, 0, opts.flash ?? 0);
+  ctx.restore();
+  return true;
+}
+
+// ---------- Prism: orbiting crystal shards + filigree clasp + tilting central diamond ----------
+export function drawRiggedPrism(ctx, world, e, dt, opts = {}) {
+  const img = sprite('prism');
+  if (!img) return false;
+  const rig = rigState(e);
+  rig.t += dt * rig.freqMul;
+  trackVelocity(rig, e, dt);
+  const hit = stepHit(rig, e, dt, opts);
+  const size = e.radius * 2 * 2.8;
+  const ar = (img.naturalWidth || 262) / (img.naturalHeight || 377);
+  const w = size * ar;
+  const face = e._faceAngle ?? rig.heading;
+  const rot = face + Math.PI / 2;
+  const gleam = clamp((e._reflectFlash || 0) / 0.35, 0, 1);
+
+  ctx.save();
+  ctx.translate(e.x, e.y);
+  applyHitTransform(ctx, hit, rig.hitAngle, size);
+  ctx.rotate(rot);
+
+  // 1. Four floating outer iridescent crystal shards bobbing & orbiting independently.
+  const shards = [
+    { sx: 0.0, sy: 0.0, sw: 0.34, sh: 0.50, dx: -0.34, dy: -0.22, dir: -1 },
+    { sx: 0.0, sy: 0.50, sw: 0.34, sh: 0.50, dx: -0.34, dy: 0.24, dir: 1 },
+    { sx: 0.66, sy: 0.0, sw: 0.34, sh: 0.50, dx: 0.34, dy: -0.22, dir: 1 },
+    { sx: 0.66, sy: 0.50, sw: 0.34, sh: 0.50, dx: 0.34, dy: 0.24, dir: -1 },
+  ];
+  shards.forEach((sh, i) => {
+    const bob = Math.sin(rig.t * 3.5 + i * 1.7 + rig.phase) * size * 0.04;
+    const flare = gleam * size * 0.08;
+    ctx.save();
+    ctx.translate(sh.dx * w + Math.sign(sh.dx) * flare, sh.dy * size + bob);
+    ctx.rotate(sh.dir * (Math.sin(rig.t * 2.4 + i) * 0.18 + gleam * 0.25));
+    crop(ctx, img, sh.sx, sh.sy, sh.sw, sh.sh, 0, 0, w * sh.sw * 1.05, size * sh.sh * 1.05);
+    ctx.restore();
+  });
+
+  // 2. Dark filigree outer clasp frame.
+  crop(ctx, img, 0.24, 0.0, 0.52, 1.0, 0, 0, w * 0.56, size);
+
+  // 3. Central iridescent diamond prism pulsing & gleaming on bullet reflect.
+  const prismScale = 1 + Math.sin(rig.t * 4.2 + rig.phase) * 0.05 + gleam * 0.16;
+  ctx.save();
+  ctx.scale(prismScale, prismScale);
+  ctx.rotate(Math.sin(rig.t * 2.0 + rig.phase) * 0.06);
+  crop(ctx, img, 0.26, 0.16, 0.48, 0.68, 0, 0, w * 0.52, size * 0.68);
+  ctx.restore();
+
+  // Reflective frontal arc shimmer showing players which face reflects bullets!
+  ctx.strokeStyle = gleam > 0 ? '#ffffff' : 'rgba(103, 232, 249, 0.65)';
+  ctx.lineWidth = gleam > 0 ? 3.2 : 1.8;
   ctx.beginPath();
-  ctx.ellipse(0, 0, size * 0.46, size * 0.52, 0, 0, TAU);
-  ctx.clip();
-  for (let i = 0; i < 2; i++) {
-    const shift = Math.sin(stepPhase + i * 1.7) * size * 0.02;
-    crop(ctx, img, 0.08, 0.18 + i * 0.34, 0.84, 0.3,
-      shift, size * (-0.24 + i * 0.4), size * 0.92, size * 0.36);
-  }
+  ctx.arc(0, 0, size * 0.46, -Math.PI / 2 - 0.95, -Math.PI / 2 + 0.95);
+  ctx.stroke();
+
+  flashOverlay(ctx, 'prism', size, 0, Math.max(opts.flash ?? 0, gleam * 0.5));
   ctx.restore();
-  ctx.restore();
+  return true;
+}
+
+// ---------- Siphon: undulating segmented tail + throbbing blood sac + chomping maw ----------
+export function drawRiggedSiphon(ctx, world, e, dt, opts = {}) {
+  const img = sprite('siphon');
+  if (!img) return false;
+  const rig = rigState(e);
+  rig.t += dt * rig.freqMul;
+  trackVelocity(rig, e, dt);
+  const hit = stepHit(rig, e, dt, opts);
+  const size = e.radius * 2 * 2.9;
+  const ar = (img.naturalWidth || 192) / (img.naturalHeight || 448);
+  const w = size * ar;
+  const heading = rig.heading;
+  const rot = heading + Math.PI / 2;
+  const leech = e._leeching ? 1 : 0;
 
   ctx.save();
   ctx.translate(e.x, e.y);
   applyHitTransform(ctx, hit, rig.hitAngle, size);
-  flashOverlay(ctx, 'brute', size, heading, opts.flash ?? 0);
+  ctx.rotate(rot);
+
+  // 1. Articulated undulating worm tail & lower spine (2 chained slither bands).
+  const slither1 = Math.sin(rig.t * 6.5 + rig.phase);
+  const slither2 = Math.sin(rig.t * 6.5 - 1.2 + rig.phase);
+  ctx.save();
+  ctx.translate(slither2 * w * 0.14, size * 0.34);
+  ctx.rotate(slither2 * 0.22);
+  crop(ctx, img, 0.10, 0.66, 0.80, 0.34, 0, 0, w * 0.80, size * 0.36);
+  ctx.restore();
+
+  ctx.save();
+  ctx.translate(slither1 * w * 0.08, size * 0.08);
+  ctx.rotate(slither1 * 0.11);
+  crop(ctx, img, 0.04, 0.34, 0.56, 0.40, -w * 0.16, 0, w * 0.58, size * 0.42);
+  ctx.restore();
+
+  // 2. Swollen crimson blood sac (throbs violently while leeching!).
+  const sacPulse = 1 + Math.sin(rig.t * (leech ? 12 : 4.2) + rig.phase) * (leech ? 0.14 : 0.06) + leech * 0.18;
+  ctx.save();
+  ctx.translate(w * 0.16, size * 0.08);
+  ctx.scale(sacPulse, sacPulse);
+  crop(ctx, img, 0.38, 0.38, 0.62, 0.40, 0, 0, w * 0.64, size * 0.42);
+  ctx.restore();
+
+  // 3. Fanged circular maw at front (-Y): snaps & rotates while chasing/leeching.
+  const chomp = 1 + Math.sin(rig.t * (leech ? 14 : 5.5) + rig.phase) * (leech ? 0.12 : 0.05);
+  ctx.save();
+  ctx.translate(0, -size * 0.28);
+  ctx.scale(chomp, 1 / Math.sqrt(chomp));
+  ctx.rotate(Math.sin(rig.t * 3.6 + rig.phase) * 0.12);
+  crop(ctx, img, 0.0, 0.0, 1.0, 0.40, 0, 0, w * 1.02, size * 0.42);
+  ctx.restore();
+
+  flashOverlay(ctx, 'siphon', size, 0, opts.flash ?? 0);
+  ctx.restore();
+  return true;
+}
+
+// ---------- Splitter: wobbling membrane + two dividing mitotic nuclei ----------
+export function drawRiggedSplitter(ctx, world, e, dt, opts = {}) {
+  const img = sprite('splitter');
+  if (!img) return false;
+  const rig = rigState(e);
+  rig.t += dt * rig.freqMul;
+  trackVelocity(rig, e, dt);
+  const hit = stepHit(rig, e, dt, opts);
+  const size = e.radius * 2 * 2.6;
+  const hpLost = e.maxHp ? clamp(1 - e.hp / e.maxHp, 0, 1) : 0;
+  const wobble = Math.sin(rig.t * 4.4 + rig.phase);
+  // As HP drops, the two cyan nuclei pull farther apart along the cleavage axis!
+  const splitSep = (0.04 + hpLost * 0.12 + Math.sin(rig.t * 5.2 + rig.phase) * 0.025) * size;
+
+  ctx.save();
+  ctx.translate(e.x, e.y);
+  applyHitTransform(ctx, hit, rig.hitAngle, size);
+  ctx.rotate(rig.t * 0.28 + rig.phase);
+
+  // 1. Outer wobbling gelatinous cell membrane (stretches along mitosis axis).
+  ctx.save();
+  ctx.scale(1 + hpLost * 0.14 + wobble * 0.06, 1 - hpLost * 0.08 - wobble * 0.05);
+  ctx.drawImage(img, -size * 0.5, -size * 0.5, size, size);
+  ctx.restore();
+
+  // 2. Two independently oscillating glowing cyan nuclei pulling apart.
+  const nucPulse = 1 + Math.sin(rig.t * 7 + rig.phase) * 0.09;
+  ctx.save();
+  ctx.translate(-splitSep, splitSep * 0.7);
+  ctx.scale(nucPulse, nucPulse);
+  crop(ctx, img, 0.22, 0.46, 0.34, 0.34, 0, 0, size * 0.36, size * 0.36);
+  ctx.restore();
+
+  ctx.save();
+  ctx.translate(splitSep, -splitSep * 0.7);
+  ctx.scale(2 - nucPulse, 2 - nucPulse);
+  crop(ctx, img, 0.44, 0.22, 0.34, 0.34, 0, 0, size * 0.36, size * 0.36);
+  ctx.restore();
+
+  flashOverlay(ctx, 'splitter', size, 0, opts.flash ?? 0);
+  ctx.restore();
+  return true;
+}
+
+// ---------- Shieldbearer: marching beetle legs + carapace + hinged hexagonal runic shield ----------
+export function drawRiggedShieldbearer(ctx, world, e, dt, opts = {}) {
+  const img = sprite('shieldbearer');
+  if (!img) return false;
+  const rig = rigState(e);
+  rig.t += dt * rig.freqMul;
+  const speed = trackVelocity(rig, e, dt);
+  const hit = stepHit(rig, e, dt, opts);
+  const size = e.radius * 2 * 2.6;
+  const ar = (img.naturalWidth || 318) / (img.naturalHeight || 398);
+  const w = size * ar;
+  const heading = rig.heading;
+  const rot = heading + Math.PI / 2;
+  const stepPhase = rig.t * (speed > 8 ? 5.0 : 2.0) + rig.phase;
+
+  ctx.save();
+  ctx.translate(e.x, e.y);
+  applyHitTransform(ctx, hit, rig.hitAngle, size);
+  ctx.rotate(rot);
+
+  // 1. Stepping left-side beetle legs.
+  for (let i = 0; i < 3; i++) {
+    const stride = Math.sin(stepPhase + i * 2.1);
+    const sy = 0.04 + i * 0.30;
+    ctx.save();
+    ctx.translate(-w * 0.36, (-0.28 + i * 0.30) * size);
+    ctx.rotate(stride * (speed > 8 ? 0.22 : 0.07));
+    crop(ctx, img, 0.0, sy, 0.22, 0.32, -w * 0.04, 0, w * 0.24, size * 0.32);
+    ctx.restore();
+  }
+
+  // 2. Beetle armored carapace marching with slight body rock.
+  ctx.save();
+  ctx.rotate(Math.sin(stepPhase) * 0.04);
+  crop(ctx, img, 0.08, 0.04, 0.54, 0.92, -w * 0.14, 0, w * 0.56, size * 0.92);
+  ctx.restore();
+
+  // 3. Massive hexagonal runic shield bracing forward & pulsing with blue aura.
+  const brace = Math.sin(rig.t * 3.0 + rig.phase) * 0.06;
+  const shieldPulse = 1 + Math.sin(rig.t * 4.5 + rig.phase) * 0.035;
+  ctx.save();
+  ctx.translate(w * 0.16, -size * 0.02 + Math.sin(stepPhase) * size * 0.02);
+  ctx.rotate(brace);
+  ctx.scale(shieldPulse, shieldPulse);
+  crop(ctx, img, 0.34, 0.0, 0.66, 0.86, 0, 0, w * 0.68, size * 0.86);
+  ctx.restore();
+
+  flashOverlay(ctx, 'shieldbearer', size, 0, opts.flash ?? 0);
+  ctx.restore();
+  return true;
+}
+
+// ---------- Healer: left-facing moth, symmetrical flapping top/bottom cross wings + healing orbs ----------
+export function drawRiggedHealer(ctx, world, e, dt, opts = {}) {
+  const img = sprite('healer');
+  if (!img) return false;
+  const rig = rigState(e);
+  rig.t += dt * rig.freqMul;
+  trackVelocity(rig, e, dt);
+  const hit = stepHit(rig, e, dt, opts);
+  const size = e.radius * 2 * 2.7;
+  const ar = (img.naturalWidth || 245) / (img.naturalHeight || 448);
+  const w = size * ar;
+  // healer.png natively faces LEFT (PI), so rotate by heading - PI!
+  const heading = rig.heading;
+  const rot = heading - Math.PI;
+  const flap = Math.sin(rig.t * (TAU / 0.52) + rig.phase);
+  const wingSquash = 0.64 + 0.36 * (0.5 + 0.5 * flap);
+  const healing = Boolean(e._healingTarget);
+
+  ctx.save();
+  ctx.translate(e.x, e.y + Math.sin(rig.t * 3.6 + rig.phase) * 2.5);
+  applyHitTransform(ctx, hit, rig.hitAngle, size);
+  ctx.rotate(rot);
+
+  // 1. Symmetrical top (y=0..0.48) and bottom (y=0.52..1.0) healing-cross wings flapping cleanly.
+  for (const side of [-1, 1]) {
+    const sy = side < 0 ? 0.0 : 0.52;
+    ctx.save();
+    ctx.scale(1, wingSquash);
+    ctx.rotate(side * flap * 0.08);
+    crop(ctx, img, 0.0, sy, 0.94, 0.48, 0, side * size * 0.25, w * 0.94, size * 0.48);
+    ctx.restore();
+  }
+
+  // 2. Fuzzy moth thorax & abdomen in center.
+  const breathe = 1 + Math.sin(rig.t * 5.0 + rig.phase) * 0.04;
+  crop(ctx, img, 0.04, 0.36, 0.72, 0.28, -w * 0.06, 0, w * 0.72 * breathe, size * 0.28);
+
+  // 3. Orbiting luminous green healing motes (faster/brighter while healing an ally).
+  for (let i = 0; i < 3; i++) {
+    const a = rig.t * (healing ? 3.8 : 1.9) + (i / 3) * TAU + rig.phase;
+    const ox = Math.cos(a) * size * 0.42;
+    const oy = Math.sin(a) * size * 0.34;
+    ctx.fillStyle = healing ? '#86efac' : 'rgba(134, 239, 172, 0.75)';
+    ctx.beginPath();
+    ctx.arc(ox, oy, healing ? 3.8 : 2.6, 0, TAU);
+    ctx.fill();
+  }
+
+  flashOverlay(ctx, 'healer', size, 0, opts.flash ?? 0);
+  ctx.restore();
+  return true;
+}
+
+// ---------- Sniper: coiled tail anchor + flexing spine + pivoting red crosshair scope-eye ----------
+export function drawRiggedSniper(ctx, world, e, dt, opts = {}) {
+  const img = sprite('sniper');
+  if (!img) return false;
+  const rig = rigState(e);
+  rig.t += dt * rig.freqMul;
+  trackVelocity(rig, e, dt);
+  const hit = stepHit(rig, e, dt, opts);
+  const size = e.radius * 2 * 2.85;
+  const ar = (img.naturalWidth || 272) / (img.naturalHeight || 448);
+  const w = size * ar;
+  const aim = e._sniperAngle ?? (world?.player ? Math.atan2(world.player.y - e.y, world.player.x - e.x) : rig.heading);
+  const charging = Boolean(e._sniperCharging);
+  const prog = e._sniperProgress || 0;
+
+  ctx.save();
+  ctx.translate(e.x, e.y);
+  applyHitTransform(ctx, hit, rig.hitAngle, size);
+  const flipX = Math.cos(aim) < 0 ? -1 : 1;
+  ctx.scale(flipX, 1);
+
+  // 1. Lower coiled spiked tail anchor swaying slowly.
+  const tailSway = Math.sin(rig.t * 3.0 + rig.phase) * (charging ? 0.04 : 0.12);
+  ctx.save();
+  ctx.translate(0, size * 0.24);
+  ctx.rotate(tailSway);
+  crop(ctx, img, 0.0, 0.54, 1.0, 0.46, 0, 0, w, size * 0.46);
+  ctx.restore();
+
+  // 2. Mid-spine flexing as it braces to fire.
+  ctx.save();
+  ctx.translate(-w * 0.04, size * 0.02);
+  ctx.rotate(Math.sin(rig.t * 2.4 + rig.phase) * 0.06);
+  crop(ctx, img, 0.04, 0.30, 0.88, 0.32, 0, 0, w * 0.88, size * 0.32);
+  ctx.restore();
+
+  // 3. Upper biomech head + red crosshair scope-eye pivoting toward aim angle!
+  const localAim = flipX < 0 ? Math.PI - aim : aim;
+  const headTilt = clamp(Math.sin(localAim) * 0.42, -0.42, 0.42);
+  const scopeScale = 1 + (charging ? prog * 0.16 : Math.sin(rig.t * 4 + rig.phase) * 0.03);
+  ctx.save();
+  ctx.translate(w * 0.08, -size * 0.22);
+  ctx.rotate(headTilt);
+  ctx.scale(scopeScale, scopeScale);
+  crop(ctx, img, 0.06, 0.0, 0.94, 0.50, 0, 0, w * 0.94, size * 0.50);
+  if (charging) {
+    ctx.strokeStyle = prog > 0.72 ? '#ffffff' : '#ff4d6d';
+    ctx.lineWidth = 1.8;
+    ctx.beginPath();
+    ctx.arc(w * 0.12, 0, size * (0.14 - prog * 0.05), 0, TAU);
+    ctx.stroke();
+  }
+  ctx.restore();
+
+  flashOverlay(ctx, 'sniper', size, 0, opts.flash ?? 0);
   ctx.restore();
   return true;
 }
@@ -1298,7 +1829,10 @@ export function drawRiggedBoss(ctx, world, e, dt, opts = {}) {
   }
   const look = world && world.player
     ? Math.atan2(world.player.y - e.y, world.player.x - e.x) : 0;
-  const dilate = e.fireTimer !== undefined && e.fireTimer < 0.5 ? 1.18 : 1;
+  const bossAttacking = (e.fireTimer !== undefined && e.fireTimer < 0.5)
+    || e.telegraph > 0
+    || ['pupil-lock', 'charge-telegraph', 'petal-warn', 'gravity-warn', 'tentacle-sweep-warn', 'rift-cast'].includes(e.action);
+  const dilate = bossAttacking ? 1.22 : 1;
   circleCrop(ctx, img, size, 0.25,
     Math.cos(look) * size * 0.04, Math.sin(look) * size * 0.04,
     dilate, rig.t * 0.1);

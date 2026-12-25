@@ -2,12 +2,12 @@
 // level-up draft, game over and victory. Each returns its clickable buttons
 // so main.js can route mouse clicks without knowing the layout.
 
-import { ICON_COLOR, drawIcon, traceCutDiamond } from './icons.js?v=20261225k';
-import { getSettings } from './settings.js?v=20261225k';
-import { MODES, ACHIEVEMENTS, CODEX_ENEMIES, getStats } from './meta.js?v=20261225k';
-import { SCHOOLS, EVOLUTION_NAMES, evolutionStage } from './builds.js?v=20261225k';
-import { sprite, spriteWhite } from './painted.js?v=20261225k';
-import { formatBuildSummary } from './world.js?v=20261225k';
+import { ICON_COLOR, drawIcon, traceCutDiamond } from './icons.js?v=20261225l';
+import { getSettings } from './settings.js?v=20261225l';
+import { MODES, ACHIEVEMENTS, CODEX_ENEMIES, getStats } from './meta.js?v=20261225l';
+import { SCHOOLS, EVOLUTION_NAMES, evolutionStage } from './builds.js?v=20261225l';
+import { sprite, spriteWhite } from './painted.js?v=20261225l';
+import { formatBuildSummary } from './world.js?v=20261225l';
 
 const MODE_ORDER = [
   { id: 'standard', label: '标准 Standard', short: '标准', accent: '#8b7cff' },
@@ -881,29 +881,24 @@ export function drawHelp(ctx, world) {
   ctx.font = '800 30px system-ui, sans-serif';
   ctx.fillStyle = '#f8fafc';
   ctx.fillText('How to Play', cx, world.height * 0.2);
-  const small = world.width < 640;
-  ctx.font = `500 ${small ? 13 : 16}px system-ui, sans-serif`;
+  const small = world.width < 640 || world.height < 460;
+  ctx.font = `500 ${small ? 12 : 15}px system-ui, sans-serif`;
   ctx.fillStyle = '#cbd5e1';
   const lines = small ? [
-    'Left thumb moves, right thumb aims and fires.',
-    'Double-tap the left half to dash.',
-    'Keyboard: WASD + mouse, Shift dashes, P pauses, M mutes.',
-    'Pick up light shards to level up and draft weapons.',
-    'The Hollow Bloom wakes on waves 5 and 10.',
-    'Clear wave 10 to save the garden.',
+    'WASD/左摇杆移动，鼠标/右摇杆瞄准射击，Shift/Space 冲刺无敌。',
+    '擦弹/完美冲刺/击杀积攒【绽放】，满能量按 Q 释放过载清弹并获增益。',
+    '连续击杀不同敌人触发【生态共鸣】回血吸取经验；升级构筑8流派与12融合。',
+    '4种模式：标准10波四境BOSS · 无尽 · 挑战锁流派 · 练习自选波次。',
   ] : [
-    'Move with WASD or the arrow keys. Aim with the mouse and hold to fire.',
-    'On touch screens: left thumb moves, right thumb aims and fires,',
-    'and a double-tap on the left half dashes.',
-    'Shift or Space dashes — you cannot be hurt mid-dash.',
-    'Fallen foes drop light shards. Gather them to level up and draft',
-    'new weapons: homing Nova Missiles, orbiting Wraith Blades, the Arc Coil.',
-    'Drifters chase, Darters weave, Spitters keep their distance and shoot,',
-    'Weavers orbit, Brutes split. On waves 5 and 10 the Hollow Bloom wakes.',
-    'Clear wave 10 to save the garden. Hearts restore 22 health.',
+    '移动：WASD / 方向键 / 左摇杆 · 瞄准射击：鼠标 / 右摇杆 · 冲刺：Shift / Space（无敌帧）。',
+    '过载绽放：擦弹、完美冲刺与击杀积攒能量，满 100% 按 Q / LB 释放清弹并获得 3 秒强化。',
+    '生态共鸣：不断连击杀多种不同敌人触发共鸣，减速全场、回复生命并强力吸取经验。',
+    '8 大流派与 12 种融合：雷霆/引力/晶体/棱镜/生命汲取/孢子/星环/熔核，进化改变外形与战力。',
+    '12 种敌人各有机制：棱镜体正面折射子弹、狙击体红线预警、护盾体连线套盾、吸血体近身吸取。',
+    '标准模式 10 波依次迎战四境 BOSS（W3/W5/W8/W10），另有无尽、挑战与练习模式。',
   ];
-  lines.forEach((line, i) => ctx.fillText(line, cx, world.height * 0.2 + 44 + i * (small ? 24 : 27)));
-  button(ctx, world, cx - 90, world.height * 0.68, 180, 46, 'Back', 'help-close', '#475569');
+  lines.forEach((line, i) => ctx.fillText(line, cx, world.height * 0.2 + 40 + i * (small ? 24 : 28), world.width - 48));
+  button(ctx, world, cx - 90, Math.min(world.height - 64, world.height * 0.72), 180, 46, '返回 Back', 'help-close', '#475569');
   ctx.restore();
 }
 
@@ -1152,17 +1147,18 @@ export function drawLevelUp(ctx, world) {
     ctx.lineTo(cardW * 0.5 + crownW - crown, 1);
     ctx.stroke();
 
-    // 4. Rarity / category tag near crown.
+    // 4. Rarity / category tag near crown (renders school/category tag when present).
     ctx.font = '800 10px system-ui, sans-serif';
     ctx.fillStyle = rgbaStr(edgeRgb, 0.92);
-    ctx.fillText(rarity.label, cardW * 0.5, 25);
+    const crownTag = choice.tag ? `${rarity.label} · ${choice.tag}` : rarity.label;
+    ctx.fillText(crownTag, cardW * 0.5, 25, cardW - 24);
 
     // 5. Icon Medallion.
     const medR = small ? 24 : 29;
     const medY = small ? 64 : 74;
     drawMedallion(ctx, choice, cardW * 0.5, medY, medR, edgeColor, edgeRgb, hoverT, timeSec, fxOff);
 
-    // 6. Title + ornamental divider + description text.
+    // 6. Title + ornamental divider + description text (CJK-aware wrapping).
     const titleY = medY + medR + (small ? 26 : 30);
     ctx.font = `800 ${cardW < 185 ? 14 : 18}px system-ui, sans-serif`;
     ctx.fillStyle = '#f5f0e4';
@@ -1177,13 +1173,13 @@ export function drawLevelUp(ctx, world) {
     ctx.lineTo(cardW * 0.78, divY);
     ctx.stroke();
 
-    ctx.font = `600 ${cardW < 185 ? 11.5 : 13.5}px system-ui, sans-serif`;
+    ctx.font = `600 ${cardW < 185 ? 11 : 13}px system-ui, sans-serif`;
     ctx.fillStyle = '#cbd5e1';
-    drawWrappedText(ctx, choice.text, cardW * 0.5, divY + 19, cardW - 26, small ? 15 : 17, 2);
+    const descLines = drawWrappedCJK(ctx, choice.text, cardW * 0.5, divY + 18, cardW - 24, small ? 14 : 16, 3);
     if (choice.detail) {
       ctx.font = `700 ${cardW < 185 ? 10 : 11.5}px system-ui, sans-serif`;
       ctx.fillStyle = 'rgba(165,243,252,0.92)';
-      ctx.fillText(choice.detail, cardW * 0.5, divY + 19 + (small ? 34 : 40), cardW - 20);
+      ctx.fillText(choice.detail, cardW * 0.5, divY + 20 + Math.max(1, descLines) * (small ? 14 : 16) + 6, cardW - 20);
     }
 
     // 7. Fusion hint line (rendered cleanly whenever present in choice data).
@@ -1224,32 +1220,34 @@ export function drawLevelUp(ctx, world) {
 
 function drawSettlementCard(ctx, world, { won, topY }) {
   const cx = world.width / 2;
-  const small = world.width < 680;
+  const compact = world.height < 480;
+  const small = world.width < 680 || compact;
   const cardW = Math.min(640, world.width - 32);
   const unlocked = world.newlyUnlocked || [];
   const hasUnlock = unlocked.length > 0;
-  const cols = small ? 2 : 3;
+  const cols = compact ? 3 : (small ? 2 : 3);
   const rowsCount = Math.ceil(6 / cols);
-  const cardH = (won ? 106 : 134) + rowsCount * 48 + (hasUnlock ? 44 : 0);
+  const cellH = compact ? 34 : 48;
+  const cardH = (won ? (compact ? 64 : 106) : (compact ? 86 : 134)) + rowsCount * cellH + (hasUnlock ? (compact ? 32 : 44) : 0);
   const x = cx - cardW / 2;
   const y = topY;
 
-  cutRect(ctx, x, y, cardW, cardH, 14);
+  cutRect(ctx, x, y, cardW, cardH, compact ? 10 : 14);
   ctx.fillStyle = 'rgba(12, 11, 28, 0.9)';
   ctx.fill();
   ctx.strokeStyle = won ? 'rgba(253, 224, 71, 0.65)' : 'rgba(251, 113, 133, 0.6)';
   ctx.lineWidth = 1.6;
   ctx.stroke();
 
-  let curY = y + 28;
+  let curY = y + (compact ? 20 : 28);
   // Cause of death banner on Game Over
   if (!won) {
     const cause = world.stats?.deathCause || '虚空侵蚀';
     ctx.textAlign = 'center';
-    ctx.font = `800 ${small ? 14 : 16}px system-ui, sans-serif`;
+    ctx.font = `800 ${small ? 13 : 16}px system-ui, sans-serif`;
     ctx.fillStyle = '#fda4af';
     ctx.fillText(`死因：${cause}`, cx, curY, cardW - 32);
-    curY += 28;
+    curY += compact ? 20 : 28;
   }
 
   // 2x3 settlement telemetry grid
@@ -1264,46 +1262,46 @@ function drawSettlementCard(ctx, world, { won, topY }) {
     ['造成 / 承受伤害', `${dealt} / ${taken}`],
   ];
   const cellW = (cardW - 36) / cols;
-  const cellH = 48;
   cells.forEach(([label, val], i) => {
     const col = i % cols;
     const row = Math.floor(i / cols);
     const cellX = x + 18 + col * cellW;
     const cellY = curY + row * cellH;
     ctx.textAlign = 'center';
-    ctx.font = '600 11.5px system-ui, sans-serif';
+    ctx.font = `600 ${compact ? 10 : 11.5}px system-ui, sans-serif`;
     ctx.fillStyle = '#94a3b8';
-    ctx.fillText(label, cellX + cellW / 2, cellY + 12);
-    ctx.font = `800 ${small ? 14 : 16}px system-ui, sans-serif`;
+    ctx.fillText(label, cellX + cellW / 2, cellY + (compact ? 9 : 12));
+    ctx.font = `800 ${compact ? 12.5 : small ? 14 : 16}px system-ui, sans-serif`;
     ctx.fillStyle = '#f8fafc';
-    ctx.fillText(val, cellX + cellW / 2, cellY + 32, cellW - 10);
+    ctx.fillText(val, cellX + cellW / 2, cellY + (compact ? 24 : 32), cellW - 10);
   });
 
-  let footerY = curY + rowsCount * cellH + 14;
+  let footerY = curY + rowsCount * cellH + (compact ? 8 : 14);
   ctx.strokeStyle = 'rgba(148, 163, 184, 0.2)';
   ctx.lineWidth = 1;
   ctx.beginPath();
-  ctx.moveTo(x + 20, footerY - 12);
-  ctx.lineTo(x + cardW - 20, footerY - 12);
+  ctx.moveTo(x + 20, footerY - (compact ? 6 : 12));
+  ctx.lineTo(x + cardW - 20, footerY - (compact ? 6 : 12));
   ctx.stroke();
 
   const summary = world.buildSummary || formatBuildSummary(world.player);
   ctx.textAlign = 'center';
-  ctx.font = `700 ${small ? 12 : 13.5}px system-ui, sans-serif`;
+  ctx.font = `700 ${compact ? 11 : small ? 12 : 13.5}px system-ui, sans-serif`;
   ctx.fillStyle = '#c4b5fd';
-  ctx.fillText(`构筑总结：${summary}`, cx, footerY + 6, cardW - 32);
+  ctx.fillText(`构筑总结：${summary}`, cx, footerY + 5, cardW - 32);
 
   if (hasUnlock) {
-    const achY = footerY + 24;
-    cutRect(ctx, x + 20, achY, cardW - 40, 30, 7);
+    const achY = footerY + (compact ? 14 : 24);
+    const achH = compact ? 22 : 30;
+    cutRect(ctx, x + 20, achY, cardW - 40, achH, 6);
     ctx.fillStyle = 'rgba(251, 191, 36, 0.16)';
     ctx.fill();
     ctx.strokeStyle = '#fbbf24';
     ctx.lineWidth = 1.2;
     ctx.stroke();
-    ctx.font = `800 ${small ? 12 : 13}px system-ui, sans-serif`;
+    ctx.font = `800 ${compact ? 11 : small ? 12 : 13}px system-ui, sans-serif`;
     ctx.fillStyle = '#fde68a';
-    ctx.fillText(`★ 新解锁成就：${unlocked.join(' · ')}`, cx, achY + 20, cardW - 56);
+    ctx.fillText(`★ 新解锁成就：${unlocked.join(' · ')}`, cx, achY + (compact ? 15 : 20), cardW - 56);
   }
   return y + cardH;
 }
@@ -1320,56 +1318,61 @@ function modeSubtitle(world) {
 export function drawGameOver(ctx, world) {
   panel(ctx, world, 0.74);
   const cx = world.width / 2;
-  const small = world.width < 640;
+  const compact = world.height < 480;
+  const small = world.width < 640 || compact;
   ctx.save();
   ctx.textAlign = 'center';
-  const titleY = Math.max(76, world.height * 0.16);
-  ctx.font = `900 ${small ? 36 : 48}px system-ui, sans-serif`;
+  const titleY = compact ? 38 : Math.max(76, world.height * 0.16);
+  ctx.font = `900 ${compact ? 26 : small ? 36 : 48}px system-ui, sans-serif`;
   ctx.fillStyle = '#fb7185';
   ctx.fillText('The Garden Falls', cx, titleY);
-  ctx.font = '600 15px system-ui, sans-serif';
+  ctx.font = `600 ${compact ? 12 : 15}px system-ui, sans-serif`;
   ctx.fillStyle = '#cbd5e1';
-  ctx.fillText(modeSubtitle(world), cx, titleY + 28);
+  ctx.fillText(modeSubtitle(world), cx, titleY + (compact ? 18 : 28));
 
-  const cardBottom = drawSettlementCard(ctx, world, { won: false, topY: titleY + 46 });
-  const btnY = Math.min(world.height - 68, cardBottom + 22);
+  const cardBottom = drawSettlementCard(ctx, world, { won: false, topY: titleY + (compact ? 28 : 46) });
+  const btnH = compact ? 36 : 46;
+  const btnY = Math.min(world.height - btnH - 12, cardBottom + (compact ? 10 : 22));
   const bw = small ? 148 : 200;
-  button(ctx, world, cx - bw - 8, btnY, bw, 46, '↻  Play Again', 'restart', '#7c3aed');
-  button(ctx, world, cx + 8, btnY, bw, 46, '主菜单 Title', 'title', '#475569');
+  const retryLabel = world.mode === 'practice' ? '↻  再来练习' : '↻  Play Again';
+  button(ctx, world, cx - bw - 8, btnY, bw, btnH, retryLabel, 'restart', '#7c3aed');
+  button(ctx, world, cx + 8, btnY, bw, btnH, '主菜单 Title', 'title', '#475569');
   ctx.restore();
 }
 
 export function drawVictory(ctx, world) {
   panel(ctx, world, 0.68);
   const cx = world.width / 2;
-  const small = world.width < 640;
+  const compact = world.height < 480;
+  const small = world.width < 640 || compact;
   ctx.save();
   ctx.textAlign = 'center';
-  const titleY = Math.max(76, world.height * 0.15);
-  ctx.font = `900 ${small ? 34 : 46}px system-ui, sans-serif`;
+  const titleY = compact ? 38 : Math.max(76, world.height * 0.15);
+  ctx.font = `900 ${compact ? 25 : small ? 34 : 46}px system-ui, sans-serif`;
   ctx.fillStyle = '#fde68a';
   ctx.shadowColor = '#f59e0b';
   ctx.shadowBlur = 24;
   ctx.fillText('The Garden Blooms Again', cx, titleY);
   ctx.shadowBlur = 0;
-  ctx.font = '600 15px system-ui, sans-serif';
+  ctx.font = `600 ${compact ? 12 : 15}px system-ui, sans-serif`;
   ctx.fillStyle = '#cbd5e1';
-  ctx.fillText(`终焉之花已被斩落 · ${modeSubtitle(world)}`, cx, titleY + 28);
+  ctx.fillText(`终焉之花已被斩落 · ${modeSubtitle(world)}`, cx, titleY + (compact ? 18 : 28));
 
-  const cardBottom = drawSettlementCard(ctx, world, { won: true, topY: titleY + 46 });
-  const btnY = Math.min(world.height - 68, cardBottom + 22);
+  const cardBottom = drawSettlementCard(ctx, world, { won: true, topY: titleY + (compact ? 28 : 46) });
+  const btnH = compact ? 36 : 46;
+  const btnY = Math.min(world.height - btnH - 12, cardBottom + (compact ? 10 : 22));
   const canEndless = world.mode !== 'practice';
   if (canEndless) {
     const bw = small ? 110 : 180;
     const gap = 10;
     const total = bw * 3 + gap * 2;
-    button(ctx, world, cx - total / 2, btnY, bw, 46, '∞  Endless', 'endless', '#7c3aed', { fontSize: small ? 13 : 15 });
-    button(ctx, world, cx - total / 2 + bw + gap, btnY, bw, 46, '↻  Play Again', 'restart', '#b45309', { fontSize: small ? 13 : 15 });
-    button(ctx, world, cx - total / 2 + (bw + gap) * 2, btnY, bw, 46, '主菜单 Title', 'title', '#475569', { fontSize: small ? 13 : 15 });
+    button(ctx, world, cx - total / 2, btnY, bw, btnH, '∞  Endless', 'endless', '#7c3aed', { fontSize: small ? 13 : 15 });
+    button(ctx, world, cx - total / 2 + bw + gap, btnY, bw, btnH, '↻  Play Again', 'restart', '#b45309', { fontSize: small ? 13 : 15 });
+    button(ctx, world, cx - total / 2 + (bw + gap) * 2, btnY, bw, btnH, '主菜单 Title', 'title', '#475569', { fontSize: small ? 13 : 15 });
   } else {
     const bw = small ? 148 : 200;
-    button(ctx, world, cx - bw - 8, btnY, bw, 46, '↻  再来练习', 'restart', '#38bdf8');
-    button(ctx, world, cx + 8, btnY, bw, 46, '主菜单 Title', 'title', '#475569');
+    button(ctx, world, cx - bw - 8, btnY, bw, btnH, '↻  再来练习', 'restart', '#38bdf8');
+    button(ctx, world, cx + 8, btnY, bw, btnH, '主菜单 Title', 'title', '#475569');
   }
   ctx.restore();
 }
@@ -1381,9 +1384,10 @@ export function drawSettings(ctx, world) {
   const st = getSettings();
   ctx.save();
   ctx.textAlign = 'center';
-  ctx.font = '800 30px system-ui, sans-serif';
+  const twoCol = world.height < 560 && world.width >= 560;
+  ctx.font = `800 ${twoCol ? 22 : 30}px system-ui, sans-serif`;
   ctx.fillStyle = '#f8fafc';
-  ctx.fillText('设置 Settings', cx, world.height * 0.14);
+  ctx.fillText('设置 Settings', cx, twoCol ? 38 : world.height * 0.14);
   const rows = [
     ['摇杆大小', `${Math.round(st.stickRadius)}`, 'set-stickRadius'],
     ['摇杆透明度', st.stickOpacity.toFixed(2), 'set-stickOpacity'],
@@ -1398,12 +1402,28 @@ export function drawSettings(ctx, world) {
     ['音效音量', st.sfxVolume.toFixed(1), 'set-sfxVolume'],
     ['语言', st.language === 'zh' ? '中文' : 'English', 'set-language'],
   ];
-  const rowH = Math.min(42, (world.height * 0.68) / rows.length);
-  rows.forEach(([label, value, action], i) => {
-    const bw = Math.min(380, world.width - 32);
-    button(ctx, world, cx - bw / 2, world.height * 0.18 + i * rowH, bw, rowH - 6,
-      `${label}：${value}`, action, '#334155');
-  });
-  button(ctx, world, cx - 90, world.height * 0.9, 180, 44, '返回 Back', 'settings-close', '#7c3aed');
+  if (twoCol) {
+    const gap = 12;
+    const bw = Math.min(270, (world.width - 48 - gap) / 2);
+    const perCol = Math.ceil(rows.length / 2);
+    const startY = 54;
+    const availH = world.height - startY - 64;
+    const rowH = Math.min(40, Math.max(28, availH / perCol));
+    rows.forEach(([label, value, action], i) => {
+      const col = i < perCol ? 0 : 1;
+      const r = i % perCol;
+      const bx = col === 0 ? cx - bw - gap / 2 : cx + gap / 2;
+      button(ctx, world, bx, startY + r * rowH, bw, rowH - 5, `${label}：${value}`, action, '#334155', { fontSize: 12.5 });
+    });
+    button(ctx, world, cx - 85, world.height - 52, 170, 38, '返回 Back', 'settings-close', '#7c3aed');
+  } else {
+    const rowH = Math.min(42, Math.max(30, (world.height * 0.68) / rows.length));
+    rows.forEach(([label, value, action], i) => {
+      const bw = Math.min(380, world.width - 32);
+      button(ctx, world, cx - bw / 2, world.height * 0.18 + i * rowH, bw, rowH - 6,
+        `${label}：${value}`, action, '#334155');
+    });
+    button(ctx, world, cx - 90, world.height * 0.9, 180, 44, '返回 Back', 'settings-close', '#7c3aed');
+  }
   ctx.restore();
 }

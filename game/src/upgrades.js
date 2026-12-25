@@ -1,19 +1,67 @@
 // The level-up draft. Every choice is one of: a new weapon, levelling a
-// weapon the Warden already carries, or a passive boon. The draft always
-// offers three distinct cards, preferring choices that are not maxed out.
+// weapon the Warden already carries, a school ability, a fusion, or a capped
+// passive boon. The draft always offers three distinct cards.
 
-import { rng } from './random.js?v=20261225k';
-import { WEAPONS, giveWeapon } from './weapons.js?v=20261225k';
-import { ABILITIES, FUSIONS, SCHOOLS, applyAbility, applyFusion, availableFusions } from './builds.js?v=20261225k';
+import { rng } from './random.js?v=20261225l';
+import { WEAPONS, giveWeapon } from './weapons.js?v=20261225l';
+import {
+  ABILITIES, FUSIONS, SCHOOLS,
+  applyAbility, applyFusion, availableFusions, fusionHintForAbility, healPlayer,
+} from './builds.js?v=20261225l';
+
+export const PASSIVE_CAPS = {
+  speedBonus: 0.85,
+  armor: 14,
+  critChance: 0.75,
+};
 
 export const PASSIVES = {
-  swift: { name: 'Swift Petals', describe: () => '+12% move speed', apply: (p) => { p.speedBonus += 0.12; } },
-  magnet: { name: 'Moon Magnet', describe: () => '+45 pickup range', apply: (p) => { p.magnetBonus += 45; } },
-  thorns: { name: 'Ironbark Armour', describe: () => '+2 armour, +15 max health', apply: (p) => { p.armor += 2; p.maxHp += 15; p.hp += 15; } },
-  regen: { name: 'Dawn Sap', describe: () => 'Regenerate +0.8 health/s', apply: (p) => { p.regenBonus += 0.8; } },
-  power: { name: 'Sun Concentration', describe: () => '+12% all damage', apply: (p) => { p.damageBonus += 0.12; } },
-  crit: { name: 'Thorn Instinct', describe: () => '+8% critical chance', apply: (p) => { p.critChance += 0.08; } },
-  vitality: { name: 'Deep Roots', describe: () => '+25 max health and heal 25', apply: (p) => { p.maxHp += 25; p.hp = Math.min(p.maxHp, p.hp + 25); } },
+  swift: {
+    name: 'Swift Petals',
+    describe: () => '+12% move speed',
+    canPick: (p) => (p.speedBonus || 0) < PASSIVE_CAPS.speedBonus - 0.001,
+    apply: (p) => { p.speedBonus = Math.min(PASSIVE_CAPS.speedBonus, (p.speedBonus || 0) + 0.12); },
+  },
+  magnet: {
+    name: 'Moon Magnet',
+    describe: () => '+45 pickup range',
+    canPick: (p) => (p.magnetBonus || 0) < 270,
+    apply: (p) => { p.magnetBonus = Math.min(270, (p.magnetBonus || 0) + 45); },
+  },
+  thorns: {
+    name: 'Ironbark Armour',
+    describe: () => '+2 armour, +15 max health',
+    canPick: (p) => (p.armor || 0) < PASSIVE_CAPS.armor,
+    apply: (p) => {
+      p.armor = Math.min(PASSIVE_CAPS.armor, (p.armor || 0) + 2);
+      p.maxHp += 15;
+      healPlayer(p, 15);
+    },
+  },
+  regen: {
+    name: 'Dawn Sap',
+    describe: () => 'Regenerate +0.8 health/s',
+    canPick: (p) => (p.regenBonus || 0) < 6.4,
+    apply: (p) => { p.regenBonus = Math.min(6.4, (p.regenBonus || 0) + 0.8); },
+  },
+  power: {
+    name: 'Sun Concentration',
+    describe: () => '+12% all damage',
+    canPick: () => true,
+    apply: (p) => { p.damageBonus += 0.12; },
+  },
+  crit: {
+    name: 'Thorn Instinct',
+    describe: () => '+8% critical chance',
+    canPick: (p) => (p.critChance || 0) < PASSIVE_CAPS.critChance - 0.001,
+    apply: (p) => { p.critChance = Math.min(PASSIVE_CAPS.critChance, (p.critChance || 0) + 0.08); },
+  },
+  vitality: {
+    name: 'Deep Roots',
+    describe: () => '+25 max health and heal 25',
+    canPick: () => true,
+    apply: (p) => { p.maxHp += 25; healPlayer(p, 25); },
+  },
 };
 
 const WEAPON_STATS = {
@@ -23,13 +71,25 @@ const WEAPON_STATS = {
   arc: (lv) => `伤害 ${15 + lv * 5} · 连锁 ${2 + lv} 个目标`,
 };
 const PASSIVE_DETAIL = {
-  swift: (p) => `移速加成 ${Math.round((p.speedBonus||0) * 100)}% → ${Math.round(((p.speedBonus||0) + 0.12) * 100)}%`,
-  magnet: (p) => `拾取范围 ${74 + (p.magnetBonus||0)} → ${74 + (p.magnetBonus||0) + 45}`,
-  thorns: (p) => `护甲 ${(p.armor||0)} → ${(p.armor||0) + 2} · 生命上限 ${p.maxHp} → ${p.maxHp + 15}`,
-  regen: (p) => `回复 ${(p.regenBonus||0).toFixed(1)}/s → ${((p.regenBonus||0) + 0.8).toFixed(1)}/s`,
-  power: (p) => `伤害加成 ${Math.round((p.damageBonus||0) * 100)}% → ${Math.round(((p.damageBonus||0) + 0.12) * 100)}%`,
-  crit: (p) => `暴击率 ${Math.round((p.critChance||0) * 100)}% → ${Math.round(((p.critChance||0) + 0.08) * 100)}%`,
+  swift: (p) => `移速加成 ${Math.round((p.speedBonus || 0) * 100)}% → ${Math.round(Math.min(PASSIVE_CAPS.speedBonus, (p.speedBonus || 0) + 0.12) * 100)}%`,
+  magnet: (p) => `拾取范围 ${74 + (p.magnetBonus || 0)} → ${74 + Math.min(270, (p.magnetBonus || 0) + 45)}`,
+  thorns: (p) => `护甲 ${(p.armor || 0)} → ${Math.min(PASSIVE_CAPS.armor, (p.armor || 0) + 2)} · 生命上限 ${p.maxHp} → ${p.maxHp + 15}`,
+  regen: (p) => `回复 ${(p.regenBonus || 0).toFixed(1)}/s → ${Math.min(6.4, (p.regenBonus || 0) + 0.8).toFixed(1)}/s`,
+  power: (p) => `伤害加成 ${Math.round((p.damageBonus || 0) * 100)}% → ${Math.round(((p.damageBonus || 0) + 0.12) * 100)}%`,
+  crit: (p) => `暴击率 ${Math.round((p.critChance || 0) * 100)}% → ${Math.round(Math.min(PASSIVE_CAPS.critChance, (p.critChance || 0) + 0.08) * 100)}%`,
   vitality: (p) => `生命上限 ${p.maxHp} → ${p.maxHp + 25}`,
+};
+
+const ABILITY_PREREQS = {
+  funnel_twin: 'funnel_one',
+  orbit_array: 'funnel_one',
+  crystal_reform: 'funnel_one',
+  refract: 'prism_beam',
+  focus_charge: 'prism_beam',
+  spectrum: 'prism_beam',
+  infection: 'spore_pod',
+  symbiosis: 'spore_pod',
+  garden_heart: 'spore_pod',
 };
 
 export function rollChoices(player, challengeSchool = null) {
@@ -41,27 +101,28 @@ export function rollChoices(player, challengeSchool = null) {
     for (const [id, weapon] of Object.entries(WEAPONS)) {
       const owned = player.weapons.find((carried) => carried.id === id);
       if (!owned) {
-        pool.push({ kind: 'weapon', id, title: weapon.name, text: 'New weapon', detail: WEAPON_STATS[id](1), color: weapon.color });
+        pool.push({ kind: 'weapon', id, title: weapon.name, text: 'New weapon', detail: WEAPON_STATS[id](1), color: weapon.color, tag: '武器' });
       } else if (owned.level < weapon.maxLevel) {
-        pool.push({ kind: 'weapon', id, title: weapon.name, text: `Level ${owned.level} → ${owned.level + 1}`, detail: `${WEAPON_STATS[id](owned.level)}  →  ${WEAPON_STATS[id](owned.level + 1)}`, color: weapon.color });
+        pool.push({ kind: 'weapon', id, title: weapon.name, text: `Level ${owned.level} → ${owned.level + 1}`, detail: `${WEAPON_STATS[id](owned.level)}  →  ${WEAPON_STATS[id](owned.level + 1)}`, color: weapon.color, tag: '武器' });
       }
     }
   }
   for (const [id, passive] of Object.entries(PASSIVES)) {
+    if (passive.canPick && !passive.canPick(player)) continue;
     pool.push({ kind: 'passive', id, title: passive.name, text: passive.describe(), detail: PASSIVE_DETAIL[id](player), color: '#86efac', rarity: 'common', tag: '通用' });
   }
   if (player.build) {
     for (const [id, ab] of Object.entries(ABILITIES)) {
       if (lockedSchool && ab.school !== lockedSchool) continue;
       if (player.build.abilities.has(id)) continue;
-      if (id === 'funnel_twin' && !player.build.abilities.has('funnel_one')) continue;
-      if (id === 'refract' && !player.build.abilities.has('prism_beam')) continue;
-      if (id === 'infection' && !player.build.abilities.has('spore_pod')) continue;
+      const req = ABILITY_PREREQS[id];
+      if (req && !player.build.abilities.has(req)) continue;
       const owned = player.build.schoolCount[ab.school] || 0;
       pool.push({
         kind: 'ability', id, title: ab.name,
         text: `${ab.text}（代价：${ab.cost}）`,
         detail: `${SCHOOLS[ab.school].name} ${owned} → ${owned + 1} 件`,
+        fusionHint: lockedSchool ? '' : fusionHintForAbility(player.build, id),
         color: SCHOOLS[ab.school].color,
         rarity: owned >= 2 ? 'epic' : owned >= 1 ? 'rare' : 'common',
         tag: SCHOOLS[ab.school].name,

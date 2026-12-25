@@ -2,12 +2,12 @@
 // hearts, lightning zaps, bullets, the brood, the Warden and the weather of
 // falling petals. Capped screen shake and damage number pop are applied here.
 
-import { sprites, PETAL_BY_BIOME } from './sprites.js?v=20261225k';
-import { drawPlayerBody, drawEnemyBody, drawBolt, drawDeathParts, drawHazards, drawBossTelegraphs } from './art.js?v=20261225k';
-import { drawBackdrop, drawForeground } from './backdrop.js?v=20261225k';
-import { biomeForWave } from './world.js?v=20261225k';
-import { rng } from './random.js?v=20261225k';
-import { getSettings } from './settings.js?v=20261225k';
+import { sprites, PETAL_BY_BIOME } from './sprites.js?v=20261225l';
+import { drawPlayerBody, drawEnemyBody, drawBolt, drawDeathParts, drawHazards, drawBossTelegraphs } from './art.js?v=20261225l';
+import { drawBackdrop, drawForeground } from './backdrop.js?v=20261225l';
+import { biomeForWave } from './world.js?v=20261225l';
+import { rng } from './random.js?v=20261225l';
+import { getSettings } from './settings.js?v=20261225l';
 
 const SHAKE_CAP = 14;
 
@@ -71,6 +71,20 @@ export function drawWorld(ctx, world) {
 
   drawHazards(ctx, world);
 
+  // Edge-spawn warning rings (0.6s telegraph before enemies materialize).
+  for (const w of world.spawnWarnings || []) {
+    const frac = Math.max(0, Math.min(1, w.timer / (w.maxTimer || 0.6)));
+    ctx.save();
+    ctx.strokeStyle = w.elite ? 'rgba(255, 209, 102, 0.85)' : 'rgba(244, 114, 182, 0.78)';
+    ctx.lineWidth = w.elite ? 2.8 : 2.0;
+    ctx.setLineDash([6, 5]);
+    ctx.beginPath();
+    ctx.arc(w.x, w.y, 12 + frac * 22, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.restore();
+  }
+
   for (const shard of world.shards) {
     const pulse = 1 + Math.sin(world.time * 6 + shard.x) * 0.15;
     drawSprite(ctx, shard.big ? sprites.shardBig : sprites.shard, shard.x, shard.y, (shard.big ? 30 : 21) * pulse, 0.95);
@@ -83,7 +97,7 @@ export function drawWorld(ctx, world) {
   for (const zap of world.zaps) {
     ctx.save();
     ctx.globalAlpha = Math.max(0, zap.life / 0.14);
-    ctx.strokeStyle = '#c7d2fe';
+    ctx.strokeStyle = zap.color || '#c7d2fe';
     ctx.lineWidth = 2.4;
     ctx.beginPath();
     ctx.moveTo(zap.x1, zap.y1);
@@ -116,7 +130,7 @@ export function drawWorld(ctx, world) {
     ctx.restore();
   }
 
-  // Build-system battlefield objects: gravity wells, funnels, summons, laser.
+  // Build-system battlefield objects: gravity wells, volt/fire trails, space rifts, funnels, summons, laser.
   for (const well of world.wells || []) {
     ctx.save();
     const pulse = 1 + Math.sin(world.time * 5) * 0.06;
@@ -128,6 +142,49 @@ export function drawWorld(ctx, world) {
     ctx.beginPath(); ctx.arc(well.x, well.y, well.radius * pulse, 0, Math.PI * 2); ctx.fill();
     ctx.strokeStyle = 'rgba(196,181,253,0.8)'; ctx.lineWidth = 2;
     ctx.beginPath(); ctx.arc(well.x, well.y, 26 * pulse, world.time * 3, world.time * 3 + 4.2); ctx.stroke();
+    ctx.restore();
+  }
+  for (const v of world.voltTrails || []) {
+    const a = Math.max(0, v.life / (v.maxLife || 1.5));
+    ctx.save();
+    ctx.globalAlpha = a * 0.75;
+    ctx.strokeStyle = '#facc15'; ctx.lineWidth = 2.2;
+    ctx.beginPath(); ctx.arc(v.x, v.y, v.radius * (0.45 + 0.25 * a), 0, Math.PI * 2); ctx.stroke();
+    ctx.fillStyle = 'rgba(250, 204, 21, 0.16)'; ctx.fill();
+    ctx.restore();
+  }
+  for (const f of world.fireTrails || []) {
+    const a = Math.max(0, f.life / (f.maxLife || 2.4));
+    ctx.save();
+    ctx.globalAlpha = a * 0.8;
+    ctx.fillStyle = 'rgba(251, 146, 60, 0.28)';
+    ctx.beginPath(); ctx.arc(f.x, f.y, f.radius * (0.6 + 0.3 * a), 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = '#fb923c'; ctx.lineWidth = 2;
+    ctx.stroke();
+    ctx.restore();
+  }
+  for (const r of world.spaceRifts || []) {
+    const a = Math.max(0, r.life / (r.maxLife || 3));
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.globalAlpha = a;
+    ctx.lineCap = 'round';
+    ctx.strokeStyle = 'rgba(167, 139, 250, 0.55)'; ctx.lineWidth = 18;
+    ctx.beginPath(); ctx.moveTo(r.x1, r.y1); ctx.lineTo(r.x2, r.y2); ctx.stroke();
+    ctx.strokeStyle = '#7dd3fc'; ctx.lineWidth = 4;
+    ctx.beginPath(); ctx.moveTo(r.x1, r.y1); ctx.lineTo(r.x2, r.y2); ctx.stroke();
+    ctx.restore();
+  }
+  // Gravity: space_compress subtle field ring around player
+  if (world.player?.build?.abilities.has('space_compress') && !world.player.dead) {
+    ctx.save();
+    ctx.strokeStyle = 'rgba(167, 139, 250, 0.24)';
+    ctx.lineWidth = 1.5;
+    ctx.setLineDash([8, 10]);
+    ctx.beginPath();
+    ctx.arc(world.player.x, world.player.y, 210, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.setLineDash([]);
     ctx.restore();
   }
   for (const f of world.funnels || []) {
@@ -147,7 +204,8 @@ export function drawWorld(ctx, world) {
     ctx.save();
     ctx.translate(s.x, s.y + Math.sin(s.wobble) * 3);
     ctx.fillStyle = 'rgba(101,163,13,0.9)';
-    ctx.strokeStyle = '#bef264'; ctx.lineWidth = 2;
+    ctx.strokeStyle = world.player?.build?.fusions.has('storm_spores') ? '#fde047' : '#bef264';
+    ctx.lineWidth = 2;
     ctx.beginPath(); ctx.ellipse(0, 0, 13, 10 + Math.sin(s.wobble * 1.7) * 2, 0, 0, Math.PI * 2);
     ctx.fill(); ctx.stroke();
     ctx.fillStyle = '#ecfccb';
@@ -156,9 +214,16 @@ export function drawWorld(ctx, world) {
   }
   if (world.laser) {
     const L = world.laser;
+    const thickMul = L.thick ? 1.7 : 1;
+    const outerCol = L.color || '#f0abfc';
     ctx.save();
     ctx.globalCompositeOperation = 'lighter';
-    for (const [w, style] of [[13, 'rgba(217,70,239,0.28)'], [6, 'rgba(240,171,252,0.75)'], [2.4, '#ffffff']]) {
+    for (const [w, style, alpha] of [
+      [13 * thickMul, outerCol, 0.3],
+      [6 * thickMul, outerCol, 0.8],
+      [2.4 * thickMul, '#ffffff', 1],
+    ]) {
+      ctx.globalAlpha = alpha;
       ctx.strokeStyle = style; ctx.lineWidth = w; ctx.lineCap = 'round';
       ctx.beginPath(); ctx.moveTo(L.x1, L.y1); ctx.lineTo(L.x2, L.y2); ctx.stroke();
       if (L.refract) { ctx.beginPath(); ctx.moveTo(L.refract.x1, L.refract.y1); ctx.lineTo(L.refract.x2, L.refract.y2); ctx.stroke(); }
@@ -173,6 +238,67 @@ export function drawWorld(ctx, world) {
     ctx.globalAlpha = 0.26;
   }
   for (const enemy of world.enemies) {
+    // Enemy gimmick beams & telegraphs (Sniper red laser, Siphon leech, Healer tether, Shieldbearer link)
+    if (enemy.kind === 'sniper' && enemy._sniperCharging && enemy._sniperAngle !== undefined) {
+      const a = enemy._sniperAngle;
+      const prog = enemy._sniperProgress || 0;
+      const locked = prog > 0.7;
+      ctx.save();
+      ctx.strokeStyle = locked ? '#ffffff' : `rgba(255, 56, 92, ${0.45 + prog * 0.55})`;
+      ctx.lineWidth = locked ? 3.2 : 1.8;
+      if (!locked) ctx.setLineDash([12, 8]);
+      ctx.beginPath();
+      ctx.moveTo(enemy.x, enemy.y);
+      ctx.lineTo(enemy.x + Math.cos(a) * 760, enemy.y + Math.sin(a) * 760);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      if (locked) {
+        ctx.strokeStyle = 'rgba(255, 40, 80, 0.85)';
+        ctx.lineWidth = 6;
+        ctx.beginPath();
+        ctx.moveTo(enemy.x, enemy.y);
+        ctx.lineTo(enemy.x + Math.cos(a) * 760, enemy.y + Math.sin(a) * 760);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+    if (enemy.kind === 'siphon' && enemy._leeching && !world.player.dead) {
+      ctx.save();
+      ctx.strokeStyle = 'rgba(244, 63, 94, 0.85)';
+      ctx.lineWidth = 3.2 + Math.sin(world.time * 22) * 1.1;
+      ctx.beginPath();
+      ctx.moveTo(enemy.x, enemy.y);
+      ctx.lineTo(world.player.x, world.player.y);
+      ctx.stroke();
+      ctx.restore();
+    }
+    if (enemy.kind === 'healer' && enemy._healingTarget && enemy._healingTarget.hp > 0) {
+      ctx.save();
+      ctx.strokeStyle = 'rgba(74, 222, 128, 0.78)';
+      ctx.lineWidth = 2.6;
+      ctx.setLineDash([6, 5]);
+      ctx.lineDashOffset = -world.time * 40;
+      ctx.beginPath();
+      ctx.moveTo(enemy.x, enemy.y);
+      ctx.lineTo(enemy._healingTarget.x, enemy._healingTarget.y);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.restore();
+    }
+    if (enemy.shieldedBy && enemy.shieldedBy.hp > 0) {
+      ctx.save();
+      ctx.strokeStyle = 'rgba(96, 165, 250, 0.55)';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(enemy.shieldedBy.x, enemy.shieldedBy.y);
+      ctx.lineTo(enemy.x, enemy.y);
+      ctx.stroke();
+      ctx.strokeStyle = 'rgba(147, 197, 253, 0.7)';
+      ctx.beginPath();
+      ctx.arc(enemy.x, enemy.y, enemy.radius + 5, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+    }
     drawEnemyBody(ctx, world, enemy);
     if (enemy.elite) {
       ctx.save();
@@ -212,14 +338,37 @@ export function drawWorld(ctx, world) {
   const player = world.player;
   if (!player.dead) {
     drawPlayerBody(ctx, world);
+    const hasRingBlades = Boolean(player.build?.abilities.has('ring_blades'));
+    const hasMoltenRing = Boolean(player.build?.fusions.has('molten_ring'));
+    const hasBladesWeapon = player.weapons.some((w) => w.id === 'blades');
     for (const weapon of player.weapons) {
       if (weapon.id !== 'blades') continue;
-      const blades = 1 + weapon.level;
-      const orbitRadius = 64 + weapon.level * 4;
+      const blades = 1 + weapon.level + (hasRingBlades ? 2 : 0);
+      const orbitRadius = 64 + weapon.level * 4 + (hasRingBlades ? 10 : 0);
       for (let i = 0; i < blades; i++) {
         const angle = weapon.orbitAngle + (i / blades) * Math.PI * 2;
-        drawSprite(ctx, sprites.shardBig, player.x + Math.cos(angle) * orbitRadius, player.y + Math.sin(angle) * orbitRadius, 34, 0.95, angle + Math.PI / 2);
+        const bx = player.x + Math.cos(angle) * orbitRadius;
+        const by = player.y + Math.sin(angle) * orbitRadius;
+        drawSprite(ctx, hasMoltenRing ? sprites.brute : sprites.shardBig, bx, by, 34, 0.95, angle + Math.PI / 2);
       }
+    }
+    if (hasRingBlades && !hasBladesWeapon) {
+      const orbitA = player.build.ringOrbitAngle || 0;
+      for (let i = 0; i < 2; i++) {
+        const angle = orbitA + (i / 2) * Math.PI * 2;
+        const bx = player.x + Math.cos(angle) * 76;
+        const by = player.y + Math.sin(angle) * 76;
+        drawSprite(ctx, hasMoltenRing ? sprites.brute : sprites.shardBig, bx, by, 32, 0.95, angle + Math.PI / 2);
+      }
+    }
+    if ((player.build?.shield || 0) > 0) {
+      ctx.save();
+      ctx.strokeStyle = 'rgba(103, 232, 249, 0.72)';
+      ctx.lineWidth = 2.6;
+      ctx.beginPath();
+      ctx.arc(player.x, player.y, player.radius + 11, 0, Math.PI * 2 * Math.min(1, player.build.shield / 30));
+      ctx.stroke();
+      ctx.restore();
     }
   }
 

@@ -2,12 +2,12 @@
 // the dash cooldown, carried weapons and the wave banner. Drawn on canvas so
 // screenshots show the full game, chrome and all.
 
-import { WEAPONS } from './weapons.js?v=20261225k';
-import { biomeForWave } from './config.js?v=20261225k';
-import { ICON_COLOR, drawIcon, traceCutRect, traceCutDiamond } from './icons.js?v=20261225k';
-import { SCHOOLS } from './builds.js?v=20261225k';
-import { TUTORIAL_STEPS, currentTutorialStep } from './tutorial.js?v=20261225k';
-import { getSettings } from './settings.js?v=20261225k';
+import { WEAPONS } from './weapons.js?v=20261225l';
+import { biomeForWave } from './config.js?v=20261225l';
+import { ICON_COLOR, drawIcon, traceCutRect, traceCutDiamond } from './icons.js?v=20261225l';
+import { SCHOOLS } from './builds.js?v=20261225l';
+import { TUTORIAL_STEPS, currentTutorialStep } from './tutorial.js?v=20261225l';
+import { getSettings } from './settings.js?v=20261225l';
 
 // Angled crystal-frame bar: slanted ends, dark glass track, gradient fill
 // with segment ticks, bright leading edge. No plain rectangles.
@@ -72,20 +72,56 @@ export function drawHud(ctx, world) {
   ctx.fillStyle = ICON_COLOR;
   ctx.fillText(`HP ${Math.ceil(player.hp)} / ${player.maxHp}`, pad, 51);
 
-  const dashFraction = 1 - Math.max(0, player.dashCooldown) / 1.6;
+  const dashFraction = 1 - Math.max(0, player.dashCooldown) / (1.6 * (player.dashCooldownMul || 1));
   ctx.font = '700 11px system-ui, sans-serif';
   ctx.fillStyle = '#94a3b8';
   ctx.fillText('DASH', pad, 72);
   bar(ctx, pad + 42, 63, 76, 8, dashFraction, '#7dd3fc');
-  // Overload charge + combo (graze/perfect-dash/kills feed it; Q releases)
-  ctx.fillStyle = '#94a3b8';
+  // Overload charge + ready cue + active buff indicator (Q releases)
+  const ovActive = (world.overloadActive || 0) > 0;
+  const ovReady = (world.overload || 0) >= 100;
+  ctx.fillStyle = ovActive ? '#fde047' : ovReady ? '#ffd166' : '#94a3b8';
   ctx.fillText('绽放', pad, 92);
-  bar(ctx, pad + 42, 83, 76, 8, (world.overload || 0) / 100,
-    world.overload >= 100 ? '#ffd166' : '#c084fc');
+  bar(ctx, pad + 42, 83, 76, 8, ovActive ? (world.overloadActive / 3) : (world.overload || 0) / 100,
+    ovActive ? '#fde047' : ovReady ? '#ffd166' : '#c084fc');
+  if (ovActive) {
+    ctx.font = '800 11px system-ui, sans-serif';
+    ctx.fillStyle = '#fde047';
+    ctx.fillText(`强化 ${world.overloadActive.toFixed(1)}s`, pad + 124, 92);
+  } else if (ovReady) {
+    ctx.font = '800 11px system-ui, sans-serif';
+    ctx.fillStyle = '#ffd166';
+    ctx.fillText('[Q] READY', pad + 124, 92);
+  }
+  let leftY = 109;
+  // Core heat gauge when player carries heat_sink or critical_heat
+  if (player.build?.abilities.has('heat_sink') || player.build?.abilities.has('critical_heat')) {
+    const overheated = (player.build.overheatTimer || 0) > 0;
+    ctx.font = '700 11px system-ui, sans-serif';
+    ctx.fillStyle = overheated ? '#fb7185' : '#fb923c';
+    ctx.fillText(overheated ? '过热' : '热量', pad, leftY);
+    bar(ctx, pad + 42, leftY - 9, 76, 7, (player.build.heat || 0) / 100, overheated ? '#fb7185' : '#fb923c');
+    leftY += 17;
+  }
+  // Resonance pips (生态共鸣)
+  const resNeed = world.wave <= 4 ? 4 : 6;
+  const resHave = world.resonanceKinds?.length || 0;
+  if (resHave > 0 || world.resonanceBlooms > 0) {
+    ctx.font = '700 10.5px system-ui, sans-serif';
+    ctx.fillStyle = '#a5f3fc';
+    ctx.fillText(`共鸣 ${resHave}/${resNeed}`, pad, leftY);
+    for (let i = 0; i < resNeed; i++) {
+      ctx.fillStyle = i < resHave ? '#67e8f9' : 'rgba(148,163,184,0.35)';
+      ctx.beginPath();
+      ctx.arc(pad + 56 + i * 11, leftY - 4, 3.3, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    leftY += 17;
+  }
   if (world.combo >= 5) {
     ctx.font = '800 15px system-ui, sans-serif';
     ctx.fillStyle = '#ffd166';
-    ctx.fillText(`${world.combo} 连杀`, pad, 114);
+    ctx.fillText(`${world.combo} 连杀`, pad, leftY + 2);
   }
 
   // Top-center: Wave header + biome subtitle + centered boss bar.
@@ -110,14 +146,15 @@ export function drawHud(ctx, world) {
 
   if (world.boss && world.boss.hp > 0) {
     const boss = world.boss;
-    const bossW = Math.min(380, Math.max(180, width - 360));
+    const narrow = width < 600;
+    const bossW = narrow ? Math.max(150, width - 40) : Math.min(380, Math.max(180, width - 360));
     const baseName = (boss.bossName || 'THE HOLLOW BLOOM').toUpperCase();
     const phaseTag = boss.maxPhases ? ` · P${boss.phase || 1}/${boss.maxPhases}` : '';
     const stateTag = boss.action === 'shield' ? ' [SHIELD]'
       : boss.action === 'exposed' ? ' [CORE EXPOSED]'
       : boss.action === 'overheat' ? ' [OVERHEAT]'
       : boss.entranceTimer > 0 ? ' [INCOMING]' : '';
-    const bossTop = (world.mode === 'challenge' || world.mode === 'practice') ? 82 : 74;
+    const bossTop = narrow ? 116 : ((world.mode === 'challenge' || world.mode === 'practice') ? 82 : 74);
     ctx.textAlign = 'center';
     ctx.font = '700 12px system-ui, sans-serif';
     ctx.fillStyle = boss.action === 'exposed' || boss.action === 'overheat' ? '#fcd34d' : '#f0abfc';

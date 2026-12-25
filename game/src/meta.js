@@ -82,7 +82,7 @@ export function getStats() { return loadMeta(); }
 /** Record one finished run; returns newly unlocked achievement names. */
 export function recordRun(run) {
   const s = loadMeta();
-  s.runs += 1;
+  if (!run.skipRunCount) s.runs += 1;
   if (run.won) s.wins += 1;
   s.totalKills += run.kills || 0;
   s.bossKills += run.bossKills || 0;

@@ -3,10 +3,10 @@
 // with multi-phase state machines, entrance telegraphs, output windows, and
 // global cooldown gating so high-danger attacks never stack unfairly.
 
-import { rng } from './random.js?v=20261225k';
-import { sound } from './audio.js?v=20261225k';
-import { biomeIndexForWave, BOSS_BY_BIOME } from './config.js?v=20261225k';
-import { damagePlayer } from './player.js?v=20261225k';
+import { rng } from './random.js?v=20261225l';
+import { sound } from './audio.js?v=20261225l';
+import { biomeIndexForWave, BOSS_BY_BIOME, BOSS_BY_WAVE } from './config.js?v=20261225l';
+import { damagePlayer } from './player.js?v=20261225l';
 
 export const BOSS_SPECS = {
   'void-eye': {
@@ -122,7 +122,7 @@ export function spawnBoss(world, forcedKind = null) {
   const biomeIdx = biomeIndexForWave(Math.max(1, world.wave || 1));
   const bossKind = forcedKind && BOSS_SPECS[forcedKind]
     ? forcedKind
-    : BOSS_BY_BIOME[biomeIdx] || 'void-eye';
+    : BOSS_BY_WAVE[world.wave] || BOSS_BY_BIOME[biomeIdx] || 'void-eye';
   const spec = BOSS_SPECS[bossKind];
   const hp = bossHpForWave(bossKind, world.wave);
   const boss = {
@@ -182,26 +182,72 @@ function steer(enemy, targetX, targetY, dt, speedScale = 1) {
 export function updateEnemies(world, dt) {
   if (world.enemySlowTimer > 0) { world.enemySlowTimer = Math.max(0, world.enemySlowTimer - dt); dt *= 0.45; }
   const player = world.player;
+  const hasSpaceCompress = Boolean(player.build?.abilities.has('space_compress'));
+
+  // Clear transient per-tick links so dead/out-of-range shieldbearers & healers never linger forever.
+  for (const enemy of world.enemies) {
+    enemy.shieldedBy = null;
+    enemy._leeching = false;
+    enemy._healingTarget = null;
+    if (enemy._reflectFlash > 0) enemy._reflectFlash = Math.max(0, enemy._reflectFlash - dt);
+  }
+
   for (const enemy of world.enemies) {
     enemy.wobble += dt * 3;
     enemy.flash = Math.max(0, enemy.flash - dt * 6);
+    const distToPlayer = Math.hypot(player.x - enemy.x, player.y - enemy.y);
+    const frostMul = (enemy._slowTimer || 0) > 0 ? 0.65 : 1;
+    const compressMul = (hasSpaceCompress && distToPlayer < 210) ? 0.75 : 1;
+    const slowMul = frostMul * compressMul;
+
     if (enemy.isBoss) updateBoss(world, enemy, dt);
     else if (enemy.kind === 'drifter') {
-      steer(enemy, player.x, player.y, dt);
+      steer(enemy, player.x, player.y, dt, slowMul);
     } else if (enemy.kind === 'darter') {
-      const perpendicular = Math.sin(enemy.wobble * 2.2) * 0.9;
+      // 4-phase lunge cycle in live gameplay so Darter's charge/dash/brake/recover rig fires!
+      enemy._darterCycle = (enemy._darterCycle ?? rng.range(0, 1.65)) + dt;
+      const cyc = enemy._darterCycle % 1.65;
       const dx = player.x - enemy.x;
       const dy = player.y - enemy.y;
       const distance = Math.hypot(dx, dy) || 1;
-      enemy.vx = ((dx / distance) - (dy / distance) * perpendicular) * enemy.speed;
-      enemy.vy = ((dy / distance) + (dx / distance) * perpendicular) * enemy.speed;
+      if (distance < 340) {
+        if (cyc < 0.5) {
+          // Charge: aim at player and coil back slightly
+          enemy._darterAim = Math.atan2(dy, dx);
+          enemy._darterPhase = 'charge';
+          enemy.vx = -Math.cos(enemy._darterAim) * enemy.speed * 0.22 * slowMul;
+          enemy.vy = -Math.sin(enemy._darterAim) * enemy.speed * 0.22 * slowMul;
+        } else if (cyc < 0.75) {
+          // Dash: high-speed straight spear thrust
+          const a = enemy._darterAim ?? Math.atan2(dy, dx);
+          enemy._darterPhase = 'dash';
+          enemy.vx = Math.cos(a) * enemy.speed * 2.15 * slowMul;
+          enemy.vy = Math.sin(a) * enemy.speed * 2.15 * slowMul;
+        } else if (cyc < 1.05) {
+          // Brake: flare plates and decelerate
+          enemy._darterPhase = 'brake';
+          enemy.vx *= Math.exp(-dt * 8);
+          enemy.vy *= Math.exp(-dt * 8);
+        } else {
+          // Recover: weave back toward player
+          enemy._darterPhase = 'recover';
+          const perpendicular = Math.sin(enemy.wobble * 2.2) * 0.85;
+          enemy.vx = ((dx / distance) - (dy / distance) * perpendicular) * enemy.speed * 0.9 * slowMul;
+          enemy.vy = ((dy / distance) + (dx / distance) * perpendicular) * enemy.speed * 0.9 * slowMul;
+        }
+      } else {
+        enemy._darterPhase = 'idle';
+        const perpendicular = Math.sin(enemy.wobble * 2.2) * 0.9;
+        enemy.vx = ((dx / distance) - (dy / distance) * perpendicular) * enemy.speed * slowMul;
+        enemy.vy = ((dy / distance) + (dx / distance) * perpendicular) * enemy.speed * slowMul;
+      }
     } else if (enemy.kind === 'weaver') {
       const orbit = enemy.wobble * 0.55;
-      steer(enemy, player.x + Math.cos(orbit) * 130, player.y + Math.sin(orbit) * 130, dt);
+      steer(enemy, player.x + Math.cos(orbit) * 130, player.y + Math.sin(orbit) * 130, dt, slowMul);
     } else if (enemy.kind === 'spitter') {
-      const distance = Math.hypot(player.x - enemy.x, player.y - enemy.y);
-      if (distance > 300) steer(enemy, player.x, player.y, dt);
-      else if (distance < 210) steer(enemy, enemy.x * 2 - player.x, enemy.y * 2 - player.y, dt, 0.7);
+      const distance = distToPlayer;
+      if (distance > 300) steer(enemy, player.x, player.y, dt, slowMul);
+      else if (distance < 210) steer(enemy, enemy.x * 2 - player.x, enemy.y * 2 - player.y, dt, 0.7 * slowMul);
       else { enemy.vx *= 0.9; enemy.vy *= 0.9; }
       enemy.fireTimer -= dt;
       if (enemy.fireTimer <= 0 && distance < 430) {
@@ -210,68 +256,151 @@ export function updateEnemies(world, dt) {
         world.enemyBullets.push({
           x: enemy.x, y: enemy.y,
           vx: Math.cos(angle) * 215, vy: Math.sin(angle) * 215,
-          radius: 6, damage: 9, life: 3.4, source: '毒囊兽 毒弹',
+          radius: 6, damage: 9, life: 3.4, source: '毒囊兽 毒弹', owner: enemy,
         });
       }
     } else if (enemy.kind === 'brute') {
-      steer(enemy, player.x, player.y, dt);
+      steer(enemy, player.x, player.y, dt, slowMul);
     } else if (enemy.kind === 'rooter') {
-      const distance = Math.hypot(player.x - enemy.x, player.y - enemy.y);
-      if (distance > 260) steer(enemy, player.x, player.y, dt);
-      else {
-        enemy.vx *= 0.8; enemy.vy *= 0.8;
+      const distance = distToPlayer;
+      if (distance > 270) {
+        enemy._rooted = false;
+        steer(enemy, player.x, player.y, dt, slowMul);
+      } else {
+        // Anchors in place and spawns path-blocking root snares + thorn volleys.
+        enemy._rooted = true;
+        enemy.vx *= 0.75; enemy.vy *= 0.75;
         enemy.fireTimer -= dt;
+        enemy._rootTimer = (enemy._rootTimer ?? 1.4) - dt;
+        if (enemy._rootTimer <= 0) {
+          enemy._rootTimer = 3.6;
+          const hazards = (world.hazards ??= []);
+          const owned = hazards.filter((h) => h.kind === 'root-snare' && h.owner === enemy && h.phase !== 'fade');
+          if (owned.length < 2) {
+            const ang = Math.atan2(player.y - enemy.y, player.x - enemy.x) + rng.range(-0.45, 0.45);
+            const dist = Math.min(Math.max(70, distance * 0.65), 170);
+            const pt = clampPos(world, enemy.x + Math.cos(ang) * dist, enemy.y + Math.sin(ang) * dist, 56);
+            hazards.push({
+              kind: 'root-snare',
+              owner: enemy,
+              x: pt.x, y: pt.y,
+              r: 48,
+              damage: 8,
+              timer: 0.55,
+              maxTimer: 0.55,
+              activeDuration: 4.5,
+              hitCd: 0,
+              phase: 'telegraph',
+            });
+          }
+        }
         if (enemy.fireTimer <= 0) {
           enemy.fireTimer = 2.8;
           for (let i = -1; i <= 1; i++) {
             const angle = Math.atan2(player.y - enemy.y, player.x - enemy.x) + i * 0.22;
-            world.enemyBullets.push({ x: enemy.x, y: enemy.y, vx: Math.cos(angle) * 185, vy: Math.sin(angle) * 185, radius: 6, damage: 9, life: 3.6, source: '扎根者 荆棘弹' });
+            world.enemyBullets.push({
+              x: enemy.x, y: enemy.y, vx: Math.cos(angle) * 185, vy: Math.sin(angle) * 185,
+              radius: 6, damage: 9, life: 3.6, source: '扎根者 荆棘弹', owner: enemy,
+            });
           }
         }
       }
     } else if (enemy.kind === 'prism') {
       const orbit = enemy.wobble * 0.4;
-      steer(enemy, player.x + Math.cos(orbit) * 240, player.y + Math.sin(orbit) * 240, dt);
+      steer(enemy, player.x + Math.cos(orbit) * 240, player.y + Math.sin(orbit) * 240, dt, slowMul);
+      // Slowly tracks player with its reflective crystal facet (player can flank or use laser).
+      const targetFace = Math.atan2(player.y - enemy.y, player.x - enemy.x);
+      if (enemy._faceAngle === undefined) enemy._faceAngle = targetFace;
+      else {
+        const diff = angleDiff(targetFace, enemy._faceAngle);
+        const step = Math.sign(diff) * Math.min(Math.abs(diff), 1.4 * dt);
+        enemy._faceAngle += step;
+      }
       enemy.fireTimer -= dt;
       if (enemy.fireTimer <= 0) {
         enemy.fireTimer = 3.2;
         const angle = Math.atan2(player.y - enemy.y, player.x - enemy.x);
         for (let i = 0; i < 5; i++) {
           const a = angle + (i - 2) * 0.16;
-          world.enemyBullets.push({ x: enemy.x, y: enemy.y, vx: Math.cos(a) * 240, vy: Math.sin(a) * 240, radius: 5, damage: 8, life: 3, source: '棱镜体 折射弹' });
+          world.enemyBullets.push({
+            x: enemy.x, y: enemy.y, vx: Math.cos(a) * 240, vy: Math.sin(a) * 240,
+            radius: 5, damage: 8, life: 3, source: '棱镜体 折射弹', owner: enemy,
+          });
         }
       }
     } else if (enemy.kind === 'siphon') {
-      steer(enemy, player.x, player.y, dt, 1 + Math.sin(enemy.wobble * 3) * 0.25);
+      steer(enemy, player.x, player.y, dt, (1 + Math.sin(enemy.wobble * 3) * 0.25) * slowMul);
+      // Latch & leech HP when close; player dashing breaks the tether.
+      const leechRange = enemy.radius + player.radius + 54;
+      if (!player.dead && player.dashTime <= 0 && distToPlayer <= leechRange) {
+        enemy._leeching = true;
+        enemy._leechTimer = (enemy._leechTimer || 0) + dt;
+        if (enemy._leechTimer >= 0.45) {
+          enemy._leechTimer = 0;
+          const hurtOk = damagePlayer(player, 4, world, Math.atan2(enemy.y - player.y, enemy.x - player.x), '吸血体 吸取');
+          if (hurtOk) {
+            const heal = 6;
+            enemy.hp = Math.min(enemy.maxHp, enemy.hp + heal);
+            world.addFloater?.(enemy.x, enemy.y - enemy.radius - 10, `+${heal}`, '#f472b6');
+          }
+        }
+      } else {
+        enemy._leechTimer = 0;
+      }
     } else if (enemy.kind === 'splitter') {
-      steer(enemy, player.x, player.y, dt);
+      steer(enemy, player.x, player.y, dt, slowMul);
     } else if (enemy.kind === 'shieldbearer') {
-      // Stays between player and the pack centroid, shielding allies behind.
-      steer(enemy, player.x, player.y, dt, 0.85);
+      // Stays between player and allies, projecting a live shield link to nearby companions.
+      steer(enemy, player.x, player.y, dt, 0.85 * slowMul);
       for (const ally of world.enemies) {
-        if (ally !== enemy && Math.hypot(ally.x - enemy.x, ally.y - enemy.y) < 120) ally.shieldedBy = enemy;
+        if (ally !== enemy && ally.hp > 0 && Math.hypot(ally.x - enemy.x, ally.y - enemy.y) < 135) {
+          ally.shieldedBy = enemy;
+        }
       }
     } else if (enemy.kind === 'healer') {
-      let wounded = null, worst = 0.75;
+      let wounded = null, worst = 0.85;
       for (const ally of world.enemies) {
-        if (ally !== enemy && !ally.isBoss && ally.hp / ally.maxHp < worst) { worst = ally.hp / ally.maxHp; wounded = ally; }
+        if (ally !== enemy && !ally.isBoss && ally.hp > 0 && ally.hp / ally.maxHp < worst) {
+          worst = ally.hp / ally.maxHp;
+          wounded = ally;
+        }
       }
       if (wounded) {
         const d = Math.hypot(wounded.x - enemy.x, wounded.y - enemy.y);
-        if (d > 90) steer(enemy, wounded.x, wounded.y, dt);
-        else { enemy.vx *= 0.85; enemy.vy *= 0.85; wounded.hp = Math.min(wounded.maxHp, wounded.hp + 9 * dt); }
-      } else steer(enemy, enemy.x * 2 - player.x, enemy.y * 2 - player.y, dt, 0.8);
+        if (d > 110) steer(enemy, wounded.x, wounded.y, dt, slowMul);
+        else {
+          enemy.vx *= 0.85; enemy.vy *= 0.85;
+          wounded.hp = Math.min(wounded.maxHp, wounded.hp + 9 * dt);
+          enemy._healingTarget = wounded;
+        }
+      } else steer(enemy, enemy.x * 2 - player.x, enemy.y * 2 - player.y, dt, 0.8 * slowMul);
     } else if (enemy.kind === 'sniper') {
-      const distance = Math.hypot(player.x - enemy.x, player.y - enemy.y);
-      if (distance < 380) steer(enemy, enemy.x * 2 - player.x, enemy.y * 2 - player.y, dt);
-      else if (distance > 520) steer(enemy, player.x, player.y, dt);
+      const distance = distToPlayer;
+      if (distance < 380) steer(enemy, enemy.x * 2 - player.x, enemy.y * 2 - player.y, dt, slowMul);
+      else if (distance > 520) steer(enemy, player.x, player.y, dt, slowMul);
       else { enemy.vx *= 0.85; enemy.vy *= 0.85; }
       enemy.fireTimer -= dt;
-      if (enemy.fireTimer <= 0 && distance < 640) {
+      // 0.95s red laser telegraph before firing (freezes final aim in last 0.28s for fair sideways dodge).
+      if (distance < 660 && enemy.fireTimer <= 0.95) {
+        enemy._sniperCharging = true;
+        enemy._sniperProgress = Math.max(0, Math.min(1, 1 - enemy.fireTimer / 0.95));
+        if (enemy.fireTimer > 0.28 || enemy._sniperAngle === undefined) {
+          const lead = 0.35;
+          enemy._sniperAngle = Math.atan2(player.y + player.vy * lead - enemy.y, player.x + player.vx * lead - enemy.x);
+        }
+      } else {
+        enemy._sniperCharging = false;
+        enemy._sniperProgress = 0;
+      }
+      if (enemy.fireTimer <= 0 && distance < 660) {
         enemy.fireTimer = 3.4;
-        const lead = 0.45;
-        const angle = Math.atan2(player.y + player.vy * lead - enemy.y, player.x + player.vx * lead - enemy.x);
-        world.enemyBullets.push({ x: enemy.x, y: enemy.y, vx: Math.cos(angle) * 430, vy: Math.sin(angle) * 430, radius: 5, damage: 14, life: 2.2, source: '狙击体 狙击弹' });
+        const angle = enemy._sniperAngle ?? Math.atan2(player.y - enemy.y, player.x - enemy.x);
+        enemy._sniperCharging = false;
+        enemy._sniperProgress = 0;
+        world.enemyBullets.push({
+          x: enemy.x, y: enemy.y, vx: Math.cos(angle) * 430, vy: Math.sin(angle) * 430,
+          radius: 5, damage: 14, life: 2.2, source: '狙击体 狙击弹', owner: enemy,
+        });
       }
     }
     // Separation: avoid stacking into one blob.
@@ -1013,10 +1142,12 @@ function updateBoss(world, boss, dt) {
 export function damageEnemy(world, enemy, amount, angle, knockback = 130) {
   let dealt = 0;
   if (enemy.shieldHp > 0) {
+    const prevShield = enemy.shieldHp;
     const absorbed = Math.min(enemy.shieldHp, amount);
     enemy.shieldHp -= absorbed;
     dealt += absorbed;
     amount -= absorbed;
+    if (prevShield > 0 && enemy.shieldHp <= 0) sound.shieldBreak?.();
     if (amount <= 0) {
       if (world?.stats) world.stats.damageDealt += dealt;
       enemy.flash = 0.6;

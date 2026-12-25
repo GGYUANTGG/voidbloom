@@ -2,17 +2,17 @@
 // spawning, kills and their rewards, experience shards, hearts, collisions
 // and the win/lose edges of a run. Rendering and input live elsewhere.
 
-import { RUN, STORAGE_KEY, isBossWave, enemyHpScale, biomeForWave, biomeIndexForWave } from './config.js?v=20261225k';
+import { RUN, STORAGE_KEY, isBossWave, enemyHpScale, biomeForWave, biomeIndexForWave } from './config.js?v=20261225l';
 export { isBossWave, enemyHpScale, biomeForWave, biomeIndexForWave };
-import { ParticleField } from './particles.js?v=20261225k';
-import { createPlayer, updatePlayer, damagePlayer, playerMagnet } from './player.js?v=20261225k';
-import { spawnEnemy, spawnBoss, updateEnemies } from './enemies.js?v=20261225k';
-import { updateWeapons, updateBullets, giveWeapon } from './weapons.js?v=20261225k';
-import { rng } from './random.js?v=20261225k';
-import { sound } from './audio.js?v=20261225k';
-import { updateBuild, SCHOOLS, FUSIONS, evolutionStage, EVOLUTION_NAMES } from './builds.js?v=20261225k';
-import { recordRun, CODEX_ENEMIES } from './meta.js?v=20261225k';
-import { createTutorialState, updateTutorial } from './tutorial.js?v=20261225k';
+import { ParticleField } from './particles.js?v=20261225l';
+import { createPlayer, updatePlayer, damagePlayer, playerMagnet } from './player.js?v=20261225l';
+import { spawnEnemy, spawnBoss, updateEnemies, damageEnemy } from './enemies.js?v=20261225l';
+import { updateWeapons, updateBullets, giveWeapon, COMBAT_FEEL } from './weapons.js?v=20261225l';
+import { rng } from './random.js?v=20261225l';
+import { sound } from './audio.js?v=20261225l';
+import { updateBuild, SCHOOLS, FUSIONS, evolutionStage, EVOLUTION_NAMES, healPlayer } from './builds.js?v=20261225l';
+import { recordRun, CODEX_ENEMIES } from './meta.js?v=20261225l';
+import { createTutorialState, updateTutorial } from './tutorial.js?v=20261225l';
 
 const ENEMY_NAMES = Object.fromEntries(CODEX_ENEMIES.map(([id, name]) => [id, name]));
 const BOSS_NAMES = {
@@ -75,6 +75,10 @@ export function createWorld(width, height) {
     zaps: [],
     floaters: [],
     hazards: [],
+    spawnWarnings: [],
+    voltTrails: [],
+    fireTrails: [],
+    spaceRifts: [],
     hazardTimer: 2.4,
     particles: new ParticleField(),
     ambient: [],
@@ -127,7 +131,7 @@ export function createWorld(width, height) {
       }
     },
 
-    killEnemy(enemy) {
+    killEnemy(enemy, hitAngle = 0) {
       if (enemy.hp > 0) return;
       const index = this.enemies.indexOf(enemy);
       if (index === -1) return;
@@ -135,17 +139,26 @@ export function createWorld(width, height) {
       this.kills += 1;
       this.combo += 1; this.comboTimer = 3;
       this.bestCombo = Math.max(this.bestCombo, this.combo);
-      // 生态共鸣 (original mechanic): killing 6 different species in one
-      // unbroken streak makes the battlefield bloom back at you.
+      // 生态共鸣 (original mechanic): killing distinct species in one unbroken
+      // streak makes the battlefield bloom back at you (4 in early waves, 6 in waves 5+).
+      const resonanceNeed = this.wave <= 4 ? 4 : 6;
       if (!enemy.isBoss && enemy.kind) {
         if (!this.resonanceKinds.includes(enemy.kind)) this.resonanceKinds.push(enemy.kind);
-        if (this.resonanceKinds.length >= 6) {
+        if (this.resonanceKinds.length >= resonanceNeed) {
           this.resonanceKinds = [];
           this.resonanceBlooms += 1;
           this.enemySlowTimer = 2.5;
-          this.player.hp = Math.min(this.player.maxHp, this.player.hp + 8);
-          for (const shard of this.shards || []) { shard.vx = (this.player.x - shard.x) * 3; shard.vy = (this.player.y - shard.y) * 3; }
+          healPlayer(this.player, 8);
+          for (const shard of this.shards || []) {
+            shard.homingToPlayer = true;
+          }
           this.addFloater?.(this.player.x, this.player.y - 40, '生态共鸣!', '#a5f3fc');
+          if (!this.fxOff && this.particles) {
+            this.particles.spawn({
+              x: this.player.x, y: this.player.y, life: 0.45, size: 24, endSize: 280,
+              width: 3.5, kind: 'ring', color: '#a5f3fc', additive: true,
+            });
+          }
           sound.fusion?.();
         }
       }
@@ -160,10 +173,9 @@ export function createWorld(width, height) {
         this.enemiesSeen[enemy.kind] = 1;
       }
       if (this.player.build?.abilities.has('siphon')) {
-        this.player.hp = Math.min(this.player.maxHp, this.player.hp + 1);
+        healPlayer(this.player, 1);
       }
-      const sprite = enemy.isBoss ? 'boss' : enemy.sprite;
-      // body disassembly: painted parts fly apart, spin and dissolve
+      // Body disassembly: painted parts fly apart, spin and dissolve
       const partCount = enemy.isBoss ? 14 : enemy.kind === 'brute' ? 9 : 6;
       for (let i = 0; i < partCount; i++) {
         const a = (i / partCount) * Math.PI * 2 + rng.range(-0.3, 0.3);
@@ -175,14 +187,25 @@ export function createWorld(width, height) {
           sector: i, sectors: partCount, life: rng.range(0.55, 0.95), maxLife: 0.95,
         });
       }
-      this.particles.burst(enemy.x, enemy.y, {
-        count: enemy.isBoss ? 70 : enemy.kind === 'brute' ? 30 : 14,
-        color: sprite, speed: enemy.isBoss ? 380 : 240, size: enemy.isBoss ? 22 : 14,
-      });
-      if (enemy.isBoss || enemy.kind === 'brute') {
+      // Unified single material death burst + scaled shake + 30-50ms hitstop on brute/boss only.
+      if (!this.fxOff && this.particles && typeof this.particles.deathByMaterial === 'function') {
+        this.particles.deathByMaterial(
+          enemy.x, enemy.y,
+          enemy.isBoss ? 'boss' : enemy.kind,
+          enemy.radius,
+          hitAngle,
+        );
+      }
+      if (enemy.isBoss) {
         sound.explode();
-        this.shake = Math.min(18, this.shake + (enemy.isBoss ? 14 : 7));
-        this.hitStop = Math.max(this.hitStop, enemy.isBoss ? 0.22 : 0.07);
+        this.shake = Math.min(COMBAT_FEEL.shakeCap, (this.shake || 0) + COMBAT_FEEL.shakeBossKill);
+        this.hitStop = Math.max(this.hitStop || 0, COMBAT_FEEL.hitStopBoss);
+      } else if (enemy.kind === 'brute') {
+        sound.explode();
+        this.shake = Math.min(COMBAT_FEEL.shakeCap, (this.shake || 0) + COMBAT_FEEL.shakeBruteKill);
+        this.hitStop = Math.max(this.hitStop || 0, COMBAT_FEEL.hitStopBrute);
+      } else if ((this.shake || 0) < COMBAT_FEEL.shakeKillCap) {
+        this.shake = Math.min(COMBAT_FEEL.shakeKillCap, (this.shake || 0) + COMBAT_FEEL.shakeKill);
       }
       let remaining = enemy.xp;
       while (remaining > 0) {
@@ -201,22 +224,45 @@ export function createWorld(width, height) {
         spawnEnemy(this, 'darter', enemy.x - 18, enemy.y, splitScale);
         spawnEnemy(this, 'darter', enemy.x + 18, enemy.y, splitScale);
       }
+      if (enemy.kind === 'rooter') {
+        for (const h of this.hazards || []) {
+          if (h.kind === 'root-snare' && h.owner === enemy && h.phase !== 'fade') {
+            h.phase = 'fade'; h.timer = 0.3; h.maxTimer = 0.3;
+          }
+        }
+      }
       if (enemy.kind === 'splitter' && !enemy.splitChild) {
+        // Matches Codex: splits into 2 smaller splitters.
         const splitScale = enemyHpScale(this.wave) * 0.6;
-        for (let i = 0; i < 3; i++) {
-          const child = spawnEnemy(this, 'splitter', enemy.x + (i - 1) * 22, enemy.y + (i % 2) * 18, splitScale);
+        for (let i = 0; i < 2; i++) {
+          const offset = i === 0 ? -20 : 20;
+          const child = spawnEnemy(this, 'splitter', enemy.x + offset, enemy.y + (i === 0 ? -8 : 8), splitScale);
           child.splitChild = true;
-          child.radius = 10;
+          child.radius = 11;
         }
       }
       if (enemy.elite === 'explosive') {
         const p = this.player;
-        if (Math.hypot(p.x - enemy.x, p.y - enemy.y) < 110) {
+        const blastR = 115;
+        if (!this.fxOff && this.particles) {
+          this.particles.spawn({
+            x: enemy.x, y: enemy.y, life: 0.34, size: 16, endSize: blastR,
+            width: 4, kind: 'ring', color: '#fb923c', additive: true,
+          });
+        }
+        sound.explode();
+        if (!p.dead && Math.hypot(p.x - enemy.x, p.y - enemy.y) < blastR + p.radius) {
+          damagePlayer(p, 18, this, Math.atan2(enemy.y - p.y, enemy.x - p.x), '自爆精英 爆炸');
+          this.addFloater(enemy.x, enemy.y - 30, '自爆 -18!', '#fb923c');
+        } else {
           this.addFloater(enemy.x, enemy.y - 30, '爆炸!', '#fb923c');
         }
         for (let i = 0; i < 8; i++) {
           const a = (i / 8) * Math.PI * 2;
-          this.enemyBullets.push({ x: enemy.x, y: enemy.y, vx: Math.cos(a) * 200, vy: Math.sin(a) * 200, radius: 6, damage: 10, life: 1.6, source: '自爆精英 破片' });
+          this.enemyBullets.push({
+            x: enemy.x, y: enemy.y, vx: Math.cos(a) * 200, vy: Math.sin(a) * 200,
+            radius: 6, damage: 10, life: 1.6, source: '自爆精英 破片',
+          });
         }
       }
       if (!enemy.isBoss && rng.chance(0.035)) {
@@ -232,31 +278,52 @@ export function createWorld(width, height) {
           }
         }
         if (!this.endless && this.wave >= RUN.finalWave) this.finishRun(true);
-        else this.banner = { text: 'The Bloom recoils…', sub: 'Wave cleared', life: 2.2 };
+        else {
+          const sub = this.enemies.length > 0 ? '清除剩余敌人以进入下一波' : 'Wave cleared';
+          this.banner = { text: 'The Bloom recoils…', sub, life: 2.2 };
+        }
       }
     },
 
     releaseOverload() {
       if (this.overload < 100 || this.state !== 'playing') return false;
       this.overload = 0;
-      this.overloadActive = 3;
+      this.overloadActive = 3.0;
       const p = this.player;
+      const hasSupernova = Boolean(p.build?.abilities.has('supernova'));
+      const radius = hasSupernova ? 340 * 1.6 : 340;
+      const dmgMul = hasSupernova ? 1.6 : 1;
       this.enemyBullets.length = 0;
       for (const enemy of [...this.enemies]) {
+        if (enemy.hp <= 0) continue;
         const d = Math.hypot(enemy.x - p.x, enemy.y - p.y);
-        if (d < 340) {
+        if (d < radius + enemy.radius) {
           const a = Math.atan2(enemy.y - p.y, enemy.x - p.x);
-          const dmg = enemy.isBoss ? 120 : 90;
-          enemy.hp -= dmg;
-          if (this.stats) this.stats.damageDealt += dmg;
-          enemy.knockX += Math.cos(a) * 520;
-          enemy.knockY += Math.sin(a) * 520;
-          if (enemy.hp <= 0) this.killEnemy(enemy);
+          const dmg = (enemy.isBoss ? 120 : 90) * dmgMul;
+          const killed = damageEnemy(this, enemy, dmg, a, 520);
+          this.addFloater(enemy.x, enemy.y - enemy.radius - 8, `${Math.round(dmg)}`, hasSupernova ? '#fb923c' : '#fde047');
+          if (killed) this.killEnemy(enemy, a);
         }
       }
-      this.particles.burst(p.x, p.y, { count: 90, color: 'player', speed: 520, size: 20 });
-      this.shake = Math.min(18, this.shake + 10);
-      this.banner = { text: '过载绽放', sub: 'OVERLOAD BLOOM', life: 1.4 };
+      if (!this.fxOff && this.particles) {
+        this.particles.burst(p.x, p.y, {
+          count: hasSupernova ? 110 : 80,
+          color: hasSupernova ? 'brute' : 'player',
+          speed: hasSupernova ? 620 : 520,
+          size: hasSupernova ? 24 : 20,
+        });
+        this.particles.spawn({
+          x: p.x, y: p.y, life: 0.42, size: 28, endSize: radius,
+          width: hasSupernova ? 6 : 4, kind: 'ring',
+          color: hasSupernova ? '#fb923c' : '#f0abfc', additive: true,
+        });
+      }
+      this.shake = Math.min(COMBAT_FEEL.shakeCap, (this.shake || 0) + 10);
+      this.banner = {
+        text: hasSupernova ? '超新星过载' : '过载绽放',
+        sub: hasSupernova ? 'SUPERNOVA BLOOM' : 'OVERLOAD BLOOM',
+        life: 1.4,
+      };
       updateTutorial(this, 0, 'overload');
       sound.explode();
       return true;
@@ -267,14 +334,9 @@ export function createWorld(width, height) {
       this.buildSummary = formatBuildSummary(this.player);
       if (this.mode === 'practice') {
         this.newlyUnlocked = [];
-        if (!won) {
-          this.practiceDied = true;
-          this.state = 'title';
-          sound.defeat();
-          return;
-        }
-        this.state = 'win';
-        sound.victory();
+        this.state = won ? 'win' : 'over';
+        if (won) sound.victory();
+        else sound.defeat();
         return;
       }
       this.state = won ? 'win' : 'over';
@@ -290,6 +352,7 @@ export function createWorld(width, height) {
         this.newlyUnlocked = recordRun({
           won: Boolean(won),
           endless: Boolean(this.endless),
+          skipRunCount: Boolean(this._endlessContinuation),
           kills: Math.max(0, this.kills - snap.kills),
           bossKills: Math.max(0, (this.bossKills || 0) - snap.bossKills),
           bossesSeen: Object.keys(this.bossesSeen || {}),
@@ -356,6 +419,10 @@ export function startRun(world, options = {}) {
   world.zaps = [];
   world.floaters = [];
   world.hazards = [];
+  world.spawnWarnings = [];
+  world.voltTrails = [];
+  world.fireTrails = [];
+  world.spaceRifts = [];
   world.hazardTimer = 2.4;
   world.particles.clear();
   world.wave = 0;
@@ -368,7 +435,8 @@ export function startRun(world, options = {}) {
   world.combo = 0; world.comboTimer = 0; world.bestCombo = 0;
   world.overload = 0; world.overloadActive = 0; world.grazes = 0; world.perfectDashes = 0;
   world.resonanceKinds = []; world.resonanceBlooms = 0; world.enemySlowTimer = 0;
-  world.hurtTimer = 0; world.hitStop = 0; world.shake = 0;
+  world.hurtAngle = 0; world.hurtTimer = 0; world.hitStop = 0; world.shake = 0;
+  world._endlessContinuation = false;
   world.muzzleFlash = null; world.petalCharge = 0; world.firing = false; world.justFired = false;
   world.stats = { damageDealt: 0, damageTaken: 0, shotsFired: 0, killsByKind: {}, deathCause: null, levelUps: 0 };
   world.runRecorded = false;
@@ -417,9 +485,12 @@ export function startRun(world, options = {}) {
 
 export function beginWave(world, wave) {
   world.wave = wave;
+  const biomeIdx = biomeIndexForWave(wave);
   const biome = biomeForWave(wave);
+  sound.setBiome?.(biomeIdx);
   const bossWave = isBossWave(wave, world.endless);
   world.hazards = [];
+  world.spawnWarnings = [];
   world.hazardTimer = 2.4;
   world.spawnQueue = [];
   let sub = biome.name;
@@ -471,7 +542,9 @@ function spawnFromEdge(world, kind) {
   const hpScale = enemyHpScale(world.wave);
   const elite = world.wave >= 4 && rng.chance(0.07)
     ? rng.pick(['swift', 'armored', 'vampiric', 'explosive', 'shielded', 'giant']) : null;
-  spawnEnemy(world, kind, x, y, hpScale, elite);
+  // 0.6s edge-spawn warning ring so enemies never pop silently onto the player.
+  world.spawnWarnings = world.spawnWarnings || [];
+  world.spawnWarnings.push({ kind, x, y, hpScale, elite, timer: 0.6, maxTimer: 0.6 });
 }
 
 export function updateWorld(world, input, dt) {
@@ -483,13 +556,24 @@ export function updateWorld(world, input, dt) {
   world.runTime += dt;
   const player = world.player;
 
+  if (world.spawnWarnings && world.spawnWarnings.length > 0) {
+    for (let i = world.spawnWarnings.length - 1; i >= 0; i--) {
+      const w = world.spawnWarnings[i];
+      w.timer -= dt;
+      if (w.timer <= 0) {
+        world.spawnWarnings.splice(i, 1);
+        spawnEnemy(world, w.kind, w.x, w.y, w.hpScale, w.elite);
+      }
+    }
+  }
+
   if (world.spawnQueue.length > 0) {
     world.spawnTimer -= dt;
     if (world.spawnTimer <= 0) {
       world.spawnTimer = Math.max(0.34, 1.05 - world.wave * 0.06);
       spawnFromEdge(world, world.spawnQueue.shift());
     }
-  } else if (world.enemies.length === 0 && world.state === 'playing') {
+  } else if (world.enemies.length === 0 && (!world.spawnWarnings || world.spawnWarnings.length === 0) && world.state === 'playing') {
     world.breather += dt;
     if (world.breather > RUN.waveBreather) {
       if (!world.endless && world.wave >= RUN.finalWave) world.finishRun(true);
@@ -524,6 +608,11 @@ export function updateWorld(world, input, dt) {
       if (damagePlayer(player, enemy.damage, world, Math.atan2(enemy.y - player.y, enemy.x - player.x), `${enemyDisplayName(enemy)} 撞击`)) {
         enemy.knockX -= (player.x - enemy.x) * 4;
         enemy.knockY -= (player.y - enemy.y) * 4;
+        if (enemy.elite === 'vampiric' && enemy.hp > 0) {
+          const heal = Math.max(6, Math.round(enemy.maxHp * 0.15));
+          enemy.hp = Math.min(enemy.maxHp, enemy.hp + heal);
+          world.addFloater(enemy.x, enemy.y - enemy.radius - 10, `+${heal} 吸血`, '#f43f5e');
+        }
       }
       if (player.dead) {
         world.particles.burst(player.x, player.y, { count: 60, color: 'player', speed: 340, size: 18 });
@@ -539,20 +628,27 @@ export function updateWorld(world, input, dt) {
     if (!bullet.grazed && bd < bullet.radius + player.radius + 26 && bd >= bullet.radius + player.radius - 2) {
       bullet.grazed = true;
       world.grazes += 1;
-      world.overload = Math.min(100, world.overload + 4);
-      world.addFloater(player.x, player.y - 30, '擦弹 +4', '#7df9ff');
+      const grazeGain = player.build?.abilities.has('event_horizon') ? 8 : 4;
+      world.overload = Math.min(100, world.overload + grazeGain);
+      world.addFloater(player.x, player.y - 30, `擦弹 +${grazeGain}`, '#7df9ff');
     }
     if (bd < bullet.radius + player.radius - 2) {
-      if (player.dashTime > 0 && !bullet.perfectCounted && world._perfectDashAt !== player.dashCooldown) {
+      // Perfect dash: strictly once per dash (player.dashPerfectUsed) and 50% CD refund (min 0.45s) to prevent infinite dash chaining.
+      if (player.dashTime > 0 && !player.dashPerfectUsed && !bullet.perfectCounted) {
         bullet.perfectCounted = true;
-        world._perfectDashAt = player.dashCooldown;
+        player.dashPerfectUsed = true;
         world.perfectDashes += 1;
         world.overload = Math.min(100, world.overload + 12);
-        player.dashCooldown = 0;
+        player.dashCooldown = Math.max(0.45, player.dashCooldown * 0.5);
         world.addFloater(player.x, player.y - 42, '完美冲刺!', '#ffd166');
       }
       world.enemyBullets.splice(i, 1);
-      damagePlayer(player, bullet.damage, world, Math.atan2(-bullet.vy, -bullet.vx), bullet.source || '敌方弹幕');
+      const hurtOk = damagePlayer(player, bullet.damage, world, Math.atan2(-bullet.vy, -bullet.vx), bullet.source || '敌方弹幕');
+      if (hurtOk && bullet.owner && bullet.owner.elite === 'vampiric' && bullet.owner.hp > 0) {
+        const heal = Math.max(6, Math.round(bullet.owner.maxHp * 0.15));
+        bullet.owner.hp = Math.min(bullet.owner.maxHp, bullet.owner.hp + heal);
+        world.addFloater(bullet.owner.x, bullet.owner.y - bullet.owner.radius - 10, `+${heal} 吸血`, '#f43f5e');
+      }
       if (player.dead) {
         world.particles.burst(player.x, player.y, { count: 60, color: 'player', speed: 340, size: 18 });
         world.finishRun(false);
@@ -567,13 +663,19 @@ export function updateWorld(world, input, dt) {
     const dx = player.x - shard.x;
     const dy = player.y - shard.y;
     const distance = Math.hypot(dx, dy) || 1;
-    if (distance < magnet) {
+    if (shard.homingToPlayer) {
+      shard.vx = (dx / distance) * 580;
+      shard.vy = (dy / distance) * 580;
+    } else if (distance < magnet) {
       const pull = 620 * (1 - distance / (magnet + 40));
       shard.vx += (dx / distance) * pull * dt * 4;
       shard.vy += (dy / distance) * pull * dt * 4;
+      shard.vx *= Math.max(0, 1 - 3.2 * dt);
+      shard.vy *= Math.max(0, 1 - 3.2 * dt);
+    } else {
+      shard.vx *= Math.max(0, 1 - 3.2 * dt);
+      shard.vy *= Math.max(0, 1 - 3.2 * dt);
     }
-    shard.vx *= Math.max(0, 1 - 3.2 * dt);
-    shard.vy *= Math.max(0, 1 - 3.2 * dt);
     shard.x += shard.vx * dt;
     shard.y += shard.vy * dt;
     if (distance < player.radius + 12) {
@@ -588,8 +690,10 @@ export function updateWorld(world, input, dt) {
     pickup.bob += dt * 3;
     if (Math.hypot(pickup.x - player.x, pickup.y - player.y) < player.radius + 16) {
       world.pickups.splice(i, 1);
-      player.hp = Math.min(player.maxHp, player.hp + 22);
-      world.addFloater(player.x, player.y - 26, '+22', '#86efac');
+      // Siphon ability cost: heart pickups restore 30% less HP (15 vs 22).
+      const healAmt = player.build?.abilities.has('siphon') ? 15 : 22;
+      healPlayer(player, healAmt);
+      world.addFloater(player.x, player.y - 26, `+${healAmt}`, '#86efac');
       sound.pickup();
     }
   }
@@ -611,7 +715,13 @@ export function updateWorld(world, input, dt) {
     if (world.banner.life <= 0) world.banner = null;
   }
   world.shake = Math.max(0, world.shake - dt * 30);
-  if (world.comboTimer > 0) { world.comboTimer -= dt; if (world.comboTimer <= 0) world.combo = 0; }
+  if (world.comboTimer > 0) {
+    world.comboTimer -= dt;
+    if (world.comboTimer <= 0) {
+      world.combo = 0;
+      world.resonanceKinds = [];
+    }
+  }
   if (world.overloadActive > 0) world.overloadActive = Math.max(0, world.overloadActive - dt);
   if (world.hurtTimer > 0) world.hurtTimer = Math.max(0, world.hurtTimer - dt);
 }
@@ -745,16 +855,29 @@ export function updateHazards(world, dt) {
     }
 
     // Active phase effects.
-    if (h.kind === 'bloom-ring') {
+    if (h.kind === 'root-snare') {
+      if (!player.dead && player.dashTime <= 0) {
+        const dist = Math.hypot(player.x - h.x, player.y - h.y);
+        if (dist < h.r + player.radius * 0.4) {
+          player.rootSlowTimer = Math.max(player.rootSlowTimer || 0, 0.35);
+          h.hitCd = (h.hitCd || 0) - dt;
+          if (h.hitCd <= 0) {
+            h.hitCd = 0.85;
+            damagePlayer(player, h.damage || 8, world, Math.atan2(h.y - player.y, h.x - player.x), '扎根者 根须缠绕');
+          }
+        }
+      }
+    } else if (h.kind === 'bloom-ring') {
       if (!player.dead && Math.hypot(player.x - h.x, player.y - h.y) <= h.r + player.radius * 0.3) {
         h.healTick = (h.healTick ?? 0.25) - dt;
         if (h.healTick <= 0) {
           h.healTick = 0.5;
-          if (player.hp < player.maxHp) {
-            const gain = Math.min(3, player.maxHp - player.hp);
-            player.hp += gain;
-            world.addFloater(player.x, player.y - 26, `+${Math.round(gain)}`, '#c4b5fd');
-            sound.pickup();
+          if (player.hp < player.maxHp || player.build?.abilities.has('blood_shield')) {
+            const gain = healPlayer(player, 3);
+            if (gain > 0) {
+              world.addFloater(player.x, player.y - 26, `+${Math.round(gain)}`, '#c4b5fd');
+              sound.pickup();
+            }
           }
         }
       }
@@ -788,8 +911,7 @@ export function updateHazards(world, dt) {
         for (const e of [...world.enemies]) {
           if (e.isBoss || e.hp <= 0) continue;
           if (Math.hypot(e.x - h.x, e.y - h.y) < h.r + e.radius * 0.4) {
-            e.hp -= 8 * dt;
-            if (e.hp <= 0) world.killEnemy(e);
+            if (damageEnemy(world, e, 8 * dt, 0, 0)) world.killEnemy(e, 0);
           }
         }
       }

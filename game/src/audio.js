@@ -6,7 +6,7 @@
 const MUSIC_NOTES = [0, 3, 5, 7, 10, 12, 10, 7, 5, 3];
 const MUSIC_ROOT = 196; // G3
 
-import { getSettings } from './settings.js?v=20261225k';
+import { getSettings } from './settings.js?v=20261225l';
 
 export class SoundEngine {
   constructor() {
@@ -48,7 +48,7 @@ export class SoundEngine {
 
   refreshVolumes() {
     if (this.master && !this.muted) this.master.gain.value = 0.55 * getSettings().sfxVolume;
-    if (this.musicGain) this.musicGain.gain.value = 0.23 * getSettings().musicVolume;
+    if (this.musicGain && !this.muted) this.musicGain.gain.value = 0.23 * getSettings().musicVolume;
   }
 
   setMuted(muted) {
@@ -78,19 +78,29 @@ export class SoundEngine {
 
   noise({ duration = 0.2, volume = 0.25, when = 0 }) {
     if (!this.context || this.muted) return;
+    if (this.activeVoices >= 24) return;
+    this.activeVoices += 1;
     const start = this.context.currentTime + when;
-    const length = Math.max(1, Math.floor(this.context.sampleRate * duration));
-    const buffer = this.context.createBuffer(1, length, this.context.sampleRate);
-    const data = buffer.getChannelData(0);
-    for (let i = 0; i < length; i++) data[i] = (Math.random() * 2 - 1) * (1 - i / length);
+    if (!this._noiseBuffer || this._noiseBuffer.sampleRate !== this.context.sampleRate) {
+      const length = Math.max(1, Math.floor(this.context.sampleRate * 0.5));
+      const buffer = this.context.createBuffer(1, length, this.context.sampleRate);
+      const data = buffer.getChannelData(0);
+      for (let i = 0; i < length; i++) data[i] = Math.random() * 2 - 1;
+      this._noiseBuffer = buffer;
+    }
     const source = this.context.createBufferSource();
-    source.buffer = buffer;
+    source.buffer = this._noiseBuffer;
     const gain = this.context.createGain();
-    gain.gain.value = volume;
+    gain.gain.setValueAtTime(volume, start);
+    gain.gain.exponentialRampToValueAtTime(0.001, start + duration);
     source.connect(gain);
     gain.connect(this.master);
     source.start(start);
+    source.stop(start + duration + 0.02);
+    source.onended = () => { this.activeVoices = Math.max(0, this.activeVoices - 1); };
   }
+
+  confirm() { this.tone({ frequency: 660, end: 990, type: 'triangle', duration: 0.09, volume: 0.09 }); }
 
   shoot() { this.tone({ frequency: 720, end: 240, type: 'square', duration: 0.07, volume: 0.05 }); }
   missile() { this.tone({ frequency: 300, end: 900, type: 'sawtooth', duration: 0.16, volume: 0.05 }); }

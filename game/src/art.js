@@ -7,15 +7,21 @@
 // violet-magenta-organic with one accent hue per kind. Backgrounds stay
 // darker and less saturated than anything that can hurt you.
 
-import { sprite, spriteWhite } from './painted.js?v=20261225k';
-import { drawRiggedPlayer, drawRiggedDrifter, drawRiggedDarter, drawRiggedSpitter, drawRiggedWeaver, drawRiggedBrute, drawRiggedBoss } from './rigged.js?v=20261225k';
-import { getSettings } from './settings.js?v=20261225k';
+import { sprite, spriteWhite } from './painted.js?v=20261225l';
+import {
+  drawRiggedPlayer, drawRiggedDrifter, drawRiggedDarter, drawRiggedSpitter,
+  drawRiggedWeaver, drawRiggedBrute, drawRiggedBoss,
+  drawRiggedRooter, drawRiggedPrism, drawRiggedSiphon, drawRiggedSplitter,
+  drawRiggedShieldbearer, drawRiggedHealer, drawRiggedSniper,
+} from './rigged.js?v=20261225l';
+import { getSettings } from './settings.js?v=20261225l';
 
 let cachedFrameTime = -1;
 let cachedFrameDt = 1 / 60;
 function frameDt(world) {
   const t = world.time || 0;
-  if (t === cachedFrameTime) return 0;
+  if (world.state === 'paused' || world.state === 'levelup' || world.state === 'settings') return 0;
+  if (t === cachedFrameTime) return cachedFrameDt;
   if (cachedFrameTime < 0 || t < cachedFrameTime) {
     cachedFrameTime = t;
     cachedFrameDt = 1 / 60;
@@ -131,8 +137,8 @@ function drawSprite(ctx, name, size, rotation, flash = 0, alpha = 1) {
 // the painted creature faces in its source image.
 const SPRITE_FRAME = {
   drifter: { scale: 2.7, base: Math.PI / 2 },
-  darter: { scale: 3.0, base: -0.85 },
-  spitter: { scale: 2.7, base: -0.45 },
+  darter: { scale: 3.0, base: -Math.PI / 2 },
+  spitter: { scale: 2.7, base: Math.PI / 2 },
   weaver: { scale: 2.9, base: -Math.PI / 2 },
   brute: { scale: 2.5, base: -Math.PI / 2 },
   boss: { scale: 2.7, base: 0 },
@@ -141,13 +147,13 @@ const SPRITE_FRAME = {
   siphon: { scale: 2.8, base: -Math.PI / 2 },
   splitter: { scale: 2.6, base: -Math.PI / 2 },
   shieldbearer: { scale: 2.6, base: -Math.PI / 2 },
-  healer: { scale: 2.7, base: -Math.PI / 2 },
+  healer: { scale: 2.7, base: Math.PI },
   sniper: { scale: 2.8, base: -Math.PI / 2 },
 };
 
 // Petal-tip energy charge glow + crisp directional muzzle flash.
 function drawPetalMuzzleFx(ctx, world, p, tipDist) {
-  if (world.fxOff) return;
+  if (world.fxOff || getSettings().flash <= 0) return;
   const charge = world.petalCharge || 0;
   const flash = world.muzzleFlash;
   const hasFlash = Boolean(flash && flash.life > 0);
@@ -759,13 +765,25 @@ const KIND_ART = {
 };
 
 export function drawEnemyBody(ctx, world, enemy) {
-  if (enemy.kind === 'drifter' && drawRiggedDrifter(ctx, world, enemy, frameDt(world), { flash: enemy.flash })) return;
-  if (enemy.kind === 'darter' && drawRiggedDarter(ctx, world, enemy, frameDt(world), { flash: enemy.flash })) return;
-  if (enemy.kind === 'spitter' && drawRiggedSpitter(ctx, world, enemy, frameDt(world), { flash: enemy.flash })) return;
-  if (enemy.kind === 'weaver' && drawRiggedWeaver(ctx, world, enemy, frameDt(world), { flash: enemy.flash })) return;
-  if (enemy.kind === 'brute' && drawRiggedBrute(ctx, world, enemy, frameDt(world), { flash: enemy.flash })) return;
+  const dt = frameDt(world);
+  if (enemy.kind === 'drifter' && drawRiggedDrifter(ctx, world, enemy, dt, { flash: enemy.flash })) return;
+  if (enemy.kind === 'darter' && drawRiggedDarter(ctx, world, enemy, dt, {
+    flash: enemy.flash,
+    attackCycle: enemy._darterPhase && enemy._darterPhase !== 'idle' ? enemy._darterCycle : undefined,
+    heading: enemy._darterPhase === 'charge' || enemy._darterPhase === 'dash' ? enemy._darterAim : undefined,
+  })) return;
+  if (enemy.kind === 'spitter' && drawRiggedSpitter(ctx, world, enemy, dt, { flash: enemy.flash })) return;
+  if (enemy.kind === 'weaver' && drawRiggedWeaver(ctx, world, enemy, dt, { flash: enemy.flash })) return;
+  if (enemy.kind === 'brute' && drawRiggedBrute(ctx, world, enemy, dt, { flash: enemy.flash })) return;
+  if (enemy.kind === 'rooter' && drawRiggedRooter(ctx, world, enemy, dt, { flash: enemy.flash })) return;
+  if (enemy.kind === 'prism' && drawRiggedPrism(ctx, world, enemy, dt, { flash: enemy.flash })) return;
+  if (enemy.kind === 'siphon' && drawRiggedSiphon(ctx, world, enemy, dt, { flash: enemy.flash })) return;
+  if (enemy.kind === 'splitter' && drawRiggedSplitter(ctx, world, enemy, dt, { flash: enemy.flash })) return;
+  if (enemy.kind === 'shieldbearer' && drawRiggedShieldbearer(ctx, world, enemy, dt, { flash: enemy.flash })) return;
+  if (enemy.kind === 'healer' && drawRiggedHealer(ctx, world, enemy, dt, { flash: enemy.flash })) return;
+  if (enemy.kind === 'sniper' && drawRiggedSniper(ctx, world, enemy, dt, { flash: enemy.flash })) return;
   if (enemy.kind === 'boss') {
-    const drewRig = drawRiggedBoss(ctx, world, enemy, frameDt(world), { flash: enemy.flash });
+    const drewRig = drawRiggedBoss(ctx, world, enemy, dt, { flash: enemy.flash });
     if (drewRig) {
       drawBossVariantOverlay(ctx, world, enemy);
       return;
@@ -1465,6 +1483,32 @@ export function drawHazards(ctx, world) {
         const a = (k / 4) * TAU;
         drawChevron(ctx, Math.cos(a) * (h.r + 10), Math.sin(a) * (h.r + 10), a, 7, 2);
       }
+    } else if (h.kind === 'root-snare') {
+      // Rooter path-blocking bramble snare: telegraphed circle then tangled root ring.
+      const isActive = h.phase === 'active';
+      ctx.translate(h.x, h.y);
+      ctx.fillStyle = isActive ? 'rgba(77, 124, 15, 0.32)' : 'rgba(132, 204, 22, 0.14)';
+      ctx.beginPath();
+      ctx.arc(0, 0, h.r, 0, TAU);
+      ctx.fill();
+      ctx.strokeStyle = isActive ? '#a3e635' : 'rgba(190, 242, 100, 0.75)';
+      ctx.lineWidth = isActive ? 2.6 : 1.8;
+      if (!isActive) ctx.setLineDash([8, 6]);
+      ctx.beginPath();
+      ctx.arc(0, 0, h.r, 0, TAU);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      if (isActive) {
+        ctx.strokeStyle = '#65a30d';
+        ctx.lineWidth = 2.2;
+        for (let k = 0; k < 6; k++) {
+          const a = (k / 6) * TAU + Math.sin(t * 2 + k) * 0.12;
+          ctx.beginPath();
+          ctx.moveTo(Math.cos(a) * h.r * 0.2, Math.sin(a) * h.r * 0.2);
+          ctx.quadraticCurveTo(Math.cos(a + 0.4) * h.r * 0.65, Math.sin(a + 0.4) * h.r * 0.65, Math.cos(a) * h.r, Math.sin(a) * h.r);
+          ctx.stroke();
+        }
+      }
     } else if (h.kind === 'abyss-wave') {
       // Abyss Mother expanding fluid push wave: double ring + outward push chevrons.
       ctx.translate(h.x, h.y);
@@ -1518,10 +1562,11 @@ export function drawBossTelegraphs(ctx, world) {
 
   const d = boss.actionData;
 
-  // 1. Charge corridor telegraph (Magma Beast or legacy telegraph).
+  // 1. Charge corridor telegraph (Magma Beast: matches actual charge travel distance).
   if ((boss.action === 'charge-telegraph' || boss.telegraph > 0) && boss.action !== 'pupil-lock') {
     const a = boss.chargeAngle;
-    const len = 280;
+    const chargeSpeed = (boss.speed || 44) * (boss.phase === 1 ? 5.0 : 5.6);
+    const len = boss.bossKind === 'magma-beast' ? Math.round(chargeSpeed * 0.72) : 240;
     const half = boss.radius * 0.95;
     const px = -Math.sin(a), py = Math.cos(a);
     const ex = boss.x + Math.cos(a) * len, ey = boss.y + Math.sin(a) * len;

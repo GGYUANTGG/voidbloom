@@ -1,11 +1,12 @@
 // Four weapons, each levelled separately: the aimed Pulse Blaster, homing
 // Nova Missiles, orbiting Wraith Blades and the chaining Arc Coil. Firing,
 // bullet flight, bullet trails, directional hit sparks, crit feedback,
-// brute/boss hitstop (30-50ms) and scaled/capped screen shake live here.
+// build ability hooks, and Prism enemy bullet reflection live here.
 
-import { rng } from './random.js?v=20261225k';
-import { damageEnemy } from './enemies.js?v=20261225k';
-import { sound } from './audio.js?v=20261225k';
+import { rng } from './random.js?v=20261225l';
+import { damageEnemy } from './enemies.js?v=20261225l';
+import { sound } from './audio.js?v=20261225l';
+import { playerDamageMult, addCoreHeat, onHitEnemy } from './builds.js?v=20261225l';
 
 export const WEAPONS = {
   pulse: { name: 'Pulse Blaster', color: '#fde68a', maxLevel: 5 },
@@ -70,35 +71,11 @@ function emitHitFeedback(world, x, y, angle, enemy, crit, color, accent = '#7dd3
   }
 }
 
-function handleEnemyKill(world, enemy, hitAngle) {
-  const prevHitStop = world.hitStop || 0;
-  const prevShake = world.shake || 0;
-  world.killEnemy(enemy);
-
-  // Enforce 30-50ms hitstop strictly on brute / boss kills only.
-  if (enemy.isBoss) {
-    world.hitStop = Math.max(prevHitStop, COMBAT_FEEL.hitStopBoss);
-  } else if (enemy.kind === 'brute') {
-    world.hitStop = Math.max(prevHitStop, COMBAT_FEEL.hitStopBrute);
-  } else {
-    world.hitStop = prevHitStop;
-  }
-
-  // Scaled & capped screen shake by kill weight (replaces world.js raw +7/+14).
-  world.shake = prevShake;
-  if (enemy.isBoss) addShake(world, COMBAT_FEEL.shakeBossKill, COMBAT_FEEL.shakeCap);
-  else if (enemy.kind === 'brute') addShake(world, COMBAT_FEEL.shakeBruteKill, COMBAT_FEEL.shakeCap);
-  else addShake(world, COMBAT_FEEL.shakeKill, COMBAT_FEEL.shakeKillCap);
-
-  // Material-specific death burst.
-  if (!world.fxOff && world.particles && typeof world.particles.deathByMaterial === 'function') {
-    world.particles.deathByMaterial(
-      enemy.x, enemy.y,
-      enemy.isBoss ? 'boss' : enemy.kind,
-      enemy.radius,
-      hitAngle,
-    );
-  }
+function angleDiff(a, b) {
+  let d = (a - b) % (Math.PI * 2);
+  if (d > Math.PI) d -= Math.PI * 2;
+  if (d < -Math.PI) d += Math.PI * 2;
+  return d;
 }
 
 export function giveWeapon(player, id) {
@@ -116,6 +93,7 @@ function nearestEnemy(world, x, y, maxDistance = Infinity) {
   let best = null;
   let bestDistance = maxDistance;
   for (const enemy of world.enemies) {
+    if (enemy.hp <= 0) continue;
     const distance = Math.hypot(enemy.x - x, enemy.y - y);
     if (distance < bestDistance) {
       bestDistance = distance;
@@ -127,6 +105,11 @@ function nearestEnemy(world, x, y, maxDistance = Infinity) {
 
 export function updateWeapons(world, input, dt) {
   const player = world.player;
+  const build = player.build;
+  const has = (id) => Boolean(build?.abilities.has(id));
+  const fused = (id) => Boolean(build?.fusions.has(id));
+  const fireRateMul = ((world.overloadActive || 0) > 0 ? 1.35 : 1)
+    * ((build?.overheatTimer || 0) > 0 ? (1 / 1.35) : 1);
 
   // Frame-rate independent decay of muzzle flash state.
   if (world.muzzleFlash && world.muzzleFlash.life > 0) {
@@ -134,7 +117,7 @@ export function updateWeapons(world, input, dt) {
   }
 
   for (const weapon of player.weapons) {
-    weapon.cooldown -= dt;
+    weapon.cooldown -= dt * fireRateMul;
     if (weapon.id === 'pulse') {
       const interval = Math.max(0.06, 0.24 - weapon.level * 0.018);
       const firing = input.isFiring ? input.isFiring() : input.mouseDown;
@@ -151,20 +134,25 @@ export function updateWeapons(world, input, dt) {
         const shots = 1 + Math.floor((weapon.level - 1) / 2);
         const tipX = player.x + Math.cos(player.aimAngle) * 34;
         const tipY = player.y + Math.sin(player.aimAngle) * 34;
+        const speedMul = (has('bent_trajectory') ? 0.92 : 1) * (has('molten_rounds') ? 0.95 : 1);
+        const bulletSpeed = 640 * speedMul;
+        const baseHoming = has('bent_trajectory') ? 2.2 : 0;
+        const baseDamage = (11 + weapon.level * 3) * playerDamageMult(player, world, null, { ranged: true });
         for (let i = 0; i < shots; i++) {
           const spread = (i - (shots - 1) / 2) * 0.09;
           const angle = player.aimAngle + spread;
           world.bullets.push({
             x: tipX,
             y: tipY,
-            vx: Math.cos(angle) * 640, vy: Math.sin(angle) * 640,
-            radius: 5, damage: (11 + weapon.level * 3) * (1 + player.damageBonus),
-            pierce: weapon.level >= 4 ? 1 : 0, life: 0.9, homing: 0, sprite: 'bullet',
+            vx: Math.cos(angle) * bulletSpeed, vy: Math.sin(angle) * bulletSpeed,
+            radius: 5, damage: baseDamage,
+            pierce: weapon.level >= 4 ? 1 : 0, life: 0.95, homing: baseHoming, sprite: 'bullet',
             trail: [{ x: tipX, y: tipY }],
             trailTimer: 0,
             trailMax: COMBAT_FEEL.pulseTrailMax,
           });
         }
+        addCoreHeat(world, 6);
         world.justFired = true;
         if (world.stats) world.stats.shotsFired += shots;
         world.muzzleFlash = {
@@ -187,40 +175,51 @@ export function updateWeapons(world, input, dt) {
         if (target) {
           weapon.cooldown = 1.05 - weapon.level * 0.09;
           const count = 1 + Math.floor(weapon.level / 2);
+          const speedMul = (has('bent_trajectory') ? 0.92 : 1) * (has('molten_rounds') ? 0.95 : 1);
+          const baseDamage = (20 + weapon.level * 6) * playerDamageMult(player, world, null, { ranged: true });
           for (let i = 0; i < count; i++) {
             const angle = player.aimAngle + rng.range(-0.5, 0.5);
             world.bullets.push({
               x: player.x, y: player.y,
-              vx: Math.cos(angle) * 260, vy: Math.sin(angle) * 260,
-              radius: 6, damage: (20 + weapon.level * 6) * (1 + player.damageBonus),
-              pierce: 0, life: 2.4, homing: 5.2, sprite: 'shardBig',
+              vx: Math.cos(angle) * 260 * speedMul, vy: Math.sin(angle) * 260 * speedMul,
+              radius: 6, damage: baseDamage,
+              pierce: 0, life: 2.4, homing: 5.2 + (has('bent_trajectory') ? 1.5 : 0), sprite: 'shardBig',
               trail: [{ x: player.x, y: player.y }],
               trailTimer: 0,
               trailMax: COMBAT_FEEL.novaTrailMax,
             });
           }
+          addCoreHeat(world, 10);
           addShake(world, COMBAT_FEEL.shakeNovaLaunch, COMBAT_FEEL.shakeNovaLaunchCap);
           sound.missile();
         }
       }
     } else if (weapon.id === 'blades') {
-      weapon.orbitAngle += dt * (2.4 + weapon.level * 0.25);
-      const blades = 1 + weapon.level;
-      const orbitRadius = 64 + weapon.level * 4;
+      weapon.orbitAngle += dt * (2.4 + weapon.level * 0.25) * ((world.overloadActive || 0) > 0 ? 1.25 : 1);
+      const blades = 1 + weapon.level + (has('ring_blades') ? 2 : 0);
+      const orbitRadius = 64 + weapon.level * 4 + (has('ring_blades') ? 10 : 0);
+      const molten = fused('molten_ring');
       for (let i = 0; i < blades; i++) {
         const angle = weapon.orbitAngle + (i / blades) * Math.PI * 2;
         const bx = player.x + Math.cos(angle) * orbitRadius;
         const by = player.y + Math.sin(angle) * orbitRadius;
         for (const enemy of [...world.enemies]) {
+          if (enemy.hp <= 0) continue;
           if (enemy.bladeHitAt && world.time - enemy.bladeHitAt < 0.28) continue;
           if (Math.hypot(enemy.x - bx, enemy.y - by) < enemy.radius + 13) {
             enemy.bladeHitAt = world.time;
             const crit = rng.chance(player.critChance);
-            const amount = (13 + weapon.level * 4) * (1 + player.damageBonus) * (crit ? 2 : 1);
+            const amount = (13 + weapon.level * 4) * playerDamageMult(player, world, enemy)
+              * (molten ? 1.25 : 1) * (crit ? 2 : 1);
             const slashAngle = angle + Math.PI / 2;
-            addCombatFloater(world, enemy.x, enemy.y - enemy.radius - 6, amount, crit ? '#fde047' : '#bae6fd', crit);
-            emitHitFeedback(world, bx, by, slashAngle, enemy, crit, '#7dd3fc', '#e0f2fe');
-            if (damageEnemy(world, enemy, amount, angle, 90)) handleEnemyKill(world, enemy, slashAngle);
+            if (molten) enemy._burn = Math.max(enemy._burn || 0, 3.5);
+            addCombatFloater(world, enemy.x, enemy.y - enemy.radius - 6, amount,
+              crit ? '#fde047' : molten ? '#fb923c' : '#bae6fd', crit);
+            emitHitFeedback(world, bx, by, slashAngle, enemy, crit,
+              molten ? '#fb923c' : '#7dd3fc', '#e0f2fe');
+            const killed = damageEnemy(world, enemy, amount, angle, 90);
+            onHitEnemy(world, enemy, slashAngle, { crit });
+            if (killed) world.killEnemy(enemy, slashAngle);
             sound.hit();
           }
         }
@@ -238,14 +237,16 @@ export function updateWeapons(world, input, dt) {
           for (let hop = 0; hop < chains && current; hop++) {
             world.zaps.push({ x1: fromX, y1: fromY, x2: current.x, y2: current.y, life: 0.14 });
             const crit = rng.chance(player.critChance);
-            const amount = (15 + weapon.level * 5) * (1 + player.damageBonus) * (crit ? 2 : 1);
+            const amount = (15 + weapon.level * 5) * playerDamageMult(player, world, current) * (crit ? 2 : 1);
             const zapAngle = Math.atan2(current.y - fromY, current.x - fromX);
             addCombatFloater(world, current.x, current.y - current.radius - 6, amount, crit ? '#fde047' : '#c7d2fe', crit);
             emitHitFeedback(world, current.x, current.y, zapAngle, current, crit, '#a5b4fc', '#e0e7ff');
             hitSet.add(current);
             fromX = current.x;
             fromY = current.y;
-            if (damageEnemy(world, current, amount, zapAngle, 40)) handleEnemyKill(world, current, zapAngle);
+            const killed = damageEnemy(world, current, amount, zapAngle, 40);
+            onHitEnemy(world, current, zapAngle, { crit });
+            if (killed) world.killEnemy(current, zapAngle);
             let next = null;
             let bestDistance = 190;
             for (const enemy of world.enemies) {
@@ -264,6 +265,9 @@ export function updateWeapons(world, input, dt) {
 
 export function updateBullets(world, dt) {
   const bullets = world.bullets;
+  const player = world.player;
+  const hasMeleeBloom = Boolean(player.build?.abilities.has('melee_bloom'));
+
   for (let i = bullets.length - 1; i >= 0; i--) {
     const bullet = bullets[i];
     bullet.life -= dt;
@@ -305,13 +309,49 @@ export function updateBullets(world, dt) {
       bullets.splice(i, 1);
       continue;
     }
-    for (const enemy of world.enemies) {
+    for (const enemy of [...world.enemies]) {
       if (enemy.hp <= 0) continue;
       if (bullet.hit && bullet.hit.has(enemy)) continue;
       if (Math.hypot(enemy.x - bullet.x, enemy.y - bullet.y) < enemy.radius + bullet.radius) {
         const angle = Math.atan2(bullet.vy, bullet.vx);
-        const crit = rng.chance(world.player.critChance);
-        const amount = bullet.damage * (crit ? 2 : 1);
+
+        // Prism gimmick (matches Codex): reflects frontal player bullets!
+        // Flanking from side/rear or using Prism Laser / Arc / Blades bypasses it.
+        if (enemy.kind === 'prism' && !bullet.reflected) {
+          const prismFace = enemy._faceAngle ?? Math.atan2(player.y - enemy.y, player.x - enemy.x);
+          const impactFrom = Math.atan2(bullet.y - enemy.y, bullet.x - enemy.x);
+          if (Math.abs(angleDiff(impactFrom, prismFace)) < 1.05) {
+            const reflectAngle = prismFace + angleDiff(prismFace, impactFrom) * 0.7 + rng.range(-0.35, 0.35);
+            const spd = Math.max(240, Math.hypot(bullet.vx, bullet.vy) * 0.55);
+            world.enemyBullets.push({
+              x: enemy.x + Math.cos(reflectAngle) * (enemy.radius + 6),
+              y: enemy.y + Math.sin(reflectAngle) * (enemy.radius + 6),
+              vx: Math.cos(reflectAngle) * spd,
+              vy: Math.sin(reflectAngle) * spd,
+              radius: 5, damage: 9, life: 2.2,
+              source: '棱镜体 折射回弹',
+              owner: enemy,
+            });
+            enemy._reflectFlash = 0.35;
+            enemy.flash = Math.max(enemy.flash || 0, 0.45);
+            world.addFloater(enemy.x, enemy.y - enemy.radius - 10, '折射!', '#67e8f9');
+            if (!world.fxOff && world.particles) {
+              world.particles.hitSparks(bullet.x, bullet.y, reflectAngle, { crit: false, color: '#67e8f9', accent: '#f0abfc', count: 5 });
+            }
+            sound.hitMaterial?.('prism');
+            bullets.splice(i, 1);
+            break;
+          }
+        }
+
+        const crit = rng.chance(player.critChance);
+        let distMul = 1;
+        if (hasMeleeBloom) {
+          const d = Math.hypot(enemy.x - player.x, enemy.y - player.y);
+          if (d < 175) distMul = 1.4;
+          else if (d > 300) distMul = 0.85;
+        }
+        const amount = bullet.damage * distMul * (crit ? 2 : 1);
         const isNova = bullet.homing > 0;
         addCombatFloater(world, enemy.x, enemy.y - enemy.radius - 6, amount, crit ? '#fde047' : '#fef9c3', crit);
         emitHitFeedback(
@@ -323,7 +363,9 @@ export function updateBullets(world, dt) {
           isNova ? '#e879f9' : '#fde68a',
           isNova ? '#a5f3fc' : '#fffbeb',
         );
-        if (damageEnemy(world, enemy, amount, angle, 150)) handleEnemyKill(world, enemy, angle);
+        const killed = damageEnemy(world, enemy, amount, angle, 150);
+        onHitEnemy(world, enemy, angle, { crit, isBullet: true });
+        if (killed) world.killEnemy(enemy, angle);
         (bullet.hit ??= new Set()).add(enemy);
         sound.hit();
         if (bullet.pierce > 0) bullet.pierce -= 1;

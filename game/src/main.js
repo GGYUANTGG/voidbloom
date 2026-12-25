@@ -3,22 +3,22 @@
 // pause, game over and victory. Simulation runs at a fixed 60 Hz step so a
 // run plays the same on every display.
 
-import { VIEW, RUN } from './config.js?v=20261225k';
-import { Input } from './input.js?v=20261225k';
-import { sound } from './audio.js?v=20261225k';
-import { createWorld, startRun, beginWave, updateWorld, updateAmbient, seedAmbient } from './world.js?v=20261225k';
-import { spawnEnemy } from './enemies.js?v=20261225k';
-import { drawWorld } from './render.js?v=20261225k';
-import { setQuality, getQuality, isQualityLocked, QualityMonitor } from './backdrop.js?v=20261225k';
-import { drawHud } from './hud.js?v=20261225k';
-import { toggleFullscreen, bindFullscreenSync } from './fullscreen.js?v=20261225k';
-import { drawTitle, drawPause, drawLevelUp, drawGameOver, drawVictory, drawSettings, drawCodex } from './screens.js?v=20261225k';
-import { loadSettings, getSettings, updateSettings } from './settings.js?v=20261225k';
+import { VIEW, RUN } from './config.js?v=20261225l';
+import { Input } from './input.js?v=20261225l';
+import { sound } from './audio.js?v=20261225l';
+import { createWorld, startRun, beginWave, updateWorld, updateAmbient, seedAmbient } from './world.js?v=20261225l';
+import { spawnEnemy } from './enemies.js?v=20261225l';
+import { drawWorld } from './render.js?v=20261225l';
+import { setQuality, getQuality, isQualityLocked, QualityMonitor } from './backdrop.js?v=20261225l';
+import { drawHud } from './hud.js?v=20261225l';
+import { toggleFullscreen, bindFullscreenSync } from './fullscreen.js?v=20261225l';
+import { drawTitle, drawPause, drawLevelUp, drawGameOver, drawVictory, drawSettings, drawCodex } from './screens.js?v=20261225l';
+import { loadSettings, getSettings, updateSettings } from './settings.js?v=20261225l';
 loadSettings();
-import { rollChoices, applyChoice } from './upgrades.js?v=20261225k';
-import { skipTutorial, updateTutorial } from './tutorial.js?v=20261225k';
-import { setupShot } from './shots.js?v=20261225k';
-import { rng } from './random.js?v=20261225k';
+import { rollChoices, applyChoice } from './upgrades.js?v=20261225l';
+import { skipTutorial, updateTutorial } from './tutorial.js?v=20261225l';
+import { setupShot } from './shots.js?v=20261225l';
+import { rng } from './random.js?v=20261225l';
 
 const canvas = document.getElementById('game');
 const ctx = canvas.getContext('2d');
@@ -170,6 +170,7 @@ function handleAction(action) {
     world.endless = true;
     world.mode = 'endless';
     world.runRecorded = false;
+    world._endlessContinuation = true;
     world.enemies = [];
     world.enemyBullets = [];
     world.bullets = [];
@@ -227,7 +228,8 @@ function handleAction(action) {
     if (choice) {
       applyChoice(world.player, choice);
       updateTutorial(world, 0, 'levelup');
-      sound.levelUp();
+      if (choice.kind === 'fusion') sound.fusion?.();
+      else sound.confirm?.();
       world.pendingLevels = Math.max(0, world.pendingLevels - 1);
       if (world.pendingLevels > 0) { world.choices = rollChoices(world.player, world.challengeSchool); world.choiceLockUntil = performance.now() + 300; }
       else { world.choices = []; world.state = 'playing'; world.player.invulnerable = Math.max(world.player.invulnerable, 0.5); }
@@ -292,13 +294,6 @@ function update(dt) {
     world.particles.update(dt);
   } else if (world.state === 'playing') {
     updateWorld(world, input, dt);
-    if (world.practiceDied) {
-      world.practiceDied = false;
-      resetTitleScene();
-      announce('Practice ended. Returned to title.');
-      input.endFrame();
-      return;
-    }
     if (world.wave !== lastWave) {
       lastWave = world.wave;
       announce(`Wave ${world.wave}. Score ${world.score}.`);
