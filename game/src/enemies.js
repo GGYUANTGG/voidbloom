@@ -3,10 +3,10 @@
 // with multi-phase state machines, entrance telegraphs, output windows, and
 // global cooldown gating so high-danger attacks never stack unfairly.
 
-import { rng } from './random.js?v=20261225y';
-import { sound } from './audio.js?v=20261225y';
-import { biomeIndexForWave, BOSS_BY_BIOME, BOSS_BY_WAVE } from './config.js?v=20261225y';
-import { damagePlayer } from './player.js?v=20261225y';
+import { rng } from './random.js?v=20261225z';
+import { sound } from './audio.js?v=20261225z';
+import { biomeIndexForWave, BOSS_BY_BIOME, BOSS_BY_WAVE } from './config.js?v=20261225z';
+import { damagePlayer } from './player.js?v=20261225z';
 
 export const BOSS_SPECS = {
   'void-eye': {
@@ -680,7 +680,7 @@ function updateMagmaBeast(world, boss, dt) {
     boss.vy *= 0.82;
     if (boss.actionTimer <= 0) {
       boss.heat = 0;
-      boss.damageMult = 0.85;
+      boss.damageMult = 0.90; // idle armor (W8 eff HP ~1798)
       finishBossAction(boss, 1.0);
     }
     return;
@@ -745,7 +745,7 @@ function updateMagmaBeast(world, boss, dt) {
         world.addFloater?.(boss.x, boss.y - boss.radius - 16, 'OVERHEAT!', '#fcd34d');
         enterBossAction(boss, 'overheat', phase === 1 ? 3.2 : 2.8, { overheat: true });
       } else {
-        boss.damageMult = 0.85;
+        boss.damageMult = 0.90; // idle armor (W8 eff HP ~1798)
         finishBossAction(boss, phase === 1 ? 1.15 : 0.95);
       }
     }
@@ -781,7 +781,7 @@ function updateMagmaBeast(world, boss, dt) {
   }
 
   // Idle armored march toward player.
-  boss.damageMult = 0.85;
+  boss.damageMult = 0.90; // idle armor (W8 eff HP ~1798)
   steer(boss, player.x, player.y, dt, phase === 2 ? 1.2 : 1.0);
   boss.globalCd = Math.max(0, boss.globalCd - dt);
   boss.cd1 -= dt;

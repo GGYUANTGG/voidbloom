@@ -2,14 +2,14 @@
 // the dash cooldown, carried weapons and the wave banner. Drawn on canvas so
 // screenshots show the full game, chrome and all.
 
-import { WEAPONS } from './weapons.js?v=20261225y';
-import { biomeForWave } from './config.js?v=20261225y';
-import { ICON_COLOR, drawIcon, traceCutRect, traceCutDiamond } from './icons.js?v=20261225y';
-import { SCHOOLS } from './builds.js?v=20261225y';
-import { TUTORIAL_STEPS, currentTutorialStep, wrapTutorialText } from './tutorial.js?v=20261225y';
-import { getSettings } from './settings.js?v=20261225y';
-import { computeTouchLayout } from './input.js?v=20261225y';
-import { L } from './i18n.js?v=20261225y';
+import { WEAPONS } from './weapons.js?v=20261225z';
+import { biomeForWave } from './config.js?v=20261225z';
+import { ICON_COLOR, drawIcon, traceCutRect, traceCutDiamond } from './icons.js?v=20261225z';
+import { SCHOOLS } from './builds.js?v=20261225z';
+import { TUTORIAL_STEPS, currentTutorialStep, wrapTutorialText } from './tutorial.js?v=20261225z';
+import { getSettings } from './settings.js?v=20261225z';
+import { computeTouchLayout } from './input.js?v=20261225z';
+import { L } from './i18n.js?v=20261225z';
 
 // Angled crystal-frame bar: slanted ends, dark glass track, gradient fill
 // with segment ticks, bright leading edge. No plain rectangles.

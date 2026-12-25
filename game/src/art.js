@@ -7,14 +7,14 @@
 // violet-magenta-organic with one accent hue per kind. Backgrounds stay
 // darker and less saturated than anything that can hurt you.
 
-import { sprite, spriteWhite } from './painted.js?v=20261225y';
+import { sprite, spriteWhite } from './painted.js?v=20261225z';
 import {
   drawRiggedPlayer, drawRiggedDrifter, drawRiggedDarter, drawRiggedSpitter,
   drawRiggedWeaver, drawRiggedBrute, drawRiggedBoss,
   drawRiggedRooter, drawRiggedPrism, drawRiggedSiphon, drawRiggedSplitter,
   drawRiggedShieldbearer, drawRiggedHealer, drawRiggedSniper,
-} from './rigged.js?v=20261225y';
-import { getSettings } from './settings.js?v=20261225y';
+} from './rigged.js?v=20261225z';
+import { getSettings } from './settings.js?v=20261225z';
 
 let cachedFrameTime = -1;
 let cachedFrameDt = 1 / 60;
@@ -408,6 +408,7 @@ export function drawPlayerBody(ctx, world) {
     ringSegments(ctx, r * 1.7, 6, 0.45, -t * 9, 2.5, '#7dd3fc', 0.7);
   }
   ctx.restore();
+  world.justFired = false; world.justFiredCount = 0; // fallback branch also consumes
   drawPetalMuzzleFx(ctx, world, p, r * 2.0);
 }
 
