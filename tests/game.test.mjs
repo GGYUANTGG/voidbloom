@@ -255,21 +255,26 @@ test('xp early curve 4/8/14/20 then +6', () => {
   assert.deepEqual([1, 2, 3, 4, 5, 6].map(xpNextForLevel), [4, 8, 14, 20, 26, 32]);
 });
 
-import { bossLagCurve, computeBossLag, stepBloomSight, turnRateFor, shardAvoidanceTarget, stepDarterAngVel, stepRigRotation, getOpenSpring, evalDelayedHitSquash } from '../game/src/rigged.js';
+import { bossLagCurve, computeBossLag, stepBloomSight, turnRateFor, shardAvoidanceTarget, stepDarterAngVel, stepRigRotation, getOpenSpring, evalDelayedHitSquash, hitLayerScaleRatio, rigState } from '../game/src/rigged.js';
 
 test('h-round rig: boss lag soft saturation, cruise boost, rate limit', () => {
   const cap = 250 * 0.07;
-  assert.ok(bossLagCurve(0.43, 250) > 5); // cruise inter-layer (x0.78) clearly > old ~2.1px
+  assert.ok(bossLagCurve(0.43, 250) >= 5.1); // cruise inter-layer (x0.78 >= 4.0px)
   assert.ok(bossLagCurve(10, 250) < cap); // tanh approaches, never hard-clips at cap
   assert.ok(bossLagCurve(3, 250) > bossLagCurve(1.5, 250));
-  const rig = { lagX: -20, lagY: 0, bossLagX: 0, bossLagY: 0 };
-  let prev = 0;
-  for (let i = 0; i < 30; i++) {
-    const bl = computeBossLag(rig, 250, 1 / 60);
-    assert.ok(Math.abs(bl.x - prev) <= 1.86, `step ${bl.x - prev}`);
-    prev = bl.x;
+  const eps = 1e-4;
+  const smallSlope = (bossLagCurve(0.02 + eps, 250) - bossLagCurve(0.02 - eps, 250)) / (2 * eps);
+  assert.ok(smallSlope < 8, `small-signal slope ${smallSlope}`);
+  for (const size of [250, 324]) {
+    const rig = { lagX: -20, lagY: 0, bossLagX: 0, bossLagY: 0 };
+    let prev = 0;
+    for (let i = 0; i < 30; i++) {
+      const bl = computeBossLag(rig, size, 1 / 60);
+      assert.ok(Math.abs(bl.x - prev) <= 1.9, `size ${size} step ${bl.x - prev}`);
+      prev = bl.x;
+    }
+    assert.ok(prev < -size * 0.064); // converges near soft cap
   }
-  assert.ok(prev < -16); // converges near soft cap
 });
 
 test('h-round rig: bloom sight glide, jelly turn, shard target, darter angVel', () => {
@@ -282,14 +287,19 @@ test('h-round rig: bloom sight glide, jelly turn, shard target, darter angVel', 
     prev = rig.bloomSightX;
   }
   assert.ok(prev < -9); // reaches opposite side smoothly, no 11.7px jump
-  assert.equal(turnRateFor({ kind: 'drifter' }), 4.8);
+  assert.equal(turnRateFor({ kind: 'drifter' }), 3.6);
   assert.equal(turnRateFor({ kind: 'spitter' }), 7.5);
   const out = shardAvoidanceTarget(0, 0, 10, 0, 12, 0, 75, 1, 0, { x: 0, y: 0 });
   assert.ok(out.x >= 75 * 0.82); // avoidance baked into spring target
   const d = {};
   stepDarterAngVel(d, 0, 1 / 60);
-  assert.ok(stepDarterAngVel(d, 0.1, 1 / 60) > 1); // from rendered heading
+  assert.equal(d.angVel, 0);
+  const av = stepDarterAngVel(d, 0.1, 1 / 60);
+  assert.ok(av > 1); // from rendered heading
+  assert.equal(av, d.angVel); // unified single source
+  assert.equal(d.darterAngVel, d.angVel);
   assert.equal(stepDarterAngVel(d, 0.1, 0), d.darterAngVel); // dt=0 no drift
+  assert.equal(d.darterAngVel, d.angVel);
 });
 
 test('h-round rig: rotation spring inertia, dedicated open, hit phase delay', () => {
@@ -309,10 +319,24 @@ test('h-round rig: rotation spring inertia, dedicated open, hit phase delay', ()
   const o = {};
   assert.notEqual(getOpenSpring(o, 'player'), getOpenSpring(o, 'final-bloom'));
   assert.equal(getOpenSpring(o, 'player'), getOpenSpring(o, 'player'));
+  for (const key of ['player', 'void-eye', 'abyss-mother', 'final-bloom']) {
+    const sp = getOpenSpring({}, key);
+    assert.ok(sp.k <= 22, `${key} open stiffness ${sp.k} should be slow (<=22)`);
+    const init = sp.x;
+    for (let i = 0; i < 36; i++) sp.step(init + 1, 1 / 60); // ~0.6s
+    assert.ok(sp.x - init > 0.7, `${key} open spring reaches target smoothly`);
+  }
+  assert.ok(rigState({ x: 0, y: 0 }).open.k <= 22);
   const inner = evalDelayedHitSquash(0.05, 0.04, 1);
   const core = evalDelayedHitSquash(0.05, 0.08, 1);
   assert.ok(inner.deltaOffset < 0 && core.deltaOffset < inner.deltaOffset); // ripple inward
   assert.equal(evalDelayedHitSquash(0.05, 0, 1).deltaOffset, 0);
+  const rInner = hitLayerScaleRatio(0.05, 0.04, 1);
+  const rCore = hitLayerScaleRatio(0.05, 0.08, 1);
+  assert.ok(rCore.along > 1 && rInner.along > 1 && rInner.along < rCore.along);
+  assert.ok(rCore.perp < 1 && rInner.perp < 1 && rInner.perp > rCore.perp);
+  assert.deepEqual(hitLayerScaleRatio(0.05, 0, 1), { along: 1, perp: 1 });
+  assert.deepEqual(hitLayerScaleRatio(-1, 0.08, 1), { along: 1, perp: 1 });
 });
 
 import { TUTORIAL_STEPS } from '../game/src/tutorial.js';
