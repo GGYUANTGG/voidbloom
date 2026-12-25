@@ -13,7 +13,7 @@ export const PLAYER = {
   dashSpeed: 880,
   dashTime: 0.16,
   dashCooldown: 1.6,
-  invulnerableTime: 0.45,
+  invulnerableTime: 0.6,
   magnetBase: 150,
   regenBase: 0,
   armorBase: 0,
@@ -37,6 +37,14 @@ export const RUN = {
   xpCurveBase: 6,
   xpCurvePerLevel: 4,
 };
+
+// XP to next level: gentle early ramp (4/8/14/20) so the first upgrades
+// land inside wave 1-2, then +6/level (continuous with the old curve at L5).
+const XP_EARLY = [4, 8, 14, 20];
+export function xpNextForLevel(level) {
+  const l = Math.max(1, Math.floor(level) || 1);
+  return l <= 4 ? XP_EARLY[l - 1] : 20 + (l - 4) * 6;
+}
 
 export const BIOMES = [
   { name: 'Violet Abyss', sky: '#120a24', glow: '#8b5cf6', petal: '#c4b5fd', bg: 'bg-violet' },

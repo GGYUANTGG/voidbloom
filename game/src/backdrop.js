@@ -17,8 +17,8 @@
 // All static layers are pre-rendered into offscreen canvases keyed by
 // dimensions + biome + quality tier so per-frame cost stays minimal.
 
-import { Random } from './random.js?v=20261226f';
-import { backgroundImage } from './painted.js?v=20261226f';
+import { Random } from './random.js?v=20261226g';
+import { backgroundImage } from './painted.js?v=20261226g';
 
 const QUALITY_LEVELS = ['low', 'medium', 'high'];
 let currentQuality = 'high';
@@ -1790,8 +1790,8 @@ function drawRiftShimmers(ctx, width, height, time, parallax, palette, sprites, 
 // full-screen every frame is pure fill cost. Cache a logical-size copy
 // (with overscan) per biome and blit that instead.
 const paintingCache = new Map();
-function prescaledPainting(painting, biome, width, height) {
-  const key = `${biome?.bg || biomeCacheKey(biome)}|${width}x${height}`;
+function prescaledPainting(painting, biome, width, height, palette, fxOff = false, quality = 'high') {
+  const key = `${biome?.bg || biomeCacheKey(biome)}|${width}x${height}|${fxOff ? 'fxoff' : quality}`;
   let c = paintingCache.get(key);
   if (c) return c;
   if (typeof document === 'undefined') return null;
@@ -1807,6 +1807,17 @@ function prescaledPainting(painting, biome, width, height) {
   // full-screen blend pass per frame (nebula/wisps still draw over it).
   g.fillStyle = 'rgba(4,2,14,0.30)';
   g.fillRect(0, 0, c.width, c.height);
+  // Bake the drifting nebula wash too: it was a full-screen alpha blit
+  // every frame. It loses independent drift; the painting still moves.
+  if (palette && !fxOff && quality !== 'low') {
+    const neb = getDriftingNebula(width, height, biome, palette);
+    if (neb) {
+      g.save();
+      g.globalAlpha = quality === 'high' ? 0.34 : 0.22;
+      g.drawImage(neb, 44, 52, width + 72, height + 56);
+      g.restore();
+    }
+  }
   if (paintingCache.size > 8) paintingCache.clear();
   paintingCache.set(key, c);
   return c;
@@ -1832,7 +1843,7 @@ export function drawBackdrop(ctx, world, biome) {
     // parallax 24), so the old abyss under-fill and dim over-fill — two
     // full-screen passes — are gone. Fallback (no 2d context for the
     // cache) keeps the dim fill since it draws the raw painting.
-    const pre = prescaledPainting(painting, biome, width, height);
+    const pre = prescaledPainting(painting, biome, width, height, palette, fxOff, quality);
     const dx = (fxOff ? 0 : Math.sin(time * 0.03) * 10 * pScale + parallax.nx * 24 * pScale);
     const dy = (fxOff ? 0 : Math.cos(time * 0.024) * 7 * pScale + parallax.ny * 18 * pScale);
     if (pre) ctx.drawImage(pre, -80 + dx, -80 + dy);
@@ -1857,16 +1868,7 @@ export function drawBackdrop(ctx, world, biome) {
   // Dynamic parallax ambiance: nebula wisps, asteroids, and occasional rift shimmer
   // (cached per biome; disabled on quality='low' or fx=off).
   if (!fxOff && quality !== 'low') {
-    const neb = getDriftingNebula(width, height, biome, palette);
-    if (neb) {
-      const dx = Math.sin(time * 0.08) * 20 * pScale + parallax.nx * 20 * pScale;
-      const dy = Math.cos(time * 0.065) * 14 * pScale + parallax.ny * 14 * pScale;
-      ctx.save();
-      ctx.globalAlpha = quality === 'high' ? 0.34 : 0.22;
-      ctx.drawImage(neb, dx - 36, dy - 28, width + 72, height + 56);
-      ctx.restore();
-    }
-
+    // Nebula wash is baked into the painting cache above.
     const ambientSprites = getAmbientBackdropSprites(biome, palette);
     drawNebulaWisps(ctx, width, height, time, parallax, ambientSprites, quality, pScale);
     drawRiftShimmers(ctx, width, height, time, parallax, palette, ambientSprites, quality, pScale);

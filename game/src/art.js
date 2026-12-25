@@ -7,14 +7,14 @@
 // violet-magenta-organic with one accent hue per kind. Backgrounds stay
 // darker and less saturated than anything that can hurt you.
 
-import { sprite, spriteWhite } from './painted.js?v=20261226f';
+import { sprite, spriteWhite } from './painted.js?v=20261226g';
 import {
   drawRiggedPlayer, drawRiggedDrifter, drawRiggedDarter, drawRiggedSpitter,
   drawRiggedWeaver, drawRiggedBrute, drawRiggedBoss,
   drawRiggedRooter, drawRiggedPrism, drawRiggedSiphon, drawRiggedSplitter,
   drawRiggedShieldbearer, drawRiggedHealer, drawRiggedSniper,
-} from './rigged.js?v=20261226f';
-import { getSettings } from './settings.js?v=20261226f';
+} from './rigged.js?v=20261226g';
+import { getSettings } from './settings.js?v=20261226g';
 
 let cachedFrameTime = -1;
 let cachedFrameDt = 1 / 60;
@@ -274,7 +274,7 @@ export function drawPlayerBody(ctx, world) {
     }
     ctx.restore();
     drawRiggedPlayer(ctx, world, p, frameDt(world),
-      { alpha: blink ? 0.78 : 1, firing: world.firing, fired: world.justFired, firedCount: world.justFiredCount || 0,
+      { alpha: blink ? (Math.sin(t * Math.PI * 16) > 0 ? 0.45 : 0.85) : 1, // 8Hz i-frame blink firing: world.firing, fired: world.justFired, firedCount: world.justFiredCount || 0,
         hit: Boolean(p.hitPending), hitAngle: p.hitAngle });
     p.hitPending = false;
     world.justFired = false; world.justFiredCount = 0;
@@ -294,7 +294,7 @@ export function drawPlayerBody(ctx, world) {
 
   ctx.save();
   ctx.translate(p.x, p.y);
-  if (blink) ctx.globalAlpha = 0.78;
+  if (blink) ctx.globalAlpha = Math.sin(t * Math.PI * 16) > 0 ? 0.45 : 0.85; // 8Hz
 
   // Orbiting armor shards: three crystal plates circling on a tilted ring.
   for (let i = 0; i < 3; i++) {

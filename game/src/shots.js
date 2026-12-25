@@ -3,18 +3,19 @@
 // screenshots in screenshots/ are real renders of the real game — the title,
 // a dense mid-run fight, the level-up draft and the boss — never composites.
 
-import { rng } from './random.js?v=20261226f';
-import { createPlayer } from './player.js?v=20261226f';
-import { giveWeapon } from './weapons.js?v=20261226f';
-import { spawnEnemy, spawnBoss } from './enemies.js?v=20261226f';
-import { seedAmbient, pushBanner } from './world.js?v=20261226f';
-import { rollChoices } from './upgrades.js?v=20261226f';
+import { rng } from './random.js?v=20261226g';
+import { createPlayer } from './player.js?v=20261226g';
+import { giveWeapon } from './weapons.js?v=20261226g';
+import { spawnEnemy, spawnBoss } from './enemies.js?v=20261226g';
+import { seedAmbient, pushBanner } from './world.js?v=20261226g';
+import { rollChoices } from './upgrades.js?v=20261226g';
+import { xpNextForLevel } from './config.js?v=20261226g';
 
 function stagePlayer(world, x, y, { hp = 100, level = 1, weapons = [] } = {}) {
   const player = createPlayer(x, y);
   player.hp = hp;
   player.level = level;
-  player.xpNext = 6 + level * 4;
+  player.xpNext = xpNextForLevel(level);
   player.xp = Math.floor(player.xpNext * 0.4);
   for (const [id, weaponLevel] of weapons) {
     for (let i = 0; i < weaponLevel; i++) giveWeapon(player, id);

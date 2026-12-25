@@ -190,3 +190,66 @@ test('settings clamp and persist', () => {
   assert.equal(again.stickRadius, 90);
   updateSettings({ ...DEFAULT_SETTINGS }, store);
 });
+
+import { ABILITIES, FUSIONS, applyAbility, availableFusions, evolutionStage } from '../game/src/builds.js';
+import { createPlayer } from '../game/src/player.js';
+import { applyChoice } from '../game/src/upgrades.js';
+
+test('build system: 32 abilities, 12 fusions, fusion unlock, evolution reachable', () => {
+  assert.equal(Object.keys(ABILITIES).length, 32);
+  assert.equal(Object.keys(FUSIONS).length, 12);
+  const p = createPlayer(0, 0);
+  applyAbility(p, 'arc_mark');
+  applyAbility(p, 'micro_singularity');
+  assert.ok(availableFusions(p.build).includes('em_singularity'));
+  p.level = 12;
+  for (const id of ['storm_coil', 'funnel_one', 'prism_beam', 'spore_pod', 'ring_blades', 'heat_sink']) applyAbility(p, id);
+  assert.ok(evolutionStage(p) >= 3);
+  const choices = rollChoices(p);
+  assert.equal(choices.length, 3);
+  applyChoice(p, choices[0]);
+});
+
+import { recordRun, getStats, importMeta, exportMeta, ACHIEVEMENTS } from '../game/src/meta.js';
+
+test('meta: achievements unlock from real run records, import guards garbage', () => {
+  const unlocked = recordRun({ won: true, kills: 600, bossKills: 2, bossesSeen: ['void-eye', 'magma-beast'], enemiesSeen: ['drifter'], fusions: 1, fusionKinds: ['em_singularity'], evolution: 5, grazes: 120, perfectDashes: 25, bestCombo: 55, score: 9999, wave: 10, buildSummary: '雷霆+引力' });
+  assert.ok(unlocked.length >= 5);
+  assert.ok(getStats().achievements.first_win);
+  assert.equal(importMeta('not json'), false);
+  assert.equal(importMeta(exportMeta()), true);
+  assert.ok(ACHIEVEMENTS.length >= 12);
+});
+
+import { resonanceThreshold, resonanceWindow, addResonanceKind, updateResonance, resetResonance } from '../game/src/resonance.js';
+import { xpNextForLevel } from '../game/src/config.js';
+
+test('resonance thresholds/windows/refresh/cooldown', () => {
+  const w = { wave: 1, endless: false };
+  resetResonance(w);
+  assert.equal(resonanceThreshold(w), 2);
+  assert.equal(resonanceWindow(w), 10);
+  assert.equal(addResonanceKind(w, 'drifter'), 'added');
+  w.resonanceTimer = 3;
+  assert.equal(addResonanceKind(w, 'drifter'), 'repeat');
+  assert.equal(w.resonanceTimer, 4.5); // partial refresh only
+  assert.equal(addResonanceKind(w, 'darter'), 'triggered');
+  assert.equal(addResonanceKind(w, 'spitter'), 'cooldown');
+  updateResonance(w, 4.1);
+  assert.equal(addResonanceKind(w, 'spitter'), 'added');
+  assert.equal(w.resonanceTimer, 10); // new kind full refresh
+  updateResonance(w, 10.1);
+  assert.equal(w.resonanceKinds.length, 0); // expiry clears
+  assert.equal(resonanceThreshold({ wave: 3 }), 2); // boss wave -1
+  assert.equal(resonanceThreshold({ wave: 6 }), 4);
+  assert.equal(resonanceThreshold({ wave: 8 }), 4);
+  assert.equal(resonanceThreshold({ wave: 9 }), 5);
+  assert.equal(resonanceThreshold({ wave: 12, endless: true }), 4);
+  assert.equal(resonanceThreshold({ wave: 15, endless: true }), 3);
+  assert.equal(resonanceWindow({ wave: 4 }), 8);
+  assert.equal(resonanceWindow({ wave: 7 }), 6);
+});
+
+test('xp early curve 4/8/14/20 then +6', () => {
+  assert.deepEqual([1, 2, 3, 4, 5, 6].map(xpNextForLevel), [4, 8, 14, 20, 26, 32]);
+});

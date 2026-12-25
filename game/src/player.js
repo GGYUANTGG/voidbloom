@@ -1,10 +1,10 @@
 // The Warden: movement, dashing with i-frames, taking damage through armour
 // and build shields, and the passive stats that upgrades grow.
 
-import { PLAYER } from './config.js?v=20261226f';
-import { sound } from './audio.js?v=20261226f';
-import { createBuild, evolutionStage, healPlayer, onPlayerDashStart, onPlayerShieldBreak } from './builds.js?v=20261226f';
-import { vibrate, getSettings } from './settings.js?v=20261226f';
+import { PLAYER, xpNextForLevel } from './config.js?v=20261226g';
+import { sound } from './audio.js?v=20261226g';
+import { createBuild, evolutionStage, healPlayer, onPlayerDashStart, onPlayerShieldBreak } from './builds.js?v=20261226g';
+import { vibrate, getSettings } from './settings.js?v=20261226g';
 
 export function createPlayer(x, y) {
   return {
@@ -15,7 +15,7 @@ export function createPlayer(x, y) {
     maxHp: PLAYER.maxHp,
     level: 1,
     xp: 0,
-    xpNext: 6,
+    xpNext: xpNextForLevel(1), // 4
     aimAngle: 0,
     dashTime: 0,
     dashElapsed: 0,
@@ -23,6 +23,7 @@ export function createPlayer(x, y) {
     dashCooldownMul: 1,
     dashPerfectUsed: false,
     invulnerable: 0,
+    knockX: 0, knockY: 0, // contact knockback impulse, decays fast
     rootSlowTimer: 0,
     lowHpAudioCd: 0,
     speedBonus: 0,
@@ -72,8 +73,11 @@ export function updatePlayer(player, input, world, dt) {
     player.vx = axis.x * speed;
     player.vy = axis.y * speed;
   }
-  player.x += player.vx * dt;
-  player.y += player.vy * dt;
+  player.x += (player.vx + (player.knockX || 0)) * dt;
+  player.y += (player.vy + (player.knockY || 0)) * dt;
+  const knockDecay = Math.exp(-dt * 9);
+  player.knockX = (player.knockX || 0) * knockDecay;
+  player.knockY = (player.knockY || 0) * knockDecay;
   player.x = Math.max(player.radius, Math.min(world.arenaW - player.radius, player.x));
   player.y = Math.max(player.radius, Math.min(world.arenaH - player.radius, player.y));
 

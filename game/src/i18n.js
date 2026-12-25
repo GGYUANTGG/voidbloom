@@ -1,7 +1,7 @@
 // Central zh->en dictionary. Data tables (builds/meta/upgrades/world) stay
 // Chinese in source; display code passes strings through L() so English
 // mode is complete without duplicating every data row.
-import { getSettings } from './settings.js?v=20261226f';
+import { getSettings } from './settings.js?v=20261226g';
 
 export function t(zh, en) { return getSettings().language === 'en' ? en : zh; }
 export function isEn() { return getSettings().language === 'en'; }
@@ -126,7 +126,9 @@ const DICT = {
   // hud / world / floaters / sources
   '过热': 'OVERHEAT', '热量': 'HEAT', '共鸣': 'Resonance', '连杀': ' combo',
   '挑战锁定 · ': 'Challenge lock · ', '练习模式 · 死亡不计纪录': 'Practice · deaths unrecorded',
-  '生态共鸣!': 'Ecosystem Resonance!', '超新星过载': 'Supernova Overload', '过载绽放': 'Overload Bloom',
+  '生态共鸣!': 'Ecosystem Resonance!',
+  '共鸣还差1种!': 'One species to Resonance!', '共鸣令牌!': 'Resonance token!',
+  '不同物种连杀触发:回血·减速·吸晶·过载+10': 'Varied-species streak: heal · slow · vacuum · overload +10', '超新星过载': 'Supernova Overload', '过载绽放': 'Overload Bloom',
   '清除剩余敌人以进入下一波': 'Clear the rest to advance',
   '挑战锁定：': 'Challenge lock: ', '练习模式': 'Practice', '无尽模式 ∞': 'Endless ∞',
   '擦弹': 'Graze', '完美冲刺!': 'Perfect dash!', '敌方弹幕': 'Enemy barrage',

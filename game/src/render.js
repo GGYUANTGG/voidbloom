@@ -2,12 +2,12 @@
 // hearts, lightning zaps, bullets, the brood, the Warden and the weather of
 // falling petals. Capped screen shake and damage number pop are applied here.
 
-import { sprites, PETAL_BY_BIOME } from './sprites.js?v=20261226f';
-import { drawPlayerBody, drawEnemyBody, drawBolt, drawDeathParts, drawHazards, drawBossTelegraphs } from './art.js?v=20261226f';
-import { drawBackdrop, drawForeground, getQuality } from './backdrop.js?v=20261226f';
-import { biomeForWave } from './world.js?v=20261226f';
-import { rng } from './random.js?v=20261226f';
-import { getSettings } from './settings.js?v=20261226f';
+import { sprites, PETAL_BY_BIOME } from './sprites.js?v=20261226g';
+import { drawPlayerBody, drawEnemyBody, drawBolt, drawDeathParts, drawHazards, drawBossTelegraphs } from './art.js?v=20261226g';
+import { drawBackdrop, drawForeground, getQuality } from './backdrop.js?v=20261226g';
+import { biomeForWave } from './world.js?v=20261226g';
+import { rng } from './random.js?v=20261226g';
+import { getSettings } from './settings.js?v=20261226g';
 
 const SHAKE_CAP = 14;
 
@@ -97,6 +97,15 @@ export function drawWorld(ctx, world) {
   }
 
   const camActive = ['playing', 'levelup', 'paused', 'over', 'win'].includes(world.state);
+  // Viewport culling (arena 1920x1080, view 1280x720): skip off-camera
+  // draw commands; beams/links test segment bbox so telegraphs survive.
+  const viewL = camActive ? (world.camX || 0) : 0;
+  const viewT = camActive ? (world.camY || 0) : 0;
+  const viewR = viewL + width, viewB = viewT + height;
+  const inView = (x, y, m = 80) => x >= viewL - m && x <= viewR + m && y >= viewT - m && y <= viewB + m;
+  const segInView = (x1, y1, x2, y2, m = 40) =>
+    Math.max(x1, x2) >= viewL - m && Math.min(x1, x2) <= viewR + m &&
+    Math.max(y1, y2) >= viewT - m && Math.min(y1, y2) <= viewB + m;
   ctx.save();
   if (camActive) ctx.translate(-(world.camX || 0), -(world.camY || 0));
   // Arena boundary so the fixed playfield edge is readable.
@@ -105,6 +114,7 @@ export function drawWorld(ctx, world) {
 
   // Edge-spawn warning rings (0.6s telegraph before enemies materialize).
   for (const w of world.spawnWarnings || []) {
+    if (!inView(w.x, w.y, 60)) continue;
     const frac = Math.max(0, Math.min(1, w.timer / (w.maxTimer || 0.6)));
     ctx.save();
     ctx.strokeStyle = w.elite ? 'rgba(255, 209, 102, 0.85)' : 'rgba(244, 114, 182, 0.78)';
@@ -118,15 +128,18 @@ export function drawWorld(ctx, world) {
   }
 
   for (const shard of world.shards) {
+    if (!inView(shard.x, shard.y, 40)) continue;
     const pulse = 1 + Math.sin(world.time * 6 + shard.x) * 0.15;
     drawSprite(ctx, shard.big ? sprites.shardBig : sprites.shard, shard.x, shard.y, (shard.big ? 30 : 21) * pulse, 0.95);
   }
   for (const pickup of world.pickups) {
+    if (!inView(pickup.x, pickup.y, 50)) continue;
     const bobY = Math.sin(pickup.bob) * 4;
     drawSprite(ctx, sprites.heart, pickup.x, pickup.y + bobY, 40, 0.95);
   }
 
   for (const zap of world.zaps) {
+    if (!segInView(zap.x1, zap.y1, zap.x2, zap.y2, 20)) continue;
     ctx.save();
     ctx.globalAlpha = Math.max(0, zap.life / 0.14);
     ctx.strokeStyle = zap.color || '#c7d2fe';
@@ -146,13 +159,14 @@ export function drawWorld(ctx, world) {
     ctx.restore();
   }
 
-  for (const bullet of world.enemyBullets) drawBolt(ctx, bullet, false, world.time);
-  for (const bullet of world.bullets) drawBolt(ctx, bullet, true, world.time);
+  for (const bullet of world.enemyBullets) if (inView(bullet.x, bullet.y, 60)) drawBolt(ctx, bullet, false, world.time);
+  for (const bullet of world.bullets) if (inView(bullet.x, bullet.y, 60)) drawBolt(ctx, bullet, true, world.time);
 
   drawBossTelegraphs(ctx, world);
 
   // Build-system battlefield objects: gravity wells, volt/fire trails, space rifts, funnels, summons, laser.
   for (const well of world.wells || []) {
+    if (!inView(well.x, well.y, (well.radius || 60) + 40)) continue;
     ctx.save();
     const pulse = 1 + Math.sin(world.time * 5) * 0.06;
     ctx.save();
@@ -166,6 +180,7 @@ export function drawWorld(ctx, world) {
     ctx.restore();
   }
   for (const v of world.voltTrails || []) {
+    if (!inView(v.x, v.y, (v.radius || 40) + 20)) continue;
     const a = Math.max(0, v.life / (v.maxLife || 1.5));
     ctx.save();
     ctx.globalAlpha = a * 0.75;
@@ -175,6 +190,7 @@ export function drawWorld(ctx, world) {
     ctx.restore();
   }
   for (const f of world.fireTrails || []) {
+    if (!inView(f.x, f.y, (f.radius || 40) + 20)) continue;
     const a = Math.max(0, f.life / (f.maxLife || 2.4));
     ctx.save();
     ctx.globalAlpha = a * 0.8;
@@ -185,6 +201,7 @@ export function drawWorld(ctx, world) {
     ctx.restore();
   }
   for (const r of world.spaceRifts || []) {
+    if (!segInView(r.x1, r.y1, r.x2, r.y2, 30)) continue;
     const a = Math.max(0, r.life / (r.maxLife || 3));
     ctx.save();
     ctx.globalCompositeOperation = 'lighter';
@@ -209,6 +226,7 @@ export function drawWorld(ctx, world) {
     ctx.restore();
   }
   for (const f of world.funnels || []) {
+    if (!inView(f.x, f.y, 40)) continue;
     ctx.save();
     ctx.translate(f.x, f.y);
     ctx.rotate(world.time * 2.4);
@@ -222,6 +240,7 @@ export function drawWorld(ctx, world) {
     ctx.restore();
   }
   for (const s of world.summons || []) {
+    if (!inView(s.x, s.y, 40)) continue;
     ctx.save();
     ctx.translate(s.x, s.y + Math.sin(s.wobble) * 3);
     ctx.fillStyle = 'rgba(101,163,13,0.9)';
@@ -260,7 +279,8 @@ export function drawWorld(ctx, world) {
   }
   for (const enemy of world.enemies) {
     // Enemy gimmick beams & telegraphs (Sniper red laser, Siphon leech, Healer tether, Shieldbearer link)
-    if (enemy.kind === 'sniper' && enemy._sniperCharging && enemy._sniperAngle !== undefined) {
+    if (enemy.kind === 'sniper' && enemy._sniperCharging && enemy._sniperAngle !== undefined
+      && segInView(enemy.x, enemy.y, enemy.x + Math.cos(enemy._sniperAngle) * 760, enemy.y + Math.sin(enemy._sniperAngle) * 760, 20)) {
       const a = enemy._sniperAngle;
       const prog = enemy._sniperProgress || 0;
       const locked = prog > 0.7;
@@ -283,7 +303,8 @@ export function drawWorld(ctx, world) {
       }
       ctx.restore();
     }
-    if (enemy.kind === 'siphon' && enemy._leeching && !world.player.dead) {
+    if (enemy.kind === 'siphon' && enemy._leeching && !world.player.dead
+      && segInView(enemy.x, enemy.y, world.player.x, world.player.y, 20)) {
       ctx.save();
       ctx.strokeStyle = 'rgba(244, 63, 94, 0.85)';
       ctx.lineWidth = 3.2 + Math.sin(world.time * 22) * 1.1;
@@ -293,7 +314,8 @@ export function drawWorld(ctx, world) {
       ctx.stroke();
       ctx.restore();
     }
-    if (enemy.kind === 'healer' && enemy._healingTarget && enemy._healingTarget.hp > 0) {
+    if (enemy.kind === 'healer' && enemy._healingTarget && enemy._healingTarget.hp > 0
+      && segInView(enemy.x, enemy.y, enemy._healingTarget.x, enemy._healingTarget.y, 20)) {
       ctx.save();
       ctx.strokeStyle = 'rgba(74, 222, 128, 0.78)';
       ctx.lineWidth = 2.6;
@@ -306,7 +328,8 @@ export function drawWorld(ctx, world) {
       ctx.setLineDash([]);
       ctx.restore();
     }
-    if (enemy.shieldedBy && enemy.shieldedBy.hp > 0) {
+    if (enemy.shieldedBy && enemy.shieldedBy.hp > 0
+      && (segInView(enemy.shieldedBy.x, enemy.shieldedBy.y, enemy.x, enemy.y, 20) || inView(enemy.x, enemy.y, enemy.radius + 20))) {
       ctx.save();
       ctx.strokeStyle = 'rgba(96, 165, 250, 0.55)';
       ctx.lineWidth = 2;
@@ -320,6 +343,7 @@ export function drawWorld(ctx, world) {
       ctx.stroke();
       ctx.restore();
     }
+    if (!inView(enemy.x, enemy.y, enemy.radius * 3 + 40)) continue;
     drawEnemyBody(ctx, world, enemy);
     if (enemy.elite) {
       ctx.save();
@@ -453,12 +477,13 @@ export function drawWorld(ctx, world) {
     }
   }
 
-  if (!world.fxOff) world.particles.draw(ctx);
+  if (!world.fxOff) world.particles.draw(ctx, { l: viewL, t: viewT, r: viewR, b: viewB });
 
   // Damage numbers with pop-in scale curve; crits get bigger pop + bright aura.
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   for (const floater of world.floaters) {
+    if (!inView(floater.x, floater.y, 60)) continue;
     const maxLife = floater.maxLife || 0.8;
     const lifeFrac = Math.max(0, Math.min(1, floater.life / maxLife));
     const age = 1 - lifeFrac;

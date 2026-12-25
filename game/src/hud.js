@@ -2,14 +2,15 @@
 // the dash cooldown, carried weapons and the wave banner. Drawn on canvas so
 // screenshots show the full game, chrome and all.
 
-import { WEAPONS } from './weapons.js?v=20261226f';
-import { biomeForWave } from './config.js?v=20261226f';
-import { ICON_COLOR, drawIcon, traceCutRect, traceCutDiamond } from './icons.js?v=20261226f';
-import { SCHOOLS } from './builds.js?v=20261226f';
-import { TUTORIAL_STEPS, currentTutorialStep, wrapTutorialText } from './tutorial.js?v=20261226f';
-import { getSettings } from './settings.js?v=20261226f';
-import { computeTouchLayout } from './input.js?v=20261226f';
-import { L } from './i18n.js?v=20261226f';
+import { WEAPONS } from './weapons.js?v=20261226g';
+import { biomeForWave } from './config.js?v=20261226g';
+import { ICON_COLOR, drawIcon, traceCutRect, traceCutDiamond } from './icons.js?v=20261226g';
+import { SCHOOLS } from './builds.js?v=20261226g';
+import { TUTORIAL_STEPS, currentTutorialStep, wrapTutorialText } from './tutorial.js?v=20261226g';
+import { getSettings } from './settings.js?v=20261226g';
+import { computeTouchLayout } from './input.js?v=20261226g';
+import { L } from './i18n.js?v=20261226g';
+import { resonanceThreshold, resonanceWindow, RESONANCE_COOLDOWN } from './resonance.js?v=20261226g';
 
 // Bar fill gradients are vertical and bars sit at fixed y/h per layout, so
 // cache by geometry+color instead of allocating ~4 gradients per frame.
@@ -69,6 +70,48 @@ function formatTime(seconds) {
   return `${minutes}:${String(rest).padStart(2, '0')}`;
 }
 
+// Species glyphs for the resonance counter: distinct shape + hue per kind
+// (readable without color vision), empty slot = hollow diamond.
+const RESONANCE_GLYPHS = {
+  drifter: ['circle', '#c084fc'], darter: ['triangle', '#fb7185'],
+  spitter: ['drop', '#4ade80'], weaver: ['diamond', '#f0abfc'],
+  brute: ['hex', '#fb923c'], rooter: ['square', '#a3e635'],
+  prism: ['diamond', '#67e8f9'], siphon: ['drop', '#f43f5e'],
+  splitter: ['circle', '#facc15'], shieldbearer: ['hex', '#60a5fa'],
+  healer: ['cross', '#86efac'], sniper: ['triangle', '#e879f9'],
+  'boss-token': ['star', '#fde68a'],
+};
+function drawResonanceIcon(ctx, kind, cx, cy, r, alpha = 1, dim = false) {
+  const glyph = kind ? RESONANCE_GLYPHS[kind] : null;
+  ctx.save();
+  ctx.globalAlpha = alpha * (dim && glyph ? 0.45 : 1);
+  ctx.translate(cx, cy);
+  ctx.beginPath();
+  const shape = glyph ? glyph[0] : 'diamond';
+  if (shape === 'circle') ctx.arc(0, 0, r, 0, Math.PI * 2);
+  else if (shape === 'triangle') { ctx.moveTo(0, -r); ctx.lineTo(r, r * 0.8); ctx.lineTo(-r, r * 0.8); ctx.closePath(); }
+  else if (shape === 'square') ctx.rect(-r * 0.85, -r * 0.85, r * 1.7, r * 1.7);
+  else if (shape === 'cross') {
+    const w = r * 0.38;
+    ctx.moveTo(-w, -r); ctx.lineTo(w, -r); ctx.lineTo(w, -w); ctx.lineTo(r, -w);
+    ctx.lineTo(r, w); ctx.lineTo(w, w); ctx.lineTo(w, r); ctx.lineTo(-w, r);
+    ctx.lineTo(-w, w); ctx.lineTo(-r, w); ctx.lineTo(-r, -w); ctx.lineTo(-w, -w);
+    ctx.closePath();
+  } else {
+    const points = shape === 'hex' ? 6 : shape === 'star' ? 10 : 4;
+    for (let i = 0; i < points; i++) {
+      const a = (i / points) * Math.PI * 2 - Math.PI / 2;
+      const rr = shape === 'star' && i % 2 ? r * 0.5 : r;
+      const x = Math.cos(a) * rr, y = Math.sin(a) * rr;
+      if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+    }
+    ctx.closePath();
+  }
+  if (glyph) { ctx.fillStyle = glyph[1]; ctx.fill(); }
+  else { ctx.strokeStyle = 'rgba(148,163,184,0.4)'; ctx.lineWidth = 1.2; ctx.stroke(); }
+  ctx.restore();
+}
+
 export function drawHud(ctx, world) {
   const { width, height } = world;
   const player = world.player;
@@ -118,20 +161,42 @@ export function drawHud(ctx, world) {
     bar(ctx, pad + 42, leftY - 9, 76, 7, (player.build.heat || 0) / 100, overheated ? '#fb7185' : '#fb923c');
     leftY += 17;
   }
-  // Resonance pips (生态共鸣)
-  const resNeed = world.wave <= 4 ? 4 : 6;
-  const resHave = world.resonanceKinds?.length || 0;
-  if (resHave > 0 || world.resonanceBlooms > 0) {
+  // Resonance counter: one icon per collected species (shape+color coded),
+  // decay bar = streak window left, clear animation fades/sinks the icons,
+  // cooldown shows as a refilling grey row. Always visible once the run
+  // has started so the threshold is learnable before the first bloom.
+  {
+    const resNeed = resonanceThreshold(world);
+    const kinds = world.resonanceKinds || [];
+    const clearing = (world.resonanceClearTimer || 0) > 0;
+    const shown = clearing && kinds.length === 0 ? (world.resonanceClearKinds || []) : kinds;
+    const cd = world.resonanceCooldown || 0;
     ctx.font = '700 10.5px system-ui, sans-serif';
-    ctx.fillStyle = '#a5f3fc';
-    ctx.fillText(L(`共鸣 ${resHave}/${resNeed}`), pad, leftY);
+    ctx.fillStyle = cd > 0 ? 'rgba(148,163,184,0.8)' : '#a5f3fc';
+    ctx.fillText(L(`共鸣 ${kinds.length}/${resNeed}`), pad, leftY);
+    const iconX0 = pad + 58;
     for (let i = 0; i < resNeed; i++) {
-      ctx.fillStyle = i < resHave ? '#67e8f9' : 'rgba(148,163,184,0.35)';
-      ctx.beginPath();
-      ctx.arc(pad + 56 + i * 11, leftY - 4, 3.3, 0, Math.PI * 2);
-      ctx.fill();
+      const kind = shown[i];
+      const cx = iconX0 + i * 15;
+      let cy = leftY - 4;
+      let alpha = 1;
+      if (clearing && kind) {
+        const u = 1 - world.resonanceClearTimer / 0.6;
+        cy += u * 7; alpha = 1 - u;
+      }
+      drawResonanceIcon(ctx, kind, cx, cy, 5.2, alpha, cd > 0);
     }
-    leftY += 17;
+    // Decay / cooldown bar under the icons.
+    const barW = Math.max(46, resNeed * 15 - 4);
+    const frac = cd > 0 ? 1 - cd / RESONANCE_COOLDOWN
+      : kinds.length ? Math.max(0, Math.min(1, (world.resonanceTimer || 0) / resonanceWindow(world))) : 0;
+    ctx.fillStyle = 'rgba(148,163,184,0.25)';
+    ctx.fillRect(iconX0 - 5, leftY + 3, barW, 3);
+    if (frac > 0) {
+      ctx.fillStyle = cd > 0 ? 'rgba(148,163,184,0.7)' : frac < 0.3 ? '#fb7185' : '#67e8f9';
+      ctx.fillRect(iconX0 - 5, leftY + 3, barW * frac, 3);
+    }
+    leftY += 20;
   }
   if (world.combo >= 5) {
     ctx.font = '800 15px system-ui, sans-serif';

@@ -3,47 +3,56 @@
 // pause, game over and victory. Simulation runs at a fixed 60 Hz step so a
 // run plays the same on every display.
 
-import { VIEW, RUN } from './config.js?v=20261226f';
-import { Input } from './input.js?v=20261226f';
-import { sound } from './audio.js?v=20261226f';
-import { createWorld, startRun, beginWave, updateWorld, updateAmbient, seedAmbient, updateCamera } from './world.js?v=20261226f';
-import { spawnEnemy } from './enemies.js?v=20261226f';
-import { drawWorld } from './render.js?v=20261226f';
-import { setQuality, getQuality, isQualityLocked, QualityMonitor } from './backdrop.js?v=20261226f';
-import { drawHud } from './hud.js?v=20261226f';
-import { toggleFullscreen, bindFullscreenSync } from './fullscreen.js?v=20261226f';
-import { drawTitle, drawPause, drawLevelUp, drawGameOver, drawVictory, drawSettings, drawCodex } from './screens.js?v=20261226f';
-import { loadSettings, getSettings, updateSettings } from './settings.js?v=20261226f';
+import { VIEW, RUN } from './config.js?v=20261226g';
+import { Input } from './input.js?v=20261226g';
+import { sound } from './audio.js?v=20261226g';
+import { createWorld, startRun, beginWave, updateWorld, updateAmbient, seedAmbient, updateCamera } from './world.js?v=20261226g';
+import { spawnEnemy } from './enemies.js?v=20261226g';
+import { drawWorld } from './render.js?v=20261226g';
+import { setQuality, getQuality, isQualityLocked, QualityMonitor } from './backdrop.js?v=20261226g';
+import { drawHud } from './hud.js?v=20261226g';
+import { toggleFullscreen, bindFullscreenSync } from './fullscreen.js?v=20261226g';
+import { drawTitle, drawPause, drawLevelUp, drawGameOver, drawVictory, drawSettings, drawCodex } from './screens.js?v=20261226g';
+import { loadSettings, getSettings, updateSettings } from './settings.js?v=20261226g';
 loadSettings();
-import { rollChoices, applyChoice } from './upgrades.js?v=20261226f';
-import { skipTutorial, updateTutorial } from './tutorial.js?v=20261226f';
-import { setupShot } from './shots.js?v=20261226f';
-import { rng } from './random.js?v=20261226f';
+import { rollChoices, applyChoice } from './upgrades.js?v=20261226g';
+import { skipTutorial, updateTutorial } from './tutorial.js?v=20261226g';
+import { setupShot } from './shots.js?v=20261226g';
+import { rng } from './random.js?v=20261226g';
 
 const canvas = document.getElementById('game');
 const ctx = canvas.getContext('2d');
+// HUD overlay canvas: HUD/text render at their own (higher) scale so the
+// world render cap can drop without the HUD going soft with it.
+const hudCanvas = document.createElement('canvas');
+hudCanvas.id = 'hud';
+hudCanvas.style.cssText = 'position:fixed;inset:0;display:block;pointer-events:none;';
+canvas.after(hudCanvas);
+const hudCtx = hudCanvas.getContext('2d');
 const status = document.getElementById('status');
 const params = new URLSearchParams(window.location.search);
 const shotName = params.get('shot');
 const shotSeed = Number(params.get('seed') || 1);
 const qualityParam = params.get('quality');
+// ?hud=0 draws HUD on the world canvas instead (A/B for HUD layer cost).
+const hudLayerEnabled = params.get('hud') !== '0';
 if (qualityParam) setQuality(qualityParam, { lock: true });
 // ?fps=1: small frame-time overlay (avg FPS, 1% low, avg ms). Absent = no
 // sampling, no drawing, zero impact.
 const fpsEnabled = params.get('fps') === '1';
 const fpsSamples = fpsEnabled ? [] : null;
-function drawFpsOverlay() {
+function drawFpsOverlay(ctx) {
   if (!fpsEnabled || fpsSamples.length < 10) return;
   const sorted = [...fpsSamples].sort((a, b) => a - b);
   const avgMs = fpsSamples.reduce((s, v) => s + v, 0) / fpsSamples.length;
   const p99Ms = sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * 0.99))];
   ctx.save();
   ctx.fillStyle = 'rgba(5,2,16,0.72)';
-  ctx.fillRect(10, VIEW.height - 58, 196, 24);
+  ctx.fillRect(10, VIEW.height - 58, 252, 24);
   ctx.font = '700 12px ui-monospace, monospace';
   ctx.fillStyle = '#a5f3fc';
   ctx.textAlign = 'left';
-  ctx.fillText(`${(1000 / avgMs).toFixed(0)} fps · 1% ${(1000 / p99Ms).toFixed(0)} · ${avgMs.toFixed(1)}ms`, 16, VIEW.height - 42);
+  ctx.fillText(`${(1000 / avgMs).toFixed(0)} fps · 1% ${(1000 / p99Ms).toFixed(0)} · ${avgMs.toFixed(1)}ms · cap ${RENDER_CAPS[renderCapIdx]}`, 16, VIEW.height - 42);
   ctx.restore();
 }
 
@@ -55,6 +64,7 @@ const input = new Input(canvas);
 window.__voidbloom = { world, startRun, setQuality, getQuality };
 
 let dpr = 1;
+let hudDpr = 1;
 let viewScale = 1, viewOffX = 0, viewOffY = 0;
 // Dynamic resolution: cap the effective render scale (dpr * viewScale).
 // A 1080p window at dpr 2 used to back the canvas at 3840x2160 — 9x the
@@ -65,7 +75,10 @@ let viewScale = 1, viewOffX = 0, viewOffY = 0;
 // already failing to hold ~48fps); stepping back up is unchanged. Boss-wave
 // reviews sat at 39-45fps pinned on the old 0.85 floor with no lever left.
 const RENDER_CAPS = [1.5, 1.25, 1.0, 0.85, 0.7];
-let renderCapIdx = 0;
+let renderCapIdx = 1; // default 1.25; 1.5 only via upgrade
+let capLocked = false;
+const capParam = Number(params.get('cap'));
+if (RENDER_CAPS.includes(capParam)) { renderCapIdx = RENDER_CAPS.indexOf(capParam); capLocked = true; }
 function fitCanvas() {
   // Fixed logical view (1280x720) letterboxed into any window: layout and
   // difficulty no longer depend on screen size.
@@ -79,6 +92,15 @@ function fitCanvas() {
   if (canvas.height !== newH) canvas.height = newH;
   canvas.style.width = vw + 'px';
   canvas.style.height = vh + 'px';
+  // Cap effective HUD scale at 1.6x logical: sharper than the 1.25 world
+  // cap, but the transparent overlay clear+composite stays bounded
+  // (patch's 2.0 cap backed 2560x1440 at 1080p/dpr2).
+  hudDpr = shotName ? 1 : Math.min(rawDpr, 1.6 / Math.max(vs, 0.01));
+  const hudW = Math.round(vw * hudDpr), hudH = Math.round(vh * hudDpr);
+  if (hudCanvas.width !== hudW) hudCanvas.width = hudW;
+  if (hudCanvas.height !== hudH) hudCanvas.height = hudH;
+  hudCanvas.style.width = vw + 'px';
+  hudCanvas.style.height = vh + 'px';
   viewScale = Math.min(vw / VIEW.width, vh / VIEW.height);
   viewOffX = (vw - VIEW.width * viewScale) / 2;
   viewOffY = (vh - VIEW.height * viewScale) / 2;
@@ -375,16 +397,25 @@ function draw() {
   world.buttons = [];
   drawWorld(ctx, world);
   world.touchUsed = Boolean(input.touchUsed);
-  if (world.state === 'playing' || world.state === 'levelup' || world.state === 'paused') drawHud(ctx, world);
-  if (world.state === 'playing') input.drawSticks(ctx);
-  if (world.state === 'title') drawTitle(ctx, world);
-  else if (world.state === 'codex') drawCodex(ctx, world);
-  else if (world.state === 'paused') drawPause(ctx, world);
-  else if (world.state === 'levelup') drawLevelUp(ctx, world);
-  else if (world.state === 'over') drawGameOver(ctx, world);
-  else if (world.state === 'win') drawVictory(ctx, world);
-  else if (world.state === 'settings') drawSettings(ctx, world);
-  drawFpsOverlay();
+  const uiCtx = hudLayerEnabled ? hudCtx : ctx;
+  if (hudLayerEnabled) {
+    hudCtx.setTransform(hudDpr, 0, 0, hudDpr, 0, 0);
+    hudCtx.clearRect(0, 0, hudCanvas.width / hudDpr, hudCanvas.height / hudDpr);
+    hudCtx.setTransform(hudDpr * viewScale, 0, 0, hudDpr * viewScale, hudDpr * viewOffX, hudDpr * viewOffY);
+    hudCtx.save();
+    hudCtx.beginPath(); hudCtx.rect(0, 0, VIEW.width, VIEW.height); hudCtx.clip();
+  }
+  if (world.state === 'playing' || world.state === 'levelup' || world.state === 'paused') drawHud(uiCtx, world);
+  if (world.state === 'playing') input.drawSticks(uiCtx);
+  if (world.state === 'title') drawTitle(uiCtx, world);
+  else if (world.state === 'codex') drawCodex(uiCtx, world);
+  else if (world.state === 'paused') drawPause(uiCtx, world);
+  else if (world.state === 'levelup') drawLevelUp(uiCtx, world);
+  else if (world.state === 'over') drawGameOver(uiCtx, world);
+  else if (world.state === 'win') drawVictory(uiCtx, world);
+  else if (world.state === 'settings') drawSettings(uiCtx, world);
+  drawFpsOverlay(uiCtx);
+  if (hudLayerEnabled) hudCtx.restore();
   ctx.restore();
 }
 
@@ -443,7 +474,7 @@ if (shotName) {
 
   const STEP = 1 / 60;
   const qualityMonitor = new QualityMonitor({ initial: getQuality() });
-  let frameEma = 16.7; let capCooldown = 2;
+  let frameEma = 16.7; let capCooldown = 1; let slowTime = 0; let fastTime = 0;
   let accumulator = 0;
   let lastTime = performance.now();
   function frame(now) {
@@ -457,15 +488,33 @@ if (shotName) {
       const nextQuality = qualityMonitor.sample(frameMs);
       if (nextQuality) setQuality(nextQuality);
     }
-    // Adaptive resolution: sustained slow frames step the render cap down
-    // (fastest lever on fill-bound machines); long fast stretches step up.
+    // Adaptive resolution, in-run only: very slow frames jump straight to
+    // the 1.0 tier, sustained slow frames step down, stepping up needs real
+    // headroom (EMA < 14ms) so 60Hz screens never oscillate around vsync.
     if (frameMs > 0 && frameMs < 250) {
-      frameEma = frameEma * 0.92 + frameMs * 0.08;
-      capCooldown = Math.max(0, capCooldown - frameMs / 1000);
-      if (capCooldown <= 0 && frameEma > 21 && renderCapIdx < RENDER_CAPS.length - 1) {
-        renderCapIdx++; capCooldown = 3; fitCanvas();
-      } else if (capCooldown <= 0 && frameEma < 17.2 && renderCapIdx > 0) {
-        renderCapIdx--; capCooldown = 10; fitCanvas();
+      if (world.state === 'playing' && !capLocked) {
+        frameEma = frameEma * 0.92 + frameMs * 0.08;
+        capCooldown = Math.max(0, capCooldown - frameMs / 1000);
+        if (capCooldown <= 0 && frameEma > 28 && renderCapIdx < RENDER_CAPS.length - 1) {
+          renderCapIdx = Math.max(renderCapIdx + 1, RENDER_CAPS.indexOf(1.0));
+          capCooldown = 3; slowTime = 0; fitCanvas();
+        } else if (capCooldown <= 0 && frameEma > 19) {
+          slowTime += frameMs / 1000; fastTime = 0;
+          if (slowTime >= 0.5 && renderCapIdx < RENDER_CAPS.length - 1) {
+            renderCapIdx++; capCooldown = 2.5; slowTime = 0; fitCanvas();
+          }
+        } else if (capCooldown <= 0 && frameEma < 14) {
+          fastTime += frameMs / 1000; slowTime = 0;
+          if (fastTime >= 10 && renderCapIdx > 0) {
+            renderCapIdx--; capCooldown = 10; fastTime = 0; fitCanvas();
+          }
+        } else {
+          slowTime = Math.max(0, slowTime - frameMs / 1000);
+          fastTime = 0;
+        }
+      } else {
+        frameEma += (16.7 - frameEma) * 0.05;
+        slowTime = 0; fastTime = 0;
       }
     }
     world.renderDt = Math.min(0.05, Math.max(0, frameMs / 1000));

@@ -3,10 +3,10 @@
 // and counter-rotate on their own pivots, jellyfish tentacles are smooth tapered
 // verlet splines tucked under a feathered bell, armor plates hinge and breathe.
 // Whole-image translation/rotation only places the rig; it is not the motion.
-import { sprite, spriteWhite } from './painted.js?v=20261226f';
-import { getSettings } from './settings.js?v=20261226f';
-import { evolutionStage, dominantSchool, SCHOOLS } from './builds.js?v=20261226f';
-import { MASS_TIER } from './config.js?v=20261226f';
+import { sprite, spriteWhite } from './painted.js?v=20261226g';
+import { getSettings } from './settings.js?v=20261226g';
+import { evolutionStage, dominantSchool, SCHOOLS } from './builds.js?v=20261226g';
+import { MASS_TIER } from './config.js?v=20261226g';
 export { MASS_TIER };
 
 const TAU = Math.PI * 2;
@@ -962,8 +962,10 @@ export function rigState(entity) {
 function trackVelocity(rig, e, dt, fallbackKind = null) {
   if (dt <= 0) return rig.speed;
   const sdt = Math.min(dt, 0.05);
-  const instVx = (e.x - rig.lastX) / sdt;
-  const instVy = (e.y - rig.lastY) / sdt;
+  // Clamp: viewport-culled enemies skip draw (rig update) while off-camera,
+  // so re-entry would otherwise read as a teleport velocity spike.
+  const instVx = clamp((e.x - rig.lastX) / sdt, -1400, 1400);
+  const instVy = clamp((e.y - rig.lastY) / sdt, -1400, 1400);
   rig.prevSpeed = rig.speed;
   const velAlpha = 1 - Math.exp(-sdt * 32);
   rig.vx = lerp(rig.vx, instVx, velAlpha);

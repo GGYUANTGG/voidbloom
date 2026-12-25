@@ -3,10 +3,11 @@
 // with multi-phase state machines, entrance telegraphs, output windows, and
 // global cooldown gating so high-danger attacks never stack unfairly.
 
-import { rng } from './random.js?v=20261226f';
-import { sound } from './audio.js?v=20261226f';
-import { biomeIndexForWave, BOSS_BY_BIOME, BOSS_BY_WAVE, MASS_TIER } from './config.js?v=20261226f';
-import { damagePlayer } from './player.js?v=20261226f';
+import { rng } from './random.js?v=20261226g';
+import { sound } from './audio.js?v=20261226g';
+import { biomeIndexForWave, BOSS_BY_BIOME, BOSS_BY_WAVE, MASS_TIER } from './config.js?v=20261226g';
+import { damagePlayer } from './player.js?v=20261226g';
+import { addResonanceKind } from './resonance.js?v=20261226g';
 
 export const BOSS_SPECS = {
   'void-eye': {
@@ -225,6 +226,7 @@ export function updateEnemies(world, dt) {
   for (const enemy of world.enemies) {
     enemy.wobble += dt * 3;
     enemy.flash = Math.max(0, enemy.flash - dt * 6);
+    if (enemy.contactCd > 0) enemy.contactCd = Math.max(0, enemy.contactCd - dt);
     const distToPlayer = Math.hypot(player.x - enemy.x, player.y - enemy.y);
     const frostMul = (enemy._slowTimer || 0) > 0 ? 0.65 : 1;
     const compressMul = (hasSpaceCompress && distToPlayer < 210) ? 0.75 : 1;
@@ -829,9 +831,16 @@ function updateAbyssMother(world, boss, dt) {
     boss.vy *= 0.85;
     if (boss.actionTimer <= 0) {
       let live = countBossAdds(world);
+      boss.summonCount = (boss.summonCount || 0) + 1;
+      // Phase 2: every 3rd summon leads with a spitter (ranged pressure
+      // mixed into the melee brood, and a new resonance species on field).
+      const spitterLead = phase >= 2 && boss.summonCount % 3 === 0;
+      let slot = 0;
       for (const pt of d.points) {
         if (live >= addCap || world.enemies.length >= 26) break;
-        const kind = phase >= 2 && live % 3 === 2 ? 'darter' : 'drifter';
+        const kind = spitterLead && slot === 0 ? 'spitter'
+          : phase >= 2 && live % 3 === 2 ? 'darter' : 'drifter';
+        slot += 1;
         const child = spawnEnemy(world, kind, pt.x, pt.y, 1 + (world.wave || 1) * 0.05);
         child.summonedByBoss = true;
         live += 1;
@@ -1206,6 +1215,14 @@ export function damageEnemy(world, enemy, amount, angle, knockback = 130) {
   if (enemy.damageMult !== undefined && enemy.damageMult !== 1) amount *= enemy.damageMult;
   enemy.hp -= amount;
   dealt += amount;
+  // Boss at 25% HP grants a one-time resonance token kind, so a boss wave
+  // streak can complete without farming adds to the last second.
+  if (enemy.isBoss && !enemy.resonanceTokenGiven && enemy.hp > 0
+    && enemy.hp <= enemy.maxHp * 0.25 && world?.resonanceKinds) {
+    enemy.resonanceTokenGiven = true;
+    world.addFloater?.(enemy.x, enemy.y - enemy.radius - 16, '共鸣令牌!', '#a5f3fc');
+    if (addResonanceKind(world, 'boss-token') === 'triggered') world.applyResonanceReward?.();
+  }
   if (world?.stats) world.stats.damageDealt += dealt;
   enemy.flash = 1;
   enemy.hitAngle = angle;

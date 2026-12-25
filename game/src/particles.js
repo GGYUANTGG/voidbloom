@@ -3,9 +3,9 @@
 // blooms. Particles are plain data in one array, recycled in place, and drawn
 // with cheap vector primitives or pre-rendered glow sprites.
 
-import { rng } from './random.js?v=20261226f';
-import { sprites } from './sprites.js?v=20261226f';
-import { getSettings } from './settings.js?v=20261226f';
+import { rng } from './random.js?v=20261226g';
+import { sprites } from './sprites.js?v=20261226g';
+import { getSettings } from './settings.js?v=20261226g';
 
 const MAX_PARTICLES = 900;
 const TAU = Math.PI * 2;
@@ -446,10 +446,11 @@ export class ParticleField {
     }
   }
 
-  draw(ctx) {
+  draw(ctx, view = null) {
     const items = this.items;
     for (let i = 0; i < items.length; i++) {
       const p = items[i];
+      if (view && (p.x < view.l - 48 || p.x > view.r + 48 || p.y < view.t - 48 || p.y > view.b + 48)) continue;
       const alpha = Math.max(0, Math.min(1, p.life / p.maxLife));
 
       if (p.kind === 'sprite') {

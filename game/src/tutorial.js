@@ -26,6 +26,11 @@ export const TUTORIAL_STEPS = [
     en: 'Level Up: Gather shards to level up and draft an upgrade',
   },
   {
+    id: 'resonance',
+    zh: '生态共鸣：连杀不同物种集齐图标触发回血减速吸晶，重复物种只少量续时',
+    en: 'Resonance: kill varied species to fill the icons — heal, slow, vacuum. Repeats barely extend the timer',
+  },
+  {
     id: 'overload',
     zh: '过载绽放：充能满后按 Q 或点绽放按钮清弹爆发',
     en: 'Overload: Fill bloom bar via kills/grazes, then press Q',
@@ -147,6 +152,11 @@ export function updateTutorial(world, dt, event = null, storage = null) {
     }
   } else if (step.id === 'levelup') {
     if (event === 'levelup' || player.level > tut.levelBaseline) {
+      advanceTutorial(tut, world, storage);
+    }
+  } else if (step.id === 'resonance') {
+    if (event === 'resonance' || (world.resonanceBlooms ?? 0) > 0
+      || (world.resonanceKinds?.length ?? 0) >= 2) {
       advanceTutorial(tut, world, storage);
     }
   } else if (step.id === 'overload') {

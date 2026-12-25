@@ -2,18 +2,19 @@
 // spawning, kills and their rewards, experience shards, hearts, collisions
 // and the win/lose edges of a run. Rendering and input live elsewhere.
 
-import { RUN, ARENA, STORAGE_KEY, isBossWave, enemyHpScale, biomeForWave, biomeIndexForWave } from './config.js?v=20261226f';
+import { RUN, ARENA, STORAGE_KEY, isBossWave, enemyHpScale, biomeForWave, biomeIndexForWave, xpNextForLevel } from './config.js?v=20261226g';
+import { resonanceThreshold, addResonanceKind, updateResonance, resetResonance } from './resonance.js?v=20261226g';
 export { isBossWave, enemyHpScale, biomeForWave, biomeIndexForWave };
-import { ParticleField } from './particles.js?v=20261226f';
-import { createPlayer, updatePlayer, damagePlayer, playerMagnet } from './player.js?v=20261226f';
-import { spawnEnemy, spawnBoss, updateEnemies, damageEnemy } from './enemies.js?v=20261226f';
-import { updateWeapons, updateBullets, giveWeapon, COMBAT_FEEL } from './weapons.js?v=20261226f';
-import { rng } from './random.js?v=20261226f';
-import { sound } from './audio.js?v=20261226f';
-import { updateBuild, SCHOOLS, FUSIONS, evolutionStage, EVOLUTION_NAMES, healPlayer } from './builds.js?v=20261226f';
-import { recordRun, CODEX_ENEMIES } from './meta.js?v=20261226f';
-import { createTutorialState, updateTutorial } from './tutorial.js?v=20261226f';
-import { L } from './i18n.js?v=20261226f';
+import { ParticleField } from './particles.js?v=20261226g';
+import { createPlayer, updatePlayer, damagePlayer, playerMagnet } from './player.js?v=20261226g';
+import { spawnEnemy, spawnBoss, updateEnemies, damageEnemy } from './enemies.js?v=20261226g';
+import { updateWeapons, updateBullets, giveWeapon, COMBAT_FEEL } from './weapons.js?v=20261226g';
+import { rng } from './random.js?v=20261226g';
+import { sound } from './audio.js?v=20261226g';
+import { updateBuild, SCHOOLS, FUSIONS, evolutionStage, EVOLUTION_NAMES, healPlayer } from './builds.js?v=20261226g';
+import { recordRun, CODEX_ENEMIES } from './meta.js?v=20261226g';
+import { createTutorialState, updateTutorial } from './tutorial.js?v=20261226g';
+import { L } from './i18n.js?v=20261226g';
 
 const ENEMY_NAMES = Object.fromEntries(CODEX_ENEMIES.map(([id, name]) => [id, name]));
 const BOSS_NAMES = {
@@ -104,6 +105,7 @@ export function createWorld(width, height) {
     combo: 0, comboTimer: 0, bestCombo: 0, hurtAngle: 0, hurtTimer: 0,
     overload: 0, overloadActive: 0, grazes: 0, perfectDashes: 0,
     resonanceKinds: [], resonanceBlooms: 0, enemySlowTimer: 0,
+    resonanceTimer: 0, resonanceCooldown: 0, resonanceClearKinds: [], resonanceClearTimer: 0, resonanceOneAwayShown: false,
     stats: { damageDealt: 0, damageTaken: 0, shotsFired: 0, killsByKind: {}, deathCause: null, levelUps: 0 },
     runRecorded: false,
     _recordedSnapshot: null,
@@ -129,7 +131,7 @@ export function createWorld(width, height) {
       while (player.xp >= player.xpNext) {
         player.xp -= player.xpNext;
         player.level += 1;
-        player.xpNext = RUN.xpCurveBase + player.level * RUN.xpCurvePerLevel;
+        player.xpNext = xpNextForLevel(player.level);
         this.pendingLevels += 1;
         if (this.stats) this.stats.levelUps += 1;
       }
@@ -143,27 +145,16 @@ export function createWorld(width, height) {
       this.kills += 1;
       this.combo += 1; this.comboTimer = 3;
       this.bestCombo = Math.max(this.bestCombo, this.combo);
-      // 生态共鸣 (original mechanic): killing distinct species in one unbroken
-      // streak makes the battlefield bloom back at you (4 in early waves, 6 in waves 5+).
-      const resonanceNeed = this.wave <= 4 ? 4 : 6;
+      // 生态共鸣 (original mechanic): distinct species inside a decaying
+      // streak window (resonance.js). Threshold/window scale by wave;
+      // boss 25% HP grants a token kind via damageEnemy.
       if (!enemy.isBoss && enemy.kind) {
-        if (!this.resonanceKinds.includes(enemy.kind)) this.resonanceKinds.push(enemy.kind);
-        if (this.resonanceKinds.length >= resonanceNeed) {
-          this.resonanceKinds = [];
-          this.resonanceBlooms += 1;
-          this.enemySlowTimer = 2.5;
-          healPlayer(this.player, 8);
-          for (const shard of this.shards || []) {
-            shard.homingToPlayer = true;
-          }
-          this.addFloater?.(this.player.x, this.player.y - 40, '生态共鸣!', '#a5f3fc');
-          if (!this.fxOff && this.particles) {
-            this.particles.spawn({
-              x: this.player.x, y: this.player.y, life: 0.45, size: 24, endSize: 280,
-              width: 3.5, kind: 'ring', color: '#a5f3fc', additive: true,
-            });
-          }
-          sound.fusion?.();
+        const res = addResonanceKind(this, enemy.kind);
+        if (res === 'triggered') this.applyResonanceReward();
+        else if (res === 'added' && !this.resonanceOneAwayShown
+          && this.resonanceKinds.length === resonanceThreshold(this) - 1) {
+          this.resonanceOneAwayShown = true;
+          this.addFloater?.(this.player.x, this.player.y - 52, '共鸣还差1种!', '#a5f3fc');
         }
       }
       const mult = 1 + Math.min(2, this.combo * 0.02);
@@ -390,6 +381,30 @@ export function createWorld(width, height) {
       }
     },
 
+    // Resonance bloom reward: heal + field slow + shard vacuum + overload.
+    // First trigger of a run gets a brief slowmo + banner so the mechanic
+    // teaches itself; later triggers stay a floater (no banner spam).
+    applyResonanceReward() {
+      this.resonanceBlooms += 1;
+      this.enemySlowTimer = 2.5;
+      healPlayer(this.player, 8);
+      this.overload = Math.min(100, this.overload + 10);
+      for (const shard of this.shards || []) shard.homingToPlayer = true;
+      this.addFloater?.(this.player.x, this.player.y - 40, '生态共鸣!', '#a5f3fc');
+      if (this.resonanceBlooms === 1) {
+        this.hitStop = Math.max(this.hitStop || 0, 0.35);
+        pushBanner(this, L('生态共鸣!'), L('不同物种连杀触发:回血·减速·吸晶·过载+10'), 1.8);
+      }
+      if (!this.fxOff && this.particles) {
+        this.particles.spawn({
+          x: this.player.x, y: this.player.y, life: 0.45, size: 24, endSize: 280,
+          width: 3.5, kind: 'ring', color: '#a5f3fc', additive: true,
+        });
+      }
+      sound.fusion?.();
+      updateTutorial(this, 0, 'resonance');
+    },
+
     releaseOverload() {
       if (this.overload < 100 || this.state !== 'playing') return false;
       this.overload = 0;
@@ -550,7 +565,7 @@ export function startRun(world, options = {}) {
   world.deaths = []; world.wells = []; world.funnels = []; world.summons = []; world.laser = null;
   world.combo = 0; world.comboTimer = 0; world.bestCombo = 0;
   world.overload = 0; world.overloadActive = 0; world.grazes = 0; world.perfectDashes = 0;
-  world.resonanceKinds = []; world.resonanceBlooms = 0; world.enemySlowTimer = 0;
+  resetResonance(world); world.resonanceBlooms = 0; world.enemySlowTimer = 0;
   world.hurtAngle = 0; world.hurtTimer = 0; world.hurtArcs = []; world.banner = null; world.banners = [];
   world.hitStop = 0; world.shake = 0;
   world._endlessContinuation = false;
@@ -568,13 +583,13 @@ export function startRun(world, options = {}) {
   if (mode === 'practice') {
     if (startWave === 3) {
       world.player.level = 4;
-      world.player.xpNext = RUN.xpCurveBase + 4 * RUN.xpCurvePerLevel;
+      world.player.xpNext = xpNextForLevel(4);
       world.player.maxHp = 110; world.player.hp = 110;
       giveWeapon(world.player, 'pulse');
       world.pendingLevels = 1;
     } else if (startWave === 8) {
       world.player.level = 9;
-      world.player.xpNext = RUN.xpCurveBase + 9 * RUN.xpCurvePerLevel;
+      world.player.xpNext = xpNextForLevel(9);
       world.player.maxHp = 135; world.player.hp = 135;
       world.player.damageBonus = 0.22;
       giveWeapon(world.player, 'pulse'); giveWeapon(world.player, 'pulse');
@@ -582,7 +597,7 @@ export function startRun(world, options = {}) {
       world.pendingLevels = 2;
     } else if (startWave === 5) {
       world.player.level = 6;
-      world.player.xpNext = RUN.xpCurveBase + 6 * RUN.xpCurvePerLevel;
+      world.player.xpNext = xpNextForLevel(6);
       world.player.maxHp = 120;
       world.player.hp = 120;
       world.player.damageBonus = 0.15;
@@ -592,7 +607,7 @@ export function startRun(world, options = {}) {
       world.pendingLevels = 2;
     } else if (startWave === 10) {
       world.player.level = 12;
-      world.player.xpNext = RUN.xpCurveBase + 12 * RUN.xpCurvePerLevel;
+      world.player.xpNext = xpNextForLevel(12);
       world.player.maxHp = 150;
       world.player.hp = 150;
       world.player.damageBonus = 0.30;
@@ -632,6 +647,7 @@ export function beginWave(world, wave) {
   } else if (world.endless) {
     sub = `${biome.name} · 无尽模式 ∞`;
   }
+  sub += ` · 共鸣 ${resonanceThreshold(world)} 种`;
   if (bossWave) {
     const boss = spawnBoss(world);
     pushBanner(world, `Wave ${wave} — ${boss.bossName || 'The Hollow Bloom'}`, L(sub), 2.4);
@@ -650,13 +666,15 @@ export function beginWave(world, wave) {
     if (wave >= 7) kinds.push('brute', 'weaver', 'healer');
     if (wave >= 8) kinds.push('sniper', 'prism');
     for (let i = 0; i < count; i++) {
-      if (wave === 1 && i >= count - 3) world.spawnQueue.push('darter');
+      // Wave 1: darters sit at queue positions 4-6 so the player meets
+      // drifters first, then the charger while the field is still thin.
+      if (wave === 1 && i >= 3 && i <= 5) world.spawnQueue.push('darter');
       else world.spawnQueue.push(rng.pick(kinds));
     }
   }
   // First contact is delayed on wave 1 so a new player can read the tutorial
   // hint and find the sticks before anything reaches them.
-  world.spawnTimer = wave === 1 && world.mode !== 'practice' ? 2.2 : 0.5;
+  world.spawnTimer = wave === 1 && world.mode !== 'practice' ? 1.6 : 0.5;
   world.breather = 0;
 }
 
@@ -704,13 +722,17 @@ export function updateWorld(world, input, dt) {
     if (world.spawnTimer <= 0) {
       // Early ramp: wave 1 trickles (first upgrade lands ~30s for a human),
       // wave 2 still gentle, then the normal cadence.
-      world.spawnTimer = world.wave === 1 ? 2.3
-        : world.wave === 2 ? 1.55
+      // Wave 2 interval splits: gentle first half, tighter second half.
+      world.spawnTimer = world.wave === 1 ? 1.9
+        : world.wave === 2 ? (world.spawnQueue.length > 6 ? 1.7 : 1.25)
         : Math.max(0.34, 1.05 - world.wave * 0.06);
-      let kind = world.spawnQueue.shift();
-      // No darter before ~25s of run time, whatever the queue says.
-      if (kind === 'darter' && world.runTime < 25 && world.wave === 1) kind = 'drifter';
-      spawnFromEdge(world, kind);
+      // Darter gate: hold the queue (don't convert) until 12s so the
+      // queue positions 4-6 actually deliver darters right at the gate.
+      if (world.spawnQueue[0] === 'darter' && world.runTime < 12 && world.wave === 1) {
+        world.spawnTimer = Math.max(0.05, 12 - world.runTime);
+      } else {
+        spawnFromEdge(world, world.spawnQueue.shift());
+      }
     }
   } else if (world.enemies.length === 0 && (!world.spawnWarnings || world.spawnWarnings.length === 0) && world.state === 'playing') {
     world.breather += dt;
@@ -750,12 +772,16 @@ export function updateWorld(world, input, dt) {
       // Early contact hits are softened (wave 1 half, wave 2 three-quarter)
       // so a surround in the first minute cannot melt a new player.
       const contactMul = world.wave <= 1 ? 0.5 : world.wave === 2 ? 0.75 : 1;
-      if (enemy.damage > 0 && damagePlayer(player, Math.max(1, Math.round(enemy.damage * contactMul)), world, Math.atan2(enemy.y - player.y, enemy.x - player.x), `${enemyDisplayName(enemy)} 撞击`)) {
-        // Contact i-frames: a pack cannot re-hit the instant the generic
-        // 0.45s window expires; you always get a beat to dash out.
-        if (world.wave <= 2) player.invulnerable = Math.max(player.invulnerable, 0.7);
-        enemy.knockX -= (player.x - enemy.x) * 4;
-        enemy.knockY -= (player.y - enemy.y) * 4;
+      // Same-enemy contact cooldown: one body cannot re-hit every i-frame
+      // expiry; separation knockback (player 140 / enemy 90) opens a gap.
+      if (enemy.damage > 0 && (enemy.contactCd || 0) <= 0 && damagePlayer(player, Math.max(1, Math.round(enemy.damage * contactMul)), world, Math.atan2(enemy.y - player.y, enemy.x - player.x), `${enemyDisplayName(enemy)} 撞击`)) {
+        enemy.contactCd = 0.8;
+        const cd = Math.max(1, distance);
+        const ux = (player.x - enemy.x) / cd, uy = (player.y - enemy.y) / cd;
+        player.knockX = (player.knockX || 0) + ux * 140;
+        player.knockY = (player.knockY || 0) + uy * 140;
+        enemy.knockX -= ux * 90;
+        enemy.knockY -= uy * 90;
         if (enemy.elite === 'vampiric' && enemy.hp > 0) {
           const heal = Math.max(6, Math.round(enemy.maxHp * 0.15));
           enemy.hp = Math.min(enemy.maxHp, enemy.hp + heal);
@@ -877,11 +903,9 @@ export function updateWorld(world, input, dt) {
   world.shake = Math.max(0, world.shake - dt * 30);
   if (world.comboTimer > 0) {
     world.comboTimer -= dt;
-    if (world.comboTimer <= 0) {
-      world.combo = 0;
-      world.resonanceKinds = [];
-    }
+    if (world.comboTimer <= 0) world.combo = 0; // resonance window is decoupled
   }
+  updateResonance(world, dt);
   if (world.overloadActive > 0) world.overloadActive = Math.max(0, world.overloadActive - dt);
   if (world.hurtTimer > 0) world.hurtTimer = Math.max(0, world.hurtTimer - dt);
 }
