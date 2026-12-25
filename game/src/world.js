@@ -2,14 +2,14 @@
 // spawning, kills and their rewards, experience shards, hearts, collisions
 // and the win/lose edges of a run. Rendering and input live elsewhere.
 
-import { RUN, STORAGE_KEY, isBossWave, enemyHpScale, biomeForWave } from './config.js?v=20261225f';
+import { RUN, STORAGE_KEY, isBossWave, enemyHpScale, biomeForWave } from './config.js?v=20261225g';
 export { isBossWave, enemyHpScale, biomeForWave };
-import { ParticleField } from './particles.js?v=20261225f';
-import { createPlayer, updatePlayer, damagePlayer, playerMagnet } from './player.js?v=20261225f';
-import { spawnEnemy, spawnBoss, updateEnemies } from './enemies.js?v=20261225f';
-import { updateWeapons, updateBullets, giveWeapon } from './weapons.js?v=20261225f';
-import { rng } from './random.js?v=20261225f';
-import { sound } from './audio.js?v=20261225f';
+import { ParticleField } from './particles.js?v=20261225g';
+import { createPlayer, updatePlayer, damagePlayer, playerMagnet } from './player.js?v=20261225g';
+import { spawnEnemy, spawnBoss, updateEnemies } from './enemies.js?v=20261225g';
+import { updateWeapons, updateBullets, giveWeapon } from './weapons.js?v=20261225g';
+import { rng } from './random.js?v=20261225g';
+import { sound } from './audio.js?v=20261225g';
 
 export function createWorld(width, height) {
   return {
