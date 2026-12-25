@@ -2,9 +2,9 @@
 // the dash cooldown, carried weapons and the wave banner. Drawn on canvas so
 // screenshots show the full game, chrome and all.
 
-import { WEAPONS } from './weapons.js?v=20261225i';
-import { biomeForWave } from './config.js?v=20261225i';
-import { ICON_COLOR, drawIcon, traceCutRect, traceCutDiamond } from './icons.js?v=20261225i';
+import { WEAPONS } from './weapons.js?v=20261225j';
+import { biomeForWave } from './config.js?v=20261225j';
+import { ICON_COLOR, drawIcon, traceCutRect, traceCutDiamond } from './icons.js?v=20261225j';
 
 // Angled crystal-frame bar: slanted ends, dark glass track, gradient fill
 // with segment ticks, bright leading edge. No plain rectangles.
@@ -97,10 +97,16 @@ export function drawHud(ctx, world) {
   if (world.boss && world.boss.hp > 0) {
     const boss = world.boss;
     const bossW = Math.min(380, Math.max(180, width - 360));
+    const baseName = (boss.bossName || 'THE HOLLOW BLOOM').toUpperCase();
+    const phaseTag = boss.maxPhases ? ` · P${boss.phase || 1}/${boss.maxPhases}` : '';
+    const stateTag = boss.action === 'shield' ? ' [SHIELD]'
+      : boss.action === 'exposed' ? ' [CORE EXPOSED]'
+      : boss.action === 'overheat' ? ' [OVERHEAT]'
+      : boss.entranceTimer > 0 ? ' [INCOMING]' : '';
     ctx.textAlign = 'center';
     ctx.font = '700 12px system-ui, sans-serif';
-    ctx.fillStyle = '#f0abfc';
-    ctx.fillText('THE HOLLOW BLOOM', width / 2, 74);
+    ctx.fillStyle = boss.action === 'exposed' || boss.action === 'overheat' ? '#fcd34d' : '#f0abfc';
+    ctx.fillText(`${baseName}${phaseTag}${stateTag}`, width / 2, 74);
     bar(ctx, width / 2 - bossW / 2, 81, bossW, 10, boss.hp / boss.maxHp, '#e879f9');
   }
 

@@ -1,7 +1,7 @@
 // Painted sprite assets (generated, chroma-keyed, trimmed). Procedural art in
 // art.js remains the fallback until each image loads, so the game never waits
 // on the network to start.
-import { ASSET_DATA } from './assets-data.js?v=20261225i';
+import { ASSET_DATA } from './assets-data.js?v=20261225j';
 
 const NAMES = ['player', 'drifter', 'darter', 'spitter', 'weaver', 'brute', 'boss', 'rooter', 'prism', 'siphon', 'splitter', 'shieldbearer', 'healer', 'sniper'];
 const cache = new Map();
@@ -32,13 +32,17 @@ export function sprite(name) { return load(name).img; }
 export function spriteWhite(name) { return load(name).white; }
 for (const n of NAMES) load(n);
 
-// Background painting per biome (violet first; others reuse with hue shift
-// until their own paintings land).
-let bgImg = null;
+// One painting per biome; no shared-image recoloring.
+const bgImgs = new Map();
 if (typeof Image !== 'undefined') {
-  bgImg = new Image();
-  bgImg.src = ASSET_DATA['bg-violet'];
+  for (const key of ['bg-violet', 'bg-azure', 'bg-crimson', 'bg-garden']) {
+    if (!ASSET_DATA[key]) continue;
+    const img = new Image();
+    img.src = ASSET_DATA[key];
+    bgImgs.set(key, img);
+  }
 }
-export function backgroundImage() {
-  return bgImg && bgImg.complete && bgImg.naturalWidth ? bgImg : null;
+export function backgroundImage(biome) {
+  const img = bgImgs.get(biome?.bg) || bgImgs.get('bg-violet');
+  return img && img.complete && img.naturalWidth ? img : null;
 }

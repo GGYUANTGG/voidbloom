@@ -2,15 +2,15 @@
 // spawning, kills and their rewards, experience shards, hearts, collisions
 // and the win/lose edges of a run. Rendering and input live elsewhere.
 
-import { RUN, STORAGE_KEY, isBossWave, enemyHpScale, biomeForWave } from './config.js?v=20261225i';
-export { isBossWave, enemyHpScale, biomeForWave };
-import { ParticleField } from './particles.js?v=20261225i';
-import { createPlayer, updatePlayer, damagePlayer, playerMagnet } from './player.js?v=20261225i';
-import { spawnEnemy, spawnBoss, updateEnemies } from './enemies.js?v=20261225i';
-import { updateWeapons, updateBullets, giveWeapon } from './weapons.js?v=20261225i';
-import { rng } from './random.js?v=20261225i';
-import { sound } from './audio.js?v=20261225i';
-import { updateBuild } from './builds.js?v=20261225i';
+import { RUN, STORAGE_KEY, isBossWave, enemyHpScale, biomeForWave, biomeIndexForWave } from './config.js?v=20261225j';
+export { isBossWave, enemyHpScale, biomeForWave, biomeIndexForWave };
+import { ParticleField } from './particles.js?v=20261225j';
+import { createPlayer, updatePlayer, damagePlayer, playerMagnet } from './player.js?v=20261225j';
+import { spawnEnemy, spawnBoss, updateEnemies } from './enemies.js?v=20261225j';
+import { updateWeapons, updateBullets, giveWeapon } from './weapons.js?v=20261225j';
+import { rng } from './random.js?v=20261225j';
+import { sound } from './audio.js?v=20261225j';
+import { updateBuild } from './builds.js?v=20261225j';
 
 export function createWorld(width, height) {
   return {
@@ -26,6 +26,8 @@ export function createWorld(width, height) {
     pickups: [],
     zaps: [],
     floaters: [],
+    hazards: [],
+    hazardTimer: 2.4,
     particles: new ParticleField(),
     ambient: [],
     buttons: [],
@@ -144,6 +146,13 @@ export function createWorld(width, height) {
       }
       if (enemy.isBoss) {
         this.boss = null;
+        for (const h of this.hazards || []) {
+          if (h.owner === 'boss' && h.phase !== 'fade') {
+            h.phase = 'fade';
+            h.timer = 0.35;
+            h.maxTimer = 0.35;
+          }
+        }
         if (!this.endless && this.wave >= RUN.finalWave) this.finishRun(true);
         else this.banner = { text: 'The Bloom recoils…', sub: 'Wave cleared', life: 2.2 };
       }
@@ -211,6 +220,8 @@ export function startRun(world) {
   world.pickups = [];
   world.zaps = [];
   world.floaters = [];
+  world.hazards = [];
+  world.hazardTimer = 2.4;
   world.particles.clear();
   world.wave = 0;
   world.score = 0;
@@ -233,16 +244,23 @@ export function beginWave(world, wave) {
   world.wave = wave;
   const biome = biomeForWave(wave);
   const bossWave = isBossWave(wave, world.endless);
-  world.banner = {
-    text: bossWave ? `Wave ${wave} — The Hollow Bloom` : `Wave ${wave}`,
-    sub: biome.name,
-    life: 2.4,
-  };
+  world.hazards = [];
+  world.hazardTimer = 2.4;
   world.spawnQueue = [];
   if (bossWave) {
-    spawnBoss(world);
+    const boss = spawnBoss(world);
+    world.banner = {
+      text: `Wave ${wave} — ${boss.bossName || 'The Hollow Bloom'}`,
+      sub: biome.name,
+      life: 2.4,
+    };
     for (let i = 0; i < 4 + wave / 2; i++) world.spawnQueue.push(rng.pick(['drifter', 'darter']));
   } else {
+    world.banner = {
+      text: `Wave ${wave}`,
+      sub: biome.name,
+      life: 2.4,
+    };
     const count = 7 + wave * 3;
     const kinds = ['drifter', 'drifter', 'darter'];
     if (wave >= 2) kinds.push('spitter', 'darter');
@@ -301,9 +319,21 @@ export function updateWorld(world, input, dt) {
   updateWeapons(world, input, dt);
   updateBullets(world, dt);
   updateEnemies(world, dt);
+  if (player.dead) {
+    world.particles.burst(player.x, player.y, { count: 60, color: 'player', speed: 340, size: 18 });
+    world.finishRun(false);
+    return;
+  }
+  updateHazards(world, dt);
+  if (player.dead) {
+    world.particles.burst(player.x, player.y, { count: 60, color: 'player', speed: 340, size: 18 });
+    world.finishRun(false);
+    return;
+  }
 
   for (const enemy of [...world.enemies]) {
     if (enemy.hp <= 0) continue;
+    if (enemy.isBoss && enemy.entranceTimer > 0) continue;
     const distance = Math.hypot(enemy.x - player.x, enemy.y - player.y);
     if (distance < enemy.radius + player.radius - 2) {
       if (damagePlayer(player, enemy.damage, world, Math.atan2(enemy.y - player.y, enemy.x - player.x))) {
@@ -399,6 +429,252 @@ export function updateWorld(world, input, dt) {
   if (world.comboTimer > 0) { world.comboTimer -= dt; if (world.comboTimer <= 0) world.combo = 0; }
   if (world.overloadActive > 0) world.overloadActive = Math.max(0, world.overloadActive - dt);
   if (world.hurtTimer > 0) world.hurtTimer = Math.max(0, world.hurtTimer - dt);
+}
+
+function clampHazardPos(world, x, y, margin) {
+  return {
+    x: Math.max(margin, Math.min(world.width - margin, x)),
+    y: Math.max(margin, Math.min(world.height - margin, y)),
+  };
+}
+
+function pickSafeSpot(world, minFromPlayer, maxFromPlayer, margin, existing, minSpacing) {
+  const player = world.player;
+  for (let attempt = 0; attempt < 12; attempt++) {
+    const a = rng.angle();
+    const d = rng.range(minFromPlayer, maxFromPlayer);
+    const pt = clampHazardPos(world, player.x + Math.cos(a) * d, player.y + Math.sin(a) * d, margin);
+    if (Math.hypot(pt.x - player.x, pt.y - player.y) < minFromPlayer * 0.75) continue;
+    let clear = true;
+    for (const other of existing) {
+      if (Math.hypot(other.x - pt.x, other.y - pt.y) < minSpacing) { clear = false; break; }
+    }
+    if (clear) return pt;
+  }
+  return clampHazardPos(world, rng.range(margin, world.width - margin), rng.range(margin, world.height - margin), margin);
+}
+
+function spawnBiomeHazard(world) {
+  const hazards = (world.hazards ??= []);
+  const biomeIdx = biomeIndexForWave(Math.max(1, world.wave || 1));
+
+  if (biomeIdx === 0) {
+    // Violet Hollow: periodic energy bloom ring that briefly heals player inside.
+    const existing = hazards.filter((h) => h.kind === 'bloom-ring');
+    world.hazardTimer = 8.5;
+    if (existing.length >= 1) return;
+    const pt = pickSafeSpot(world, 120, 310, 120, existing, 200);
+    hazards.push({
+      kind: 'bloom-ring',
+      owner: 'biome',
+      x: pt.x, y: pt.y,
+      r: 86,
+      timer: 1.0,
+      maxTimer: 1.0,
+      activeDuration: 4.2,
+      healTick: 0.15,
+      phase: 'telegraph',
+    });
+  } else if (biomeIdx === 1) {
+    // Teal Deep: current stream pushing entities along a clearly shown direction.
+    const existing = hazards.filter((h) => h.kind === 'current-stream');
+    world.hazardTimer = 7.5;
+    if (existing.length >= 2) return;
+    const pt = pickSafeSpot(world, 110, 340, 165, existing, 210);
+    const angle = rng.pick([0, Math.PI, 0.28, Math.PI - 0.28, -0.28, Math.PI + 0.28]);
+    hazards.push({
+      kind: 'current-stream',
+      owner: 'biome',
+      x: pt.x, y: pt.y,
+      r: 155,
+      width: 88,
+      angle,
+      force: 155,
+      timer: 1.0,
+      maxTimer: 1.0,
+      activeDuration: 6.0,
+      phase: 'telegraph',
+    });
+  } else if (biomeIdx === 2) {
+    // Amber Waste: eruption cracks telegraphed 0.8s then active damage zone.
+    const existing = hazards.filter((h) => h.kind === 'eruption-crack');
+    world.hazardTimer = 5.8;
+    if (existing.length >= 2) return;
+    const pt = pickSafeSpot(world, 95, 250, 105, existing, 175);
+    hazards.push({
+      kind: 'eruption-crack',
+      owner: 'biome',
+      x: pt.x, y: pt.y,
+      r: 68,
+      angle: rng.angle(),
+      damage: 12,
+      timer: 0.8,
+      maxTimer: 0.8,
+      activeDuration: 2.0,
+      phase: 'telegraph',
+    });
+  } else {
+    // Crimson Bloom: gravity well pulse telegraphed then pulling toward center.
+    const existing = hazards.filter((h) => h.kind === 'gravity-pulse');
+    world.hazardTimer = 6.8;
+    if (existing.length >= 2) return;
+    const pt = pickSafeSpot(world, 150, 320, 150, existing, 235);
+    hazards.push({
+      kind: 'gravity-pulse',
+      owner: 'biome',
+      x: pt.x, y: pt.y,
+      r: 165,
+      force: 175,
+      damage: 10,
+      timer: 0.9,
+      maxTimer: 0.9,
+      activeDuration: 3.2,
+      phase: 'telegraph',
+    });
+  }
+}
+
+export function updateHazards(world, dt) {
+  const hazards = (world.hazards ??= []);
+  const player = world.player;
+
+  for (let i = hazards.length - 1; i >= 0; i--) {
+    const h = hazards[i];
+    h.timer -= dt;
+
+    if (h.phase === 'telegraph') {
+      if (h.timer <= 0) {
+        h.phase = 'active';
+        h.timer = h.activeDuration || 2.5;
+        h.maxTimer = h.timer;
+        if (h.kind === 'eruption-crack' || h.kind === 'lava-pool') {
+          world.shake = Math.min(14, (world.shake || 0) + 3.5);
+        }
+      }
+      continue;
+    }
+
+    if (h.phase === 'fade') {
+      if (h.timer <= 0) hazards.splice(i, 1);
+      continue;
+    }
+
+    // Active phase effects.
+    if (h.kind === 'bloom-ring') {
+      if (!player.dead && Math.hypot(player.x - h.x, player.y - h.y) <= h.r + player.radius * 0.3) {
+        h.healTick = (h.healTick ?? 0.25) - dt;
+        if (h.healTick <= 0) {
+          h.healTick = 0.5;
+          if (player.hp < player.maxHp) {
+            const gain = Math.min(3, player.maxHp - player.hp);
+            player.hp += gain;
+            world.addFloater(player.x, player.y - 26, `+${Math.round(gain)}`, '#c4b5fd');
+            sound.pickup();
+          }
+        }
+      }
+    } else if (h.kind === 'current-stream') {
+      const ca = Math.cos(h.angle);
+      const sa = Math.sin(h.angle);
+      const halfL = h.r;
+      const halfW = (h.width || 88) * 0.5;
+      const pushEntity = (ent, scale) => {
+        const dx = ent.x - h.x;
+        const dy = ent.y - h.y;
+        const localX = dx * ca + dy * sa;
+        const localY = -dx * sa + dy * ca;
+        if (Math.abs(localX) <= halfL && Math.abs(localY) <= halfW) {
+          const speed = (h.force || 155) * scale;
+          ent.x = Math.max(ent.radius, Math.min(world.width - ent.radius, ent.x + ca * speed * dt));
+          ent.y = Math.max(ent.radius, Math.min(world.height - ent.radius, ent.y + sa * speed * dt));
+        }
+      };
+      if (!player.dead) pushEntity(player, player.dashTime > 0 ? 0.15 : 1);
+      for (const e of world.enemies) pushEntity(e, e.isBoss ? 0.25 : 1.06);
+    } else if (h.kind === 'eruption-crack' || h.kind === 'lava-pool') {
+      if (!player.dead) {
+        const dist = Math.hypot(player.x - h.x, player.y - h.y);
+        if (dist < h.r + player.radius * 0.35) {
+          damagePlayer(player, h.damage || 12, world, Math.atan2(h.y - player.y, h.x - player.x));
+        }
+      }
+      if (h.kind === 'eruption-crack') {
+        for (const e of [...world.enemies]) {
+          if (e.isBoss || e.hp <= 0) continue;
+          if (Math.hypot(e.x - h.x, e.y - h.y) < h.r + e.radius * 0.4) {
+            e.hp -= 8 * dt;
+            if (e.hp <= 0) world.killEnemy(e);
+          }
+        }
+      }
+    } else if (h.kind === 'gravity-pulse') {
+      const pullEntity = (ent, force) => {
+        const dx = h.x - ent.x;
+        const dy = h.y - ent.y;
+        const dist = Math.hypot(dx, dy) || 1;
+        if (dist < h.r && dist > 10) {
+          const weight = 0.4 + 0.6 * (1 - dist / h.r);
+          ent.x = Math.max(ent.radius, Math.min(world.width - ent.radius, ent.x + (dx / dist) * force * weight * dt));
+          ent.y = Math.max(ent.radius, Math.min(world.height - ent.radius, ent.y + (dy / dist) * force * weight * dt));
+        }
+        return dist;
+      };
+      if (!player.dead) {
+        const dist = pullEntity(player, (h.force || 175) * (player.dashTime > 0 ? 0.15 : 1));
+        if (dist < h.r * 0.24) {
+          damagePlayer(player, h.damage || 10, world, Math.atan2(h.y - player.y, h.x - player.x));
+        }
+      }
+      for (const e of world.enemies) {
+        if (!e.isBoss) pullEntity(e, (h.force || 175) * 1.08);
+      }
+    } else if (h.kind === 'abyss-wave') {
+      const u = Math.max(0, Math.min(1, 1 - h.timer / (h.maxTimer || 1.1)));
+      h.r = (h.startR || 64) + ((h.endR || 380) - (h.startR || 64)) * u;
+      const pushOut = (ent, force) => {
+        const dx = ent.x - h.x;
+        const dy = ent.y - h.y;
+        const dist = Math.hypot(dx, dy) || 1;
+        if (Math.abs(dist - h.r) < 26) {
+          ent.x = Math.max(ent.radius, Math.min(world.width - ent.radius, ent.x + (dx / dist) * force * dt));
+          ent.y = Math.max(ent.radius, Math.min(world.height - ent.radius, ent.y + (dy / dist) * force * dt));
+        }
+      };
+      if (!player.dead) pushOut(player, (h.force || 260) * (player.dashTime > 0 ? 0.15 : 1));
+      for (const e of world.enemies) {
+        if (!e.isBoss) pushOut(e, (h.force || 260) * 0.7);
+      }
+    } else if (h.kind === 'boss-rift') {
+      h.spawnTick = (h.spawnTick ?? 0.6) - dt;
+      if (h.spawnTick <= 0) {
+        h.spawnTick = 1.5;
+        let liveAdds = 0;
+        for (const e of world.enemies) if (!e.isBoss && e.summonedByBoss) liveAdds += 1;
+        const cap = h.addCap || 5;
+        const distPlayer = Math.hypot(player.x - h.x, player.y - h.y);
+        if (liveAdds < cap && world.enemies.length < 26 && distPlayer > 85) {
+          const pool = (h.bossPhase || 1) >= 3 ? ['drifter', 'darter', 'weaver'] : ['drifter', 'darter'];
+          const child = spawnEnemy(world, rng.pick(pool), h.x, h.y, 1 + (world.wave || 1) * 0.05);
+          child.summonedByBoss = true;
+        }
+      }
+    }
+
+    if (h.timer <= 0) {
+      if (h.kind === 'abyss-wave') {
+        hazards.splice(i, 1);
+      } else {
+        h.phase = 'fade';
+        h.timer = 0.4;
+        h.maxTimer = 0.4;
+      }
+    }
+  }
+
+  if (world.state === 'playing' && world.wave > 0) {
+    world.hazardTimer = (world.hazardTimer ?? 2.4) - dt;
+    if (world.hazardTimer <= 0) spawnBiomeHazard(world);
+  }
 }
 
 export function seedAmbient(world) {

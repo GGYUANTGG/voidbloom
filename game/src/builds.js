@@ -3,7 +3,7 @@
 // in updateBuild, instant stat effects apply on pick. Fusions unlock when the
 // player holds abilities from both schools and appear as draft cards.
 
-import { rng } from './random.js?v=20261225i';
+import { rng } from './random.js?v=20261225j';
 
 export const SCHOOLS = {
   thunder: { name: '雷霆连锁', color: '#facc15' },

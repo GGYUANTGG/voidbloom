@@ -1,9 +1,31 @@
-// The Hollow Garden's brood. Five regular kinds, each with one clear
-// behaviour, plus the Hollow Bloom boss with three phases: radial petal
-// bursts, minion blooms and a charging slam.
+// The Hollow Garden's brood. Twelve regular kinds, six elite modifiers, and
+// four biome-selected bosses (Void Eye, Abyss Mother, Magma Beast, Final Bloom)
+// with multi-phase state machines, entrance telegraphs, output windows, and
+// global cooldown gating so high-danger attacks never stack unfairly.
 
-import { rng } from './random.js?v=20261225i';
-import { sound } from './audio.js?v=20261225i';
+import { rng } from './random.js?v=20261225j';
+import { sound } from './audio.js?v=20261225j';
+import { biomeIndexForWave, BOSS_BY_BIOME } from './config.js?v=20261225j';
+import { damagePlayer } from './player.js?v=20261225j';
+
+export const BOSS_SPECS = {
+  'void-eye': {
+    name: 'Void Eye',
+    hp: 1350, radius: 52, speed: 48, damage: 20, score: 1100, xp: 30, maxPhases: 2,
+  },
+  'abyss-mother': {
+    name: 'Abyss Mother',
+    hp: 1450, radius: 58, speed: 40, damage: 22, score: 1200, xp: 32, maxPhases: 2,
+  },
+  'magma-beast': {
+    name: 'Magma Beast',
+    hp: 1600, radius: 56, speed: 44, damage: 24, score: 1300, xp: 34, maxPhases: 2,
+  },
+  'final-bloom': {
+    name: 'Final Bloom',
+    hp: 2600, radius: 60, speed: 46, damage: 24, score: 2000, xp: 45, maxPhases: 3,
+  },
+};
 
 export const ENEMY_KINDS = {
   drifter: { hp: 18, speed: 74, radius: 15, damage: 10, score: 10, xp: 1, sprite: 'drifter' },
@@ -52,26 +74,88 @@ export function spawnEnemy(world, kind, x, y, hpScale = 1, elite = null) {
   return enemy;
 }
 
-export function spawnBoss(world) {
-  const final = world.wave >= 10;
+function angleDiff(a, b) {
+  let d = a - b;
+  while (d > Math.PI) d -= Math.PI * 2;
+  while (d < -Math.PI) d += Math.PI * 2;
+  return d;
+}
+
+function clampPos(world, x, y, margin) {
+  return {
+    x: Math.max(margin, Math.min(world.width - margin, x)),
+    y: Math.max(margin, Math.min(world.height - margin, y)),
+  };
+}
+
+function countBossAdds(world) {
+  let count = 0;
+  for (const e of world.enemies) {
+    if (!e.isBoss && e.summonedByBoss) count += 1;
+  }
+  return count;
+}
+
+function fireBossBolt(world, x, y, angle, speed, radius = 7, damage = 12, life = 4.2) {
+  world.enemyBullets.push({
+    x, y,
+    vx: Math.cos(angle) * speed,
+    vy: Math.sin(angle) * speed,
+    radius, damage, life,
+  });
+}
+
+function bossHpForWave(bossKind, wave) {
+  const base = (BOSS_SPECS[bossKind] || BOSS_SPECS['void-eye']).hp;
+  const w = Math.max(1, wave || 1);
+  if (bossKind === 'final-bloom') {
+    const scale = w <= 10 ? 1 : Math.min(3.2, 1 + (w - 10) * 0.14);
+    return Math.round(base * scale);
+  }
+  const scale = w <= 5 ? 1 : Math.min(3.5, 1 + (w - 5) * 0.12);
+  return Math.round(base * scale);
+}
+
+export function spawnBoss(world, forcedKind = null) {
+  const biomeIdx = biomeIndexForWave(Math.max(1, world.wave || 1));
+  const bossKind = forcedKind && BOSS_SPECS[forcedKind]
+    ? forcedKind
+    : BOSS_BY_BIOME[biomeIdx] || 'void-eye';
+  const spec = BOSS_SPECS[bossKind];
+  const hp = bossHpForWave(bossKind, world.wave);
   const boss = {
     kind: 'boss',
+    bossKind,
+    bossName: spec.name,
     x: world.width / 2,
-    y: 150,
+    y: Math.min(160, world.height * 0.24),
     vx: 0, vy: 0,
-    hp: final ? 2600 : 1200,
-    maxHp: final ? 2600 : 1200,
-    radius: 54,
-    speed: 46,
-    damage: 24,
-    score: 1000,
-    xp: 30,
+    hp,
+    maxHp: hp,
+    radius: spec.radius,
+    speed: spec.speed,
+    damage: spec.damage,
+    score: spec.score,
+    xp: spec.xp,
     sprite: 'boss',
     wobble: 0,
+    phase: 1,
+    maxPhases: spec.maxPhases,
+    entranceTimer: 1.25,
+    entranceMax: 1.25,
+    globalCd: 0.75,
+    action: 'idle',
+    actionTimer: 0,
+    actionMax: 0,
+    actionData: null,
+    cd1: 1.2,
+    cd2: 3.4,
+    cd3: 6.2,
+    heat: 0,
+    sweepDir: 1,
+    damageMult: bossKind === 'magma-beast' ? 0.85 : 1,
+    shieldHp: 0,
     fireTimer: 1.4,
-    burstTimer: 3.2,
-    summonTimer: 6,
-    chargeTimer: 8,
     charging: 0,
     telegraph: 0,
     chargeAngle: 0,
@@ -204,63 +288,723 @@ export function updateEnemies(world, dt) {
   }
 }
 
-function updateBoss(world, boss, dt) {
-  const player = world.player;
-  const hpFraction = boss.hp / boss.maxHp;
-  const phase = hpFraction > 0.66 ? 1 : hpFraction > 0.33 ? 2 : 3;
+function enterBossAction(boss, action, duration, data = null) {
+  boss.action = action;
+  boss.actionTimer = duration;
+  boss.actionMax = duration;
+  boss.actionData = data;
+}
 
-  if (boss.telegraph > 0) {
-    // Wind-up: the boss stops, shakes, and render.js draws the charge line
-    // so the slam can actually be dodged instead of arriving from nowhere.
-    boss.telegraph -= dt;
-    boss.vx = 0;
-    boss.vy = 0;
-    if (boss.telegraph <= 0) {
-      boss.vx = Math.cos(boss.chargeAngle) * boss.speed * 4.2;
-      boss.vy = Math.sin(boss.chargeAngle) * boss.speed * 4.2;
-      boss.charging = 0.85;
-      world.shake = Math.min(16, world.shake + 7);
+function finishBossAction(boss, globalCd = 1.0) {
+  boss.action = 'idle';
+  boss.actionTimer = 0;
+  boss.actionMax = 0;
+  boss.actionData = null;
+  boss.telegraph = 0;
+  boss.charging = 0;
+  boss.globalCd = Math.max(boss.globalCd, globalCd);
+}
+
+function spawnLavaPool(world, x, y, r = 56, warn = 0.85, duration = 5.5) {
+  const hazards = (world.hazards ??= []);
+  const activeLava = hazards.filter((h) => h.kind === 'lava-pool');
+  if (activeLava.length >= 6) return;
+  const pos = clampPos(world, x, y, r + 18);
+  for (const h of activeLava) {
+    if (Math.hypot(h.x - pos.x, h.y - pos.y) < r * 1.15) return;
+  }
+  hazards.push({
+    kind: 'lava-pool',
+    owner: 'boss',
+    x: pos.x,
+    y: pos.y,
+    r,
+    timer: warn,
+    maxTimer: warn,
+    activeDuration: duration,
+    phase: 'telegraph',
+    damage: 10,
+  });
+}
+
+function updateVoidEye(world, boss, dt) {
+  const player = world.player;
+  const phase = boss.phase;
+  const angToPlayer = Math.atan2(player.y - boss.y, player.x - boss.x);
+
+  // Check early shield break -> immediately expose core!
+  if (boss.action === 'shield' && boss.shieldHp <= 0) {
+    boss.damageMult = 1.65;
+    world.addFloater?.(boss.x, boss.y - boss.radius - 16, 'CORE EXPOSED!', '#67e8f9');
+    world.particles?.burst(boss.x, boss.y, { count: 28, color: 'boss', speed: 240, size: 15 });
+    sound.explode();
+    enterBossAction(boss, 'exposed', 3.0, { exposed: true });
+    return;
+  }
+
+  if (boss.action === 'pupil-lock') {
+    const data = boss.actionData;
+    boss.actionTimer -= dt;
+    boss.vx *= 0.85;
+    boss.vy *= 0.85;
+    // Track player during early lock, freeze aim in final 0.25s so dodge is fair.
+    if (boss.actionTimer > 0.25) {
+      const diff = angleDiff(angToPlayer, data.angle);
+      data.angle += Math.max(-2.4 * dt, Math.min(2.4 * dt, diff));
+    } else {
+      data.locked = true;
+    }
+    boss.fireTimer = Math.max(0.05, boss.actionTimer);
+    if (boss.actionTimer <= 0) {
+      const count = phase === 1 ? 7 : 9;
+      const spread = phase === 1 ? 0.96 : 1.16;
+      const speed = phase === 1 ? 265 : 290;
+      for (let i = 0; i < count; i++) {
+        const a = data.angle + ((i / (count - 1)) - 0.5) * spread;
+        fireBossBolt(world, boss.x, boss.y, a, speed, 7, 11, 3.8);
+      }
+      // Fast center eye-lance along locked line.
+      fireBossBolt(world, boss.x, boss.y, data.angle, phase === 1 ? 355 : 395, 8, 13, 3.2);
+      sound.arc();
+      if (phase >= 2 && !data.secondVolley) {
+        data.secondVolley = true;
+        boss.actionTimer = 0.32;
+        boss.actionMax = 0.32;
+        return;
+      }
+      boss.cd1 = phase === 1 ? 3.8 : 3.0;
+      finishBossAction(boss, phase === 1 ? 1.05 : 0.85);
+    }
+    return;
+  }
+
+  if (boss.action === 'tentacle-sweep-warn') {
+    boss.actionTimer -= dt;
+    boss.vx *= 0.82;
+    boss.vy *= 0.82;
+    if (boss.actionTimer <= 0) {
+      const d = boss.actionData;
+      enterBossAction(boss, 'tentacle-sweep', 0.45, {
+        ...d,
+        boltsFired: 0,
+      });
       sound.bossRoar();
     }
     return;
   }
-  if (boss.charging > 0) {
-    boss.charging -= dt;
+
+  if (boss.action === 'tentacle-sweep') {
+    const d = boss.actionData;
+    boss.actionTimer -= dt;
+    boss.vx = 0;
+    boss.vy = 0;
+    const u = Math.max(0, Math.min(1, 1 - boss.actionTimer / (boss.actionMax || 0.45)));
+    d.curAngle = d.startAngle + (d.endAngle - d.startAngle) * u;
+    const dist = Math.hypot(player.x - boss.x, player.y - boss.y);
+    if (dist < d.radius + player.radius && dist > boss.radius * 0.45) {
+      const aPlayer = Math.atan2(player.y - boss.y, player.x - boss.x);
+      if (Math.abs(angleDiff(aPlayer, d.curAngle)) < 0.2) {
+        damagePlayer(player, 18, world, d.curAngle + Math.PI);
+      }
+    }
+    const targetBolts = phase === 1 ? 4 : 6;
+    const want = Math.floor(u * targetBolts);
+    while (d.boltsFired < want) {
+      d.boltsFired += 1;
+      fireBossBolt(world, boss.x + Math.cos(d.curAngle) * boss.radius, boss.y + Math.sin(d.curAngle) * boss.radius,
+        d.curAngle, 210, 6, 10, 3.0);
+    }
+    if (boss.actionTimer <= 0) {
+      boss.sweepDir *= -1;
+      boss.cd2 = phase === 1 ? 5.6 : 4.4;
+      finishBossAction(boss, phase === 1 ? 1.1 : 0.9);
+    }
     return;
   }
-  steer(boss, player.x, player.y, dt, phase === 3 ? 1.35 : 1);
 
-  boss.burstTimer -= dt;
-  if (boss.burstTimer <= 0) {
-    boss.burstTimer = phase === 1 ? 3.4 : phase === 2 ? 2.7 : 2.1;
-    const count = phase === 1 ? 14 : phase === 2 ? 20 : 26;
-    const offset = rng.angle();
-    for (let i = 0; i < count; i++) {
-      const angle = offset + (i / count) * Math.PI * 2;
-      world.enemyBullets.push({
-        x: boss.x, y: boss.y,
-        vx: Math.cos(angle) * 168, vy: Math.sin(angle) * 168,
-        radius: 7, damage: 12, life: 4.2,
+  if (boss.action === 'shield') {
+    const d = boss.actionData;
+    boss.actionTimer -= dt;
+    boss.damageMult = 0.25;
+    boss.vx *= 0.9;
+    boss.vy *= 0.9;
+    d.pulseTimer -= dt;
+    if (d.pulseTimer <= 0) {
+      d.pulseTimer = phase === 1 ? 1.15 : 0.95;
+      const count = phase === 1 ? 6 : 8;
+      d.spin = (d.spin || 0) + 0.35;
+      for (let i = 0; i < count; i++) {
+        fireBossBolt(world, boss.x, boss.y, d.spin + (i / count) * Math.PI * 2, 165, 6, 10, 4.0);
+      }
+      sound.arc();
+    }
+    if (boss.actionTimer <= 0) {
+      boss.shieldHp = 0;
+      boss.damageMult = 1.65;
+      world.addFloater?.(boss.x, boss.y - boss.radius - 16, 'CORE EXPOSED!', '#67e8f9');
+      enterBossAction(boss, 'exposed', 3.0, { exposed: true });
+    }
+    return;
+  }
+
+  if (boss.action === 'exposed') {
+    boss.actionTimer -= dt;
+    boss.damageMult = 1.65;
+    boss.vx *= 0.85;
+    boss.vy *= 0.85;
+    if (boss.actionTimer <= 0) {
+      boss.damageMult = 1;
+      boss.cd3 = phase === 1 ? 12.5 : 10.5;
+      finishBossAction(boss, 0.95);
+    }
+    return;
+  }
+
+  // Idle movement: maintain mid-range orbital pressure.
+  boss.damageMult = 1;
+  const dist = Math.hypot(player.x - boss.x, player.y - boss.y);
+  const orbit = boss.wobble * 0.32;
+  const targetX = player.x + Math.cos(orbit) * 260;
+  const targetY = player.y + Math.sin(orbit) * 200;
+  const clamped = clampPos(world, targetX, targetY, boss.radius + 50);
+  steer(boss, clamped.x, clamped.y, dt, phase === 2 ? 1.2 : 1.0);
+
+  boss.globalCd = Math.max(0, boss.globalCd - dt);
+  boss.cd1 -= dt;
+  boss.cd2 -= dt;
+  boss.cd3 -= dt;
+  if (boss.globalCd > 0) return;
+
+  if (boss.cd3 <= 0) {
+    boss.shieldHp = Math.round(boss.maxHp * (phase === 1 ? 0.12 : 0.15));
+    boss.damageMult = 0.25;
+    enterBossAction(boss, 'shield', 3.2, { pulseTimer: 0.75, spin: rng.angle() });
+    world.addFloater?.(boss.x, boss.y - boss.radius - 16, 'SHIELD UP', '#c4b5fd');
+    sound.bossRoar();
+  } else if (boss.cd2 <= 0 && dist < 340) {
+    const halfSpan = 1.1;
+    const startAngle = angToPlayer - boss.sweepDir * halfSpan;
+    const endAngle = angToPlayer + boss.sweepDir * halfSpan;
+    enterBossAction(boss, 'tentacle-sweep-warn', phase === 1 ? 0.8 : 0.68, {
+      startAngle, endAngle, dir: boss.sweepDir,
+      radius: phase === 1 ? 235 : 270,
+      curAngle: startAngle,
+    });
+  } else if (boss.cd1 <= 0) {
+    enterBossAction(boss, 'pupil-lock', phase === 1 ? 0.78 : 0.64, {
+      angle: angToPlayer, locked: false, secondVolley: false,
+    });
+  }
+}
+
+function updateMagmaBeast(world, boss, dt) {
+  const player = world.player;
+  const phase = boss.phase;
+  const angToPlayer = Math.atan2(player.y - boss.y, player.x - boss.x);
+
+  if (boss.action === 'overheat') {
+    boss.actionTimer -= dt;
+    boss.damageMult = 1.7;
+    boss.vx *= 0.82;
+    boss.vy *= 0.82;
+    if (boss.actionTimer <= 0) {
+      boss.heat = 0;
+      boss.damageMult = 0.85;
+      finishBossAction(boss, 1.0);
+    }
+    return;
+  }
+
+  if (boss.action === 'charge-telegraph') {
+    boss.actionTimer -= dt;
+    boss.telegraph = Math.max(0, boss.actionTimer);
+    boss.damageMult = 0.7;
+    boss.vx = 0;
+    boss.vy = 0;
+    if (boss.actionTimer <= 0) {
+      const d = boss.actionData;
+      boss.chargeAngle = d.angle;
+      const chargeSpeed = boss.speed * (phase === 1 ? 5.0 : 5.6);
+      boss.vx = Math.cos(d.angle) * chargeSpeed;
+      boss.vy = Math.sin(d.angle) * chargeSpeed;
+      boss.charging = 0.72;
+      world.shake = Math.min(14, world.shake + 6);
+      sound.bossRoar();
+      enterBossAction(boss, 'charge', 0.72, { ...d, trailTick: 0.24 });
+    }
+    return;
+  }
+
+  if (boss.action === 'charge') {
+    const d = boss.actionData;
+    boss.actionTimer -= dt;
+    boss.charging = Math.max(0, boss.actionTimer);
+    boss.damageMult = 0.7;
+    d.trailTick -= dt;
+    if (d.trailTick <= 0) {
+      d.trailTick = 0.34;
+      spawnLavaPool(world, boss.x, boss.y, 48, 0.85, 5.2);
+    }
+    const hitWall = boss.x <= boss.radius + 4 || boss.x >= world.width - boss.radius - 4
+      || boss.y <= boss.radius + 4 || boss.y >= world.height - boss.radius - 4;
+    if (boss.actionTimer <= 0 || hitWall) {
+      boss.vx = 0;
+      boss.vy = 0;
+      boss.charging = 0;
+      boss.heat += 45;
+      if (hitWall) {
+        world.shake = Math.min(14, world.shake + 7);
+        const burst = phase === 1 ? 6 : 8;
+        for (let i = 0; i < burst; i++) {
+          fireBossBolt(world, boss.x, boss.y, (i / burst) * Math.PI * 2, 185, 7, 11, 3.4);
+        }
+        sound.explode();
+      }
+      if (phase >= 2 && d.chargesLeft > 0) {
+        enterBossAction(boss, 'charge-telegraph', 0.52, {
+          angle: angToPlayer, chargesLeft: d.chargesLeft - 1,
+        });
+        boss.chargeAngle = angToPlayer;
+        boss.telegraph = 0.52;
+        return;
+      }
+      boss.cd1 = phase === 1 ? 5.2 : 4.4;
+      if (boss.heat >= 100) {
+        boss.damageMult = 1.7;
+        world.addFloater?.(boss.x, boss.y - boss.radius - 16, 'OVERHEAT!', '#fcd34d');
+        enterBossAction(boss, 'overheat', phase === 1 ? 3.2 : 2.8, { overheat: true });
+      } else {
+        boss.damageMult = 0.85;
+        finishBossAction(boss, phase === 1 ? 1.15 : 0.95);
+      }
+    }
+    return;
+  }
+
+  if (boss.action === 'lava-lob') {
+    const d = boss.actionData;
+    boss.actionTimer -= dt;
+    boss.vx *= 0.85;
+    boss.vy *= 0.85;
+    if (boss.actionTimer <= 0) {
+      for (const spot of d.spots) {
+        spawnLavaPool(world, spot.x, spot.y, 56, 0.85, 5.8);
+      }
+      const shots = phase === 1 ? 8 : 12;
+      const offset = rng.angle();
+      for (let i = 0; i < shots; i++) {
+        fireBossBolt(world, boss.x, boss.y, offset + (i / shots) * Math.PI * 2, 165, 7, 11, 3.8);
+      }
+      sound.arc();
+      boss.heat += 40;
+      boss.cd2 = phase === 1 ? 6.0 : 5.0;
+      if (boss.heat >= 100) {
+        boss.damageMult = 1.7;
+        world.addFloater?.(boss.x, boss.y - boss.radius - 16, 'OVERHEAT!', '#fcd34d');
+        enterBossAction(boss, 'overheat', phase === 1 ? 3.2 : 2.8, { overheat: true });
+      } else {
+        finishBossAction(boss, phase === 1 ? 1.1 : 0.9);
+      }
+    }
+    return;
+  }
+
+  // Idle armored march toward player.
+  boss.damageMult = 0.85;
+  steer(boss, player.x, player.y, dt, phase === 2 ? 1.2 : 1.0);
+  boss.globalCd = Math.max(0, boss.globalCd - dt);
+  boss.cd1 -= dt;
+  boss.cd2 -= dt;
+  if (boss.globalCd > 0) return;
+
+  if (boss.cd1 <= 0) {
+    boss.chargeAngle = angToPlayer;
+    boss.telegraph = phase === 1 ? 0.72 : 0.62;
+    enterBossAction(boss, 'charge-telegraph', boss.telegraph, {
+      angle: angToPlayer,
+      chargesLeft: phase >= 2 ? 1 : 0,
+    });
+  } else if (boss.cd2 <= 0) {
+    const count = phase === 1 ? 3 : 4;
+    const spots = [];
+    const lead = clampPos(world, player.x + player.vx * 0.35, player.y + player.vy * 0.35, 85);
+    spots.push(lead);
+    for (let i = 1; i < count; i++) {
+      const a = angToPlayer + (i / count) * Math.PI * 2 + rng.range(-0.25, 0.25);
+      const dist = rng.range(130, 230);
+      spots.push(clampPos(world, player.x + Math.cos(a) * dist, player.y + Math.sin(a) * dist, 85));
+    }
+    enterBossAction(boss, 'lava-lob', 0.65, { spots });
+  }
+}
+
+function updateAbyssMother(world, boss, dt) {
+  const player = world.player;
+  const phase = boss.phase;
+  const addCap = phase === 1 ? 5 : 6;
+
+  if (boss.action === 'summon') {
+    const d = boss.actionData;
+    boss.actionTimer -= dt;
+    boss.vx *= 0.85;
+    boss.vy *= 0.85;
+    if (boss.actionTimer <= 0) {
+      let live = countBossAdds(world);
+      for (const pt of d.points) {
+        if (live >= addCap || world.enemies.length >= 26) break;
+        const kind = phase >= 2 && live % 3 === 2 ? 'darter' : 'drifter';
+        const child = spawnEnemy(world, kind, pt.x, pt.y, 1 + (world.wave || 1) * 0.05);
+        child.summonedByBoss = true;
+        live += 1;
+      }
+      sound.arc();
+      boss.cd1 = phase === 1 ? 7.2 : 6.2;
+      finishBossAction(boss, phase === 1 ? 1.15 : 0.95);
+    }
+    return;
+  }
+
+  if (boss.action === 'push-wave') {
+    const d = boss.actionData;
+    boss.actionTimer -= dt;
+    boss.vx *= 0.85;
+    boss.vy *= 0.85;
+    if (boss.actionTimer <= 0) {
+      const hazards = (world.hazards ??= []);
+      hazards.push({
+        kind: 'abyss-wave',
+        owner: 'boss',
+        x: boss.x,
+        y: boss.y,
+        r: boss.radius + 10,
+        startR: boss.radius + 10,
+        endR: phase === 1 ? 360 : 420,
+        timer: 1.1,
+        maxTimer: 1.1,
+        phase: 'active',
+        force: phase === 1 ? 260 : 300,
+      });
+      const count = phase === 1 ? 8 : 10;
+      const offset = rng.angle();
+      for (let i = 0; i < count; i++) {
+        fireBossBolt(world, boss.x, boss.y, offset + (i / count) * Math.PI * 2, 160, 7, 11, 4.0);
+      }
+      sound.bossRoar();
+      if (phase >= 2 && d.wavesLeft > 0) {
+        d.wavesLeft -= 1;
+        boss.actionTimer = 0.55;
+        boss.actionMax = 0.55;
+        return;
+      }
+      boss.cd2 = phase === 1 ? 5.8 : 4.8;
+      finishBossAction(boss, phase === 1 ? 1.1 : 0.9);
+    }
+    return;
+  }
+
+  if (boss.action === 'tentacle-ring-warn') {
+    boss.actionTimer -= dt;
+    boss.vx *= 0.88;
+    boss.vy *= 0.88;
+    if (boss.actionTimer <= 0) {
+      const d = boss.actionData;
+      enterBossAction(boss, 'tentacle-ring', 1.25, { ...d });
+      sound.arc();
+    }
+    return;
+  }
+
+  if (boss.action === 'tentacle-ring') {
+    const d = boss.actionData;
+    boss.actionTimer -= dt;
+    boss.vx *= 0.9;
+    boss.vy *= 0.9;
+    const u = Math.max(0, Math.min(1, 1 - boss.actionTimer / (boss.actionMax || 1.25)));
+    d.r = d.startR + (d.endR - d.startR) * u;
+    const dist = Math.hypot(player.x - d.cx, player.y - d.cy);
+    if (Math.abs(dist - d.r) < 16) {
+      const aPlayer = Math.atan2(player.y - d.cy, player.x - d.cx);
+      if (Math.abs(angleDiff(aPlayer, d.gapAngle)) > d.gapHalf) {
+        damagePlayer(player, 16, world, aPlayer);
+      }
+    }
+    if (boss.actionTimer <= 0) {
+      boss.cd3 = phase === 1 ? 6.8 : 5.6;
+      boss.damageMult = 1.35;
+      enterBossAction(boss, 'recover', 1.1, { recover: true });
+    }
+    return;
+  }
+
+  if (boss.action === 'recover') {
+    boss.actionTimer -= dt;
+    boss.damageMult = 1.35;
+    boss.vx *= 0.85;
+    boss.vy *= 0.85;
+    if (boss.actionTimer <= 0) {
+      boss.damageMult = 1;
+      finishBossAction(boss, 0.85);
+    }
+    return;
+  }
+
+  boss.damageMult = 1;
+  const cx = world.width / 2 + Math.cos(boss.wobble * 0.28) * 180;
+  const cy = world.height * 0.34 + Math.sin(boss.wobble * 0.42) * 90;
+  steer(boss, cx, cy, dt, phase === 2 ? 1.2 : 1.0);
+
+  boss.globalCd = Math.max(0, boss.globalCd - dt);
+  boss.cd1 -= dt;
+  boss.cd2 -= dt;
+  boss.cd3 -= dt;
+  if (boss.globalCd > 0) return;
+
+  if (boss.cd3 <= 0) {
+    // Orient safe gap roughly toward arena center so player never gets pushed into a corner.
+    const toCenter = Math.atan2(world.height / 2 - player.y, world.width / 2 - player.x);
+    const gapAngle = toCenter + rng.range(-0.6, 0.6);
+    const center = clampPos(world, player.x, player.y, 90);
+    enterBossAction(boss, 'tentacle-ring-warn', phase === 1 ? 0.9 : 0.78, {
+      cx: center.x,
+      cy: center.y,
+      r: 250,
+      startR: 250,
+      endR: 58,
+      gapAngle,
+      gapHalf: phase === 1 ? 0.64 : 0.54,
+    });
+  } else if (boss.cd2 <= 0) {
+    enterBossAction(boss, 'push-wave', 0.75, { wavesLeft: phase >= 2 ? 1 : 0 });
+  } else if (boss.cd1 <= 0 && countBossAdds(world) < addCap) {
+    const need = Math.min(phase === 1 ? 3 : 4, addCap - countBossAdds(world));
+    const points = [];
+    for (let i = 0; i < need; i++) {
+      const a = (i / Math.max(1, need)) * Math.PI * 2 + boss.wobble;
+      let pt = clampPos(world, boss.x + Math.cos(a) * 96, boss.y + Math.sin(a) * 96, 40);
+      if (Math.hypot(pt.x - player.x, pt.y - player.y) < 95) {
+        pt = clampPos(world, boss.x - Math.cos(a) * 96, boss.y - Math.sin(a) * 96, 40);
+      }
+      points.push(pt);
+    }
+    enterBossAction(boss, 'summon', 0.7, { points });
+  }
+}
+
+function updateFinalBloom(world, boss, dt) {
+  const player = world.player;
+  const phase = boss.phase; // 1, 2, or 3
+  const addCap = phase === 1 ? 4 : phase === 2 ? 6 : 7;
+
+  if (boss.action === 'petal-warn') {
+    boss.actionTimer -= dt;
+    boss.vx *= 0.85;
+    boss.vy *= 0.85;
+    if (boss.actionTimer <= 0) {
+      const d = boss.actionData;
+      enterBossAction(boss, 'petal-barrage', phase === 1 ? 1.8 : phase === 2 ? 2.15 : 2.45, {
+        ...d,
+        fireTick: 0.02,
       });
     }
-    sound.arc();
+    return;
   }
 
-  boss.summonTimer -= dt;
-  if (boss.summonTimer <= 0 && phase >= 2) {
-    boss.summonTimer = 7;
-    for (let i = 0; i < 3; i++) {
-      const angle = rng.angle();
-      spawnEnemy(world, rng.pick(['drifter', 'darter']), boss.x + Math.cos(angle) * 84, boss.y + Math.sin(angle) * 84, 1 + world.wave * 0.06);
+  if (boss.action === 'petal-barrage') {
+    const d = boss.actionData;
+    boss.actionTimer -= dt;
+    boss.vx *= 0.88;
+    boss.vy *= 0.88;
+    d.spinAngle += d.spinSpeed * dt;
+    d.fireTick -= dt;
+    if (d.fireTick <= 0) {
+      d.fireTick = phase === 1 ? 0.30 : phase === 2 ? 0.27 : 0.24;
+      const speed = phase === 1 ? 175 : phase === 2 ? 192 : 208;
+      for (let i = 0; i < d.arms; i++) {
+        const a = d.spinAngle + (i / d.arms) * Math.PI * 2;
+        fireBossBolt(world, boss.x, boss.y, a, speed, 7, 12, 4.4);
+      }
+      sound.arc();
+    }
+    if (boss.actionTimer <= 0) {
+      boss.cd1 = phase === 1 ? 4.6 : phase === 2 ? 4.0 : 3.4;
+      boss.damageMult = 1.3;
+      enterBossAction(boss, 'bloom-breath', 0.95, { exposed: true });
+    }
+    return;
+  }
+
+  if (boss.action === 'gravity-warn') {
+    boss.actionTimer -= dt;
+    boss.vx *= 0.85;
+    boss.vy *= 0.85;
+    if (boss.actionTimer <= 0) {
+      const d = boss.actionData;
+      enterBossAction(boss, 'gravity-pull', 1.25, { ...d });
+      sound.bossRoar();
+    }
+    return;
+  }
+
+  if (boss.action === 'gravity-pull') {
+    const d = boss.actionData;
+    boss.actionTimer -= dt;
+    boss.vx *= 0.85;
+    boss.vy *= 0.85;
+    const dx = boss.x - player.x;
+    const dy = boss.y - player.y;
+    const dist = Math.hypot(dx, dy) || 1;
+    if (dist < d.radius && dist > boss.radius + 14) {
+      const dashScale = player.dashTime > 0 ? 0.15 : 1;
+      const falloff = 0.45 + 0.55 * (1 - dist / d.radius);
+      const pull = d.force * falloff * dashScale;
+      player.x = Math.max(player.radius, Math.min(world.width - player.radius, player.x + (dx / dist) * pull * dt));
+      player.y = Math.max(player.radius, Math.min(world.height - player.radius, player.y + (dy / dist) * pull * dt));
+    }
+    if (boss.actionTimer <= 0) {
+      // Counter-ring of spaced petals after pull pulse.
+      const count = phase === 1 ? 10 : phase === 2 ? 12 : 16;
+      const offset = rng.angle();
+      for (let i = 0; i < count; i++) {
+        fireBossBolt(world, boss.x, boss.y, offset + (i / count) * Math.PI * 2, 165, 7, 12, 4.2);
+      }
+      sound.arc();
+      if (phase >= 3 && d.pulsesLeft > 0) {
+        d.pulsesLeft -= 1;
+        enterBossAction(boss, 'gravity-warn', 0.65, d);
+        return;
+      }
+      boss.cd2 = phase === 1 ? 6.8 : phase === 2 ? 5.8 : 5.0;
+      boss.damageMult = 1.35;
+      enterBossAction(boss, 'bloom-breath', 1.05, { exposed: true });
+    }
+    return;
+  }
+
+  if (boss.action === 'rift-cast') {
+    const d = boss.actionData;
+    boss.actionTimer -= dt;
+    boss.vx *= 0.85;
+    boss.vy *= 0.85;
+    if (boss.actionTimer <= 0) {
+      const hazards = (world.hazards ??= []);
+      const existingRifts = hazards.filter((h) => h.kind === 'boss-rift').length;
+      const maxRifts = phase >= 3 ? 3 : 2;
+      let added = 0;
+      for (const pt of d.spots) {
+        if (existingRifts + added >= maxRifts) break;
+        hazards.push({
+          kind: 'boss-rift',
+          owner: 'boss',
+          x: pt.x,
+          y: pt.y,
+          r: 44,
+          timer: 1.0,
+          maxTimer: 1.0,
+          activeDuration: 3.6,
+          spawnTick: 0.4,
+          addCap,
+          bossPhase: phase,
+          phase: 'telegraph',
+        });
+        added += 1;
+      }
+      sound.arc();
+      boss.cd3 = phase === 1 ? 9.5 : phase === 2 ? 8.2 : 7.2;
+      finishBossAction(boss, phase === 3 ? 0.85 : 1.05);
+    }
+    return;
+  }
+
+  if (boss.action === 'bloom-breath') {
+    boss.actionTimer -= dt;
+    boss.damageMult = 1.35;
+    boss.vx *= 0.85;
+    boss.vy *= 0.85;
+    if (boss.actionTimer <= 0) {
+      boss.damageMult = 1;
+      finishBossAction(boss, phase === 3 ? 0.75 : 0.95);
+    }
+    return;
+  }
+
+  // Idle regal drift.
+  boss.damageMult = 1;
+  const targetX = world.width / 2 + Math.cos(boss.wobble * 0.34) * 210;
+  const targetY = world.height * 0.32 + Math.sin(boss.wobble * 0.5) * 110;
+  steer(boss, targetX, targetY, dt, phase === 3 ? 1.3 : phase === 2 ? 1.15 : 1.0);
+
+  boss.globalCd = Math.max(0, boss.globalCd - dt);
+  boss.cd1 -= dt;
+  boss.cd2 -= dt;
+  boss.cd3 -= dt;
+  if (boss.globalCd > 0) return;
+
+  if (boss.cd3 <= 0 && countBossAdds(world) < addCap) {
+    const count = phase >= 3 ? 3 : 2;
+    const spots = [];
+    for (let i = 0; i < count; i++) {
+      const a = boss.wobble + (i / count) * Math.PI * 2;
+      let pt = clampPos(world, boss.x + Math.cos(a) * 210, boss.y + Math.sin(a) * 160, 85);
+      if (Math.hypot(pt.x - player.x, pt.y - player.y) < 150) {
+        pt = clampPos(world, world.width - pt.x, pt.y, 85);
+      }
+      spots.push(pt);
+    }
+    enterBossAction(boss, 'rift-cast', 0.65, { spots });
+  } else if (boss.cd2 <= 0) {
+    enterBossAction(boss, 'gravity-warn', phase === 3 ? 0.75 : 0.88, {
+      radius: phase === 1 ? 340 : 400,
+      force: phase === 1 ? 205 : phase === 2 ? 228 : 245,
+      pulsesLeft: phase >= 3 ? 1 : 0,
+    });
+  } else if (boss.cd1 <= 0) {
+    const dir = boss.sweepDir;
+    boss.sweepDir *= -1;
+    enterBossAction(boss, 'petal-warn', 0.65, {
+      arms: phase === 1 ? 4 : phase === 2 ? 5 : 6,
+      spinAngle: rng.angle(),
+      spinSpeed: dir * (phase === 1 ? 1.15 : phase === 2 ? 1.35 : 1.55),
+    });
+  }
+}
+
+function updateBoss(world, boss, dt) {
+  const hpFraction = Math.max(0, boss.hp / (boss.maxHp || 1));
+  const nextPhase = boss.bossKind === 'final-bloom'
+    ? (hpFraction > 0.66 ? 1 : hpFraction > 0.33 ? 2 : 3)
+    : (hpFraction > 0.5 ? 1 : 2);
+
+  if (nextPhase > (boss.phase || 1)) {
+    boss.phase = nextPhase;
+    sound.bossRoar();
+    world.shake = Math.min(14, (world.shake || 0) + 6);
+    world.addFloater?.(boss.x, boss.y - boss.radius - 24, `PHASE ${nextPhase}!`, '#f0abfc');
+    // Reset active high-danger action cleanly on phase shift so transitions feel fair.
+    if (boss.action !== 'idle' && boss.action !== 'exposed' && boss.action !== 'overheat') {
+      finishBossAction(boss, 0.85);
+    }
+    if (boss.bossKind === 'void-eye' && nextPhase === 2) boss.cd3 = 0.25;
+    if (boss.bossKind === 'final-bloom') {
+      // Clear tight point-blank enemy bullets on phase transition.
+      for (let i = world.enemyBullets.length - 1; i >= 0; i--) {
+        const b = world.enemyBullets[i];
+        if (Math.hypot(b.x - boss.x, b.y - boss.y) < 160) world.enemyBullets.splice(i, 1);
+      }
     }
   }
 
-  boss.chargeTimer -= dt;
-  if (boss.chargeTimer <= 0 && phase >= 2) {
-    boss.chargeTimer = phase === 3 ? 5.5 : 8;
-    boss.chargeAngle = Math.atan2(player.y - boss.y, player.x - boss.x);
-    boss.telegraph = 0.55;
+  // Entrance telegraph: boss announces itself before taking hostile actions.
+  if (boss.entranceTimer > 0) {
+    boss.entranceTimer = Math.max(0, boss.entranceTimer - dt);
+    boss.vx = 0;
+    boss.vy = 0;
+    return;
   }
+
+  if (boss.bossKind === 'void-eye') updateVoidEye(world, boss, dt);
+  else if (boss.bossKind === 'magma-beast') updateMagmaBeast(world, boss, dt);
+  else if (boss.bossKind === 'abyss-mother') updateAbyssMother(world, boss, dt);
+  else updateFinalBloom(world, boss, dt);
 }
 
 export function damageEnemy(world, enemy, amount, angle, knockback = 130) {
@@ -271,6 +1015,7 @@ export function damageEnemy(world, enemy, amount, angle, knockback = 130) {
     if (amount <= 0) { enemy.flash = 0.6; return false; }
   }
   if (enemy.shieldedBy && enemy.shieldedBy.hp > 0 && enemy.shieldedBy !== enemy) amount *= 0.45;
+  if (enemy.damageMult !== undefined && enemy.damageMult !== 1) amount *= enemy.damageMult;
   enemy.hp -= amount;
   enemy.flash = 1;
   enemy.hitAngle = angle;

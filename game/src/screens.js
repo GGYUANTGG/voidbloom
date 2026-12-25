@@ -2,8 +2,8 @@
 // level-up draft, game over and victory. Each returns its clickable buttons
 // so main.js can route mouse clicks without knowing the layout.
 
-import { ICON_COLOR, drawIcon, traceCutDiamond } from './icons.js?v=20261225i';
-import { getSettings } from './settings.js?v=20261225i';
+import { ICON_COLOR, drawIcon, traceCutDiamond } from './icons.js?v=20261225j';
+import { getSettings } from './settings.js?v=20261225j';
 
 const RARITY_STYLES = {
   common:    { color: '#94a3b8', label: 'COMMON' },
@@ -765,6 +765,11 @@ export function drawLevelUp(ctx, world) {
     ctx.font = `600 ${cardW < 185 ? 11.5 : 13.5}px system-ui, sans-serif`;
     ctx.fillStyle = '#cbd5e1';
     drawWrappedText(ctx, choice.text, cardW * 0.5, divY + 19, cardW - 26, small ? 15 : 17, 2);
+    if (choice.detail) {
+      ctx.font = `700 ${cardW < 185 ? 10 : 11.5}px system-ui, sans-serif`;
+      ctx.fillStyle = 'rgba(165,243,252,0.92)';
+      ctx.fillText(choice.detail, cardW * 0.5, divY + 19 + (small ? 34 : 40), cardW - 20);
+    }
 
     // 7. Fusion hint line (rendered cleanly whenever present in choice data).
     const keyY = cardH - 25;

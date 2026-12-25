@@ -7,9 +7,9 @@
 // violet-magenta-organic with one accent hue per kind. Backgrounds stay
 // darker and less saturated than anything that can hurt you.
 
-import { sprite, spriteWhite } from './painted.js?v=20261225i';
-import { drawRiggedPlayer, drawRiggedDrifter, drawRiggedDarter, drawRiggedSpitter, drawRiggedWeaver, drawRiggedBrute, drawRiggedBoss } from './rigged.js?v=20261225i';
-import { getSettings } from './settings.js?v=20261225i';
+import { sprite, spriteWhite } from './painted.js?v=20261225j';
+import { drawRiggedPlayer, drawRiggedDrifter, drawRiggedDarter, drawRiggedSpitter, drawRiggedWeaver, drawRiggedBrute, drawRiggedBoss } from './rigged.js?v=20261225j';
+import { getSettings } from './settings.js?v=20261225j';
 
 let cachedFrameTime = -1;
 let cachedFrameDt = 1 / 60;
@@ -764,7 +764,13 @@ export function drawEnemyBody(ctx, world, enemy) {
   if (enemy.kind === 'spitter' && drawRiggedSpitter(ctx, world, enemy, frameDt(world), { flash: enemy.flash })) return;
   if (enemy.kind === 'weaver' && drawRiggedWeaver(ctx, world, enemy, frameDt(world), { flash: enemy.flash })) return;
   if (enemy.kind === 'brute' && drawRiggedBrute(ctx, world, enemy, frameDt(world), { flash: enemy.flash })) return;
-  if (enemy.kind === 'boss' && drawRiggedBoss(ctx, world, enemy, frameDt(world), { flash: enemy.flash })) return;
+  if (enemy.kind === 'boss') {
+    const drewRig = drawRiggedBoss(ctx, world, enemy, frameDt(world), { flash: enemy.flash });
+    if (drewRig) {
+      drawBossVariantOverlay(ctx, world, enemy);
+      return;
+    }
+  }
   const frame = SPRITE_FRAME[enemy.kind];
   if (frame && sprite(enemy.kind)) {
     const t = world.time;
@@ -783,6 +789,7 @@ export function drawEnemyBody(ctx, world, enemy) {
     drawSprite(ctx, enemy.kind, enemy.radius * 2 * frame.scale * pulse * charge,
       face - frame.base, enemy.flash);
     ctx.restore();
+    if (enemy.kind === 'boss') drawBossVariantOverlay(ctx, world, enemy);
     return;
   }
   const draw = KIND_ART[enemy.kind] || KIND_ART.drifter;
@@ -805,6 +812,7 @@ export function drawEnemyBody(ctx, world, enemy) {
     ctx.restore();
   }
   ctx.restore();
+  if (enemy.kind === 'boss') drawBossVariantOverlay(ctx, world, enemy);
 }
 
 // Helper: draw a tapered, fading ribbon trail along a polyline of { x, y } points.
@@ -1093,4 +1101,661 @@ export function drawDeathParts(ctx, world) {
     }
     ctx.restore();
   }
+}
+
+// ---------------------------------------------------------------- hazards & boss telegraphs
+
+function drawChevron(ctx, x, y, angle, size, width = 2.4) {
+  const ca = Math.cos(angle);
+  const sa = Math.sin(angle);
+  const px = -sa;
+  const py = ca;
+  ctx.lineWidth = width;
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  ctx.beginPath();
+  ctx.moveTo(x - ca * size * 0.65 + px * size * 0.8, y - sa * size * 0.65 + py * size * 0.8);
+  ctx.lineTo(x + ca * size * 0.55, y + sa * size * 0.55);
+  ctx.lineTo(x - ca * size * 0.65 - px * size * 0.8, y - sa * size * 0.65 - py * size * 0.8);
+  ctx.stroke();
+}
+
+function drawWeakReticle(ctx, x, y, r, t, color = '#fcd34d') {
+  ctx.save();
+  ctx.translate(x, y);
+  const pulse = 1 + Math.sin(t * 11) * 0.08;
+  ctx.strokeStyle = color;
+  ctx.lineWidth = 3;
+  for (let i = 0; i < 4; i++) {
+    const a = (i / 4) * TAU + Math.PI / 4;
+    const d = r * pulse;
+    ctx.save();
+    ctx.rotate(a);
+    ctx.beginPath();
+    ctx.moveTo(d + 10, -8);
+    ctx.lineTo(d, 0);
+    ctx.lineTo(d + 10, 8);
+    ctx.stroke();
+    ctx.restore();
+  }
+  ctx.restore();
+}
+
+function drawBossVariantOverlay(ctx, world, boss) {
+  const kind = boss.bossKind;
+  if (!kind) return;
+  const t = world.time || 0;
+  const r = boss.radius;
+  const p = world.player;
+  const look = p ? Math.atan2(p.y - boss.y, p.x - boss.x) : 0;
+
+  ctx.save();
+  ctx.translate(boss.x, boss.y);
+
+  if (kind === 'void-eye') {
+    // Structural tracking iris rim + vertical slit pupil.
+    ctx.strokeStyle = boss.action === 'exposed' ? '#67e8f9' : '#c4b5fd';
+    ctx.lineWidth = 2.6;
+    ctx.beginPath();
+    ctx.arc(0, 0, r * 0.44, 0, TAU);
+    ctx.stroke();
+
+    ctx.save();
+    ctx.translate(Math.cos(look) * r * 0.14, Math.sin(look) * r * 0.14);
+    ctx.rotate(look);
+    ctx.fillStyle = boss.action === 'pupil-lock' ? '#fb7185' : '#090414';
+    ctx.strokeStyle = '#f5f3ff';
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.ellipse(0, 0, r * 0.11, r * 0.27, 0, 0, TAU);
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+
+    if (boss.action === 'shield') {
+      ctx.save();
+      ctx.rotate(t * 1.4);
+      ctx.strokeStyle = '#a5f3fc';
+      ctx.lineWidth = 3.2;
+      const sides = 6;
+      for (let i = 0; i < sides; i++) {
+        const a0 = (i / sides) * TAU + 0.08;
+        const a1 = ((i + 1) / sides) * TAU - 0.08;
+        ctx.beginPath();
+        ctx.moveTo(Math.cos(a0) * (r + 14), Math.sin(a0) * (r + 14));
+        ctx.lineTo(Math.cos(a1) * (r + 14), Math.sin(a1) * (r + 14));
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+  } else if (kind === 'magma-beast') {
+    // Four heavy angular armor plates that vent outward during overheat.
+    const vent = boss.action === 'overheat' ? 14 : 0;
+    ctx.strokeStyle = boss.action === 'overheat' ? '#fef08a' : '#fb923c';
+    ctx.fillStyle = boss.action === 'overheat' ? 'rgba(251,146,60,0.34)' : 'rgba(67,20,7,0.72)';
+    ctx.lineWidth = 2.5;
+    for (let i = 0; i < 4; i++) {
+      const a = (i / 4) * TAU + Math.PI / 4 + Math.sin(t * 1.5) * 0.05;
+      ctx.save();
+      ctx.rotate(a);
+      ctx.beginPath();
+      ctx.moveTo(r * 0.62 + vent, -14);
+      ctx.lineTo(r * 0.98 + vent, -8);
+      ctx.lineTo(r * 0.98 + vent, 8);
+      ctx.lineTo(r * 0.62 + vent, 14);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+    }
+    // Heat gauge arc around carapace.
+    const heatFrac = Math.max(0, Math.min(1, (boss.heat || 0) / 100));
+    if (heatFrac > 0.05) {
+      ctx.strokeStyle = '#fcd34d';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.arc(0, 0, r + 9, -Math.PI / 2, -Math.PI / 2 + heatFrac * TAU);
+      ctx.stroke();
+    }
+  } else if (kind === 'abyss-mother') {
+    // Undulating aquatic crest arcs + brood rings.
+    ctx.strokeStyle = '#5eead4';
+    ctx.lineWidth = 2.2;
+    for (let i = 0; i < 3; i++) {
+      const a = t * 0.6 + (i / 3) * TAU;
+      ctx.beginPath();
+      ctx.arc(Math.cos(a) * r * 0.56, Math.sin(a) * r * 0.56, 8 + Math.sin(t * 4 + i) * 2, 0, TAU);
+      ctx.stroke();
+    }
+    ringSegments(ctx, r + 8, 4, 0.35, -t * 0.9, 2.2, '#99f6e4', 0.78);
+  } else if (kind === 'final-bloom') {
+    // Multi-tier crimson-gold crown + phase sigil diamonds (1..3).
+    const phase = boss.phase || 1;
+    const crownCount = 4 + phase * 2;
+    ctx.strokeStyle = '#fda4af';
+    ctx.lineWidth = 2;
+    for (let i = 0; i < crownCount; i++) {
+      const a = (i / crownCount) * TAU + t * (0.35 + phase * 0.15);
+      ctx.save();
+      ctx.rotate(a);
+      ctx.beginPath();
+      ctx.moveTo(r * 0.72, -6);
+      ctx.lineTo(r * 1.12, 0);
+      ctx.lineTo(r * 0.72, 6);
+      ctx.closePath();
+      ctx.stroke();
+      ctx.restore();
+    }
+    for (let i = 0; i < 3; i++) {
+      const a = -Math.PI / 2 + (i - 1) * 0.45;
+      const sx = Math.cos(a) * (r + 14);
+      const sy = Math.sin(a) * (r + 14);
+      ctx.fillStyle = i < phase ? '#fde047' : 'rgba(255,255,255,0.18)';
+      ctx.strokeStyle = '#fda4af';
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.moveTo(sx, sy - 6);
+      ctx.lineTo(sx + 5, sy);
+      ctx.lineTo(sx, sy + 6);
+      ctx.lineTo(sx - 5, sy);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+    }
+  }
+  ctx.restore();
+}
+
+export function drawHazards(ctx, world) {
+  const hazards = world.hazards;
+  if (!hazards || hazards.length === 0) return;
+  const t = world.time || 0;
+
+  for (const h of hazards) {
+    const frac = Math.max(0, Math.min(1, h.timer / (h.maxTimer || 1)));
+    const alpha = h.phase === 'fade' ? frac : h.phase === 'telegraph' ? 0.45 + 0.4 * (1 - frac) : 0.92;
+    ctx.save();
+    ctx.globalAlpha = alpha;
+
+    if (h.kind === 'bloom-ring') {
+      // Violet healing bloom ring: double ring + bold '+' cross + upward heal chevrons.
+      ctx.translate(h.x, h.y);
+      ctx.fillStyle = h.phase === 'active' ? 'rgba(139, 92, 246, 0.18)' : 'rgba(139, 92, 246, 0.08)';
+      ctx.beginPath();
+      ctx.arc(0, 0, h.r, 0, TAU);
+      ctx.fill();
+
+      ctx.strokeStyle = '#c4b5fd';
+      ctx.lineWidth = h.phase === 'active' ? 3 : 2;
+      ctx.setLineDash([10, 7]);
+      ctx.lineDashOffset = -t * 24;
+      ctx.beginPath();
+      ctx.arc(0, 0, h.r, 0, TAU);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      if (h.phase === 'telegraph') {
+        ctx.strokeStyle = '#e9d5ff';
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.arc(0, 0, h.r * 0.88, -Math.PI / 2, -Math.PI / 2 + (1 - frac) * TAU);
+        ctx.stroke();
+      } else {
+        ctx.strokeStyle = '#86efac';
+        ctx.lineWidth = 2.2;
+        ctx.beginPath();
+        ctx.arc(0, 0, h.r * 0.84, 0, TAU);
+        ctx.stroke();
+        // Rising heal chevrons
+        for (let k = -1; k <= 1; k++) {
+          const rise = ((t * 36 + (k + 1) * 18) % 52) - 26;
+          drawChevron(ctx, k * 28, -rise, -Math.PI / 2, 8, 2.2);
+        }
+      }
+      // '+' cross symbol at center (readable without color)
+      ctx.strokeStyle = h.phase === 'active' ? '#bbf7d0' : '#e9d5ff';
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.moveTo(-12, 0); ctx.lineTo(12, 0);
+      ctx.moveTo(0, -12); ctx.lineTo(0, 12);
+      ctx.stroke();
+    } else if (h.kind === 'current-stream') {
+      // Teal current stream: capsule channel + marching directional chevrons along angle.
+      ctx.translate(h.x, h.y);
+      ctx.rotate(h.angle || 0);
+      const halfL = h.r;
+      const halfW = (h.width || 88) * 0.5;
+      ctx.fillStyle = h.phase === 'active' ? 'rgba(45, 212, 191, 0.16)' : 'rgba(45, 212, 191, 0.07)';
+      ctx.beginPath();
+      ctx.roundRect(-halfL, -halfW, halfL * 2, halfW * 2, halfW * 0.6);
+      ctx.fill();
+
+      ctx.strokeStyle = h.phase === 'active' ? '#5eead4' : 'rgba(153,246,228,0.75)';
+      ctx.lineWidth = h.phase === 'active' ? 2.4 : 1.8;
+      ctx.setLineDash([12, 10]);
+      ctx.lineDashOffset = -t * (h.phase === 'active' ? 90 : 30);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      // Marching flow arrows showing exact push direction
+      ctx.strokeStyle = h.phase === 'active' ? '#ccfbf1' : '#99f6e4';
+      const step = 62;
+      const speed = h.phase === 'active' ? 120 : 42;
+      const shift = (t * speed) % step;
+      for (let x = -halfL + 26 + shift; x < halfL - 18; x += step) {
+        drawChevron(ctx, x, 0, 0, 13, h.phase === 'active' ? 3 : 2);
+      }
+    } else if (h.kind === 'eruption-crack' || h.kind === 'lava-pool') {
+      // Amber eruption crack / Magma lava pool: jagged fissures + countdown ring + '!' badge.
+      ctx.translate(h.x, h.y);
+      const isActive = h.phase === 'active';
+      ctx.fillStyle = isActive ? 'rgba(245, 158, 11, 0.30)' : 'rgba(245, 158, 11, 0.10)';
+      ctx.beginPath();
+      ctx.arc(0, 0, h.r, 0, TAU);
+      ctx.fill();
+
+      // Jagged perimeter ring
+      ctx.strokeStyle = isActive ? '#fb923c' : '#fcd34d';
+      ctx.lineWidth = isActive ? 3.2 : 2;
+      if (!isActive) ctx.setLineDash([9, 7]);
+      ctx.beginPath();
+      const segs = 16;
+      for (let s = 0; s <= segs; s++) {
+        const a = (s / segs) * TAU;
+        const jag = isActive ? (s % 2 === 0 ? 1.05 : 0.92) : 1;
+        const px = Math.cos(a) * h.r * jag;
+        const py = Math.sin(a) * h.r * jag;
+        if (s === 0) ctx.moveTo(px, py);
+        else ctx.lineTo(px, py);
+      }
+      ctx.closePath();
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      // Radiating fissure cracks (shape identity)
+      ctx.strokeStyle = isActive ? '#fef08a' : '#f59e0b';
+      ctx.lineWidth = isActive ? 2.6 : 1.8;
+      const baseA = h.angle || 0.4;
+      for (let c = 0; c < 5; c++) {
+        const a = baseA + (c / 5) * TAU;
+        ctx.beginPath();
+        ctx.moveTo(0, 0);
+        ctx.lineTo(Math.cos(a + 0.16) * h.r * 0.45, Math.sin(a + 0.16) * h.r * 0.45);
+        ctx.lineTo(Math.cos(a - 0.12) * h.r * 0.78, Math.sin(a - 0.12) * h.r * 0.78);
+        ctx.stroke();
+      }
+
+      if (h.phase === 'telegraph') {
+        // Shrinking countdown ring + exclamation badge
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 2.6;
+        ctx.beginPath();
+        ctx.arc(0, 0, Math.max(8, h.r * frac), 0, TAU);
+        ctx.stroke();
+        ctx.fillStyle = '#fef08a';
+        ctx.fillRect(-2, -12, 4, 13);
+        ctx.fillRect(-2, 5, 4, 4);
+      }
+    } else if (h.kind === 'gravity-pulse') {
+      // Crimson gravity well: dashed pull circle + inward marching chevrons + spiked core.
+      ctx.translate(h.x, h.y);
+      const isActive = h.phase === 'active';
+      ctx.fillStyle = isActive ? 'rgba(251, 113, 133, 0.15)' : 'rgba(251, 113, 133, 0.06)';
+      ctx.beginPath();
+      ctx.arc(0, 0, h.r, 0, TAU);
+      ctx.fill();
+
+      ctx.strokeStyle = '#fb7185';
+      ctx.lineWidth = isActive ? 2.4 : 1.8;
+      ctx.setLineDash([10, 8]);
+      ctx.lineDashOffset = t * 32;
+      ctx.beginPath();
+      ctx.arc(0, 0, h.r, 0, TAU);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      // Inward-pointing chevrons around 6 radial spokes
+      ctx.strokeStyle = isActive ? '#ffe4e6' : '#fda4af';
+      const spokes = 6;
+      const pullShift = ((t * (isActive ? 95 : 40)) % (h.r * 0.55));
+      for (let s = 0; s < spokes; s++) {
+        const a = (s / spokes) * TAU + t * 0.25;
+        const d = h.r * 0.88 - pullShift;
+        if (d > h.r * 0.28) {
+          drawChevron(ctx, Math.cos(a) * d, Math.sin(a) * d, a + Math.PI, 9, isActive ? 2.6 : 1.8);
+        }
+      }
+
+      // Inner spiked singularity core (exact contact danger zone)
+      const coreR = h.r * 0.24;
+      ctx.fillStyle = isActive ? 'rgba(136, 19, 55, 0.78)' : 'rgba(136, 19, 55, 0.35)';
+      ctx.strokeStyle = '#fda4af';
+      ctx.lineWidth = 2.2;
+      ctx.beginPath();
+      for (let k = 0; k < 12; k++) {
+        const a = (k / 12) * TAU - t * 2.2;
+        const rr = k % 2 === 0 ? coreR * 1.15 : coreR * 0.78;
+        const px = Math.cos(a) * rr;
+        const py = Math.sin(a) * rr;
+        if (k === 0) ctx.moveTo(px, py);
+        else ctx.lineTo(px, py);
+      }
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+    } else if (h.kind === 'boss-rift') {
+      // Final Bloom rift portal: double diamond frame + outward spawn arrows.
+      ctx.translate(h.x, h.y);
+      const isActive = h.phase === 'active';
+      ctx.save();
+      ctx.rotate(t * (isActive ? 1.8 : 0.7));
+      ctx.fillStyle = isActive ? 'rgba(190, 24, 93, 0.28)' : 'rgba(190, 24, 93, 0.12)';
+      ctx.strokeStyle = isActive ? '#fda4af' : '#f472b6';
+      ctx.lineWidth = 2.6;
+      ctx.beginPath();
+      ctx.moveTo(0, -h.r); ctx.lineTo(h.r * 0.78, 0);
+      ctx.lineTo(0, h.r); ctx.lineTo(-h.r * 0.78, 0);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+
+      ctx.strokeStyle = '#ffe4e6';
+      for (let k = 0; k < 4; k++) {
+        const a = (k / 4) * TAU;
+        drawChevron(ctx, Math.cos(a) * (h.r + 10), Math.sin(a) * (h.r + 10), a, 7, 2);
+      }
+    } else if (h.kind === 'abyss-wave') {
+      // Abyss Mother expanding fluid push wave: double ring + outward push chevrons.
+      ctx.translate(h.x, h.y);
+      ctx.strokeStyle = '#5eead4';
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.arc(0, 0, h.r, 0, TAU);
+      ctx.stroke();
+      ctx.strokeStyle = 'rgba(204,251,241,0.75)';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(0, 0, Math.max(10, h.r - 12), 0, TAU);
+      ctx.stroke();
+      ctx.strokeStyle = '#ffffff';
+      for (let k = 0; k < 8; k++) {
+        const a = (k / 8) * TAU;
+        drawChevron(ctx, Math.cos(a) * (h.r + 6), Math.sin(a) * (h.r + 6), a, 9, 2.4);
+      }
+    }
+
+    ctx.restore();
+  }
+}
+
+export function drawBossTelegraphs(ctx, world) {
+  const boss = world.boss;
+  if (!boss || boss.hp <= 0) return;
+  const t = world.time || 0;
+
+  ctx.save();
+
+  // Entrance telegraph for all bosses: contracting arrival ring + inward landing chevrons.
+  if (boss.entranceTimer > 0) {
+    const frac = Math.max(0, Math.min(1, boss.entranceTimer / (boss.entranceMax || 1.25)));
+    const ringR = boss.radius * (1.2 + frac * 1.8);
+    ctx.strokeStyle = 'rgba(240, 171, 252, 0.9)';
+    ctx.lineWidth = 3;
+    ctx.setLineDash([12, 8]);
+    ctx.beginPath();
+    ctx.arc(boss.x, boss.y, ringR, 0, TAU);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.strokeStyle = '#ffffff';
+    for (let i = 0; i < 4; i++) {
+      const a = (i / 4) * TAU + Math.PI / 4;
+      drawChevron(ctx, boss.x + Math.cos(a) * (ringR + 10), boss.y + Math.sin(a) * (ringR + 10), a + Math.PI, 12, 3);
+    }
+    ctx.restore();
+    return;
+  }
+
+  const d = boss.actionData;
+
+  // 1. Charge corridor telegraph (Magma Beast or legacy telegraph).
+  if ((boss.action === 'charge-telegraph' || boss.telegraph > 0) && boss.action !== 'pupil-lock') {
+    const a = boss.chargeAngle;
+    const len = 280;
+    const half = boss.radius * 0.95;
+    const px = -Math.sin(a), py = Math.cos(a);
+    const ex = boss.x + Math.cos(a) * len, ey = boss.y + Math.sin(a) * len;
+    ctx.fillStyle = 'rgba(251, 146, 60, 0.18)';
+    ctx.beginPath();
+    ctx.moveTo(boss.x + px * half, boss.y + py * half);
+    ctx.lineTo(ex + px * half, ey + py * half);
+    ctx.lineTo(ex - px * half, ey - py * half);
+    ctx.lineTo(boss.x - px * half, boss.y - py * half);
+    ctx.closePath();
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(254, 215, 170, 0.95)';
+    ctx.lineWidth = 2.6;
+    ctx.setLineDash([14, 10]);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.strokeStyle = '#ffffff';
+    for (let i = 0; i < 4; i++) {
+      const dist = 54 + i * 64 + ((t * 240) % 64);
+      if (dist < len - 12) {
+        drawChevron(ctx, boss.x + Math.cos(a) * dist, boss.y + Math.sin(a) * dist, a, 16, 3.5);
+      }
+    }
+    ctx.beginPath();
+    ctx.arc(ex, ey, half, 0, TAU);
+    ctx.strokeStyle = 'rgba(255,255,255,0.85)';
+    ctx.lineWidth = 3;
+    ctx.stroke();
+  }
+
+  // 2. Void Eye: pupil-lock beam, tentacle sweep sector, shield / exposed reticle.
+  if (boss.action === 'pupil-lock' && d) {
+    const a = d.angle;
+    const len = 640;
+    const ex = boss.x + Math.cos(a) * len;
+    const ey = boss.y + Math.sin(a) * len;
+    ctx.strokeStyle = d.locked ? '#ffffff' : 'rgba(244, 114, 182, 0.85)';
+    ctx.lineWidth = d.locked ? 4 : 2.2;
+    if (!d.locked) ctx.setLineDash([12, 8]);
+    ctx.beginPath();
+    ctx.moveTo(boss.x, boss.y);
+    ctx.lineTo(ex, ey);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    // Fan boundary hint lines
+    ctx.strokeStyle = 'rgba(196, 181, 253, 0.5)';
+    ctx.lineWidth = 1.6;
+    for (const side of [-0.48, 0.48]) {
+      ctx.beginPath();
+      ctx.moveTo(boss.x, boss.y);
+      ctx.lineTo(boss.x + Math.cos(a + side) * 260, boss.y + Math.sin(a + side) * 260);
+      ctx.stroke();
+    }
+    ctx.strokeStyle = d.locked ? '#fde047' : '#f5f3ff';
+    for (let i = 0; i < 4; i++) {
+      const dist = 76 + i * 110 + ((t * 200) % 110);
+      drawChevron(ctx, boss.x + Math.cos(a) * dist, boss.y + Math.sin(a) * dist, a, 11, 2.5);
+    }
+  } else if ((boss.action === 'tentacle-sweep-warn' || boss.action === 'tentacle-sweep') && d) {
+    const minA = Math.min(d.startAngle, d.endAngle);
+    const maxA = Math.max(d.startAngle, d.endAngle);
+    ctx.fillStyle = boss.action === 'tentacle-sweep' ? 'rgba(232, 121, 249, 0.22)' : 'rgba(232, 121, 249, 0.12)';
+    ctx.beginPath();
+    ctx.moveTo(boss.x, boss.y);
+    ctx.arc(boss.x, boss.y, d.radius, minA, maxA);
+    ctx.closePath();
+    ctx.fill();
+    ctx.strokeStyle = '#f5d0fe';
+    ctx.lineWidth = 2.4;
+    ctx.setLineDash([10, 8]);
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    // Curved direction chevrons showing sweep direction
+    ctx.strokeStyle = '#ffffff';
+    const midR = d.radius * 0.72;
+    for (let k = 0; k < 3; k++) {
+      const u = 0.2 + k * 0.3;
+      const aa = d.startAngle + (d.endAngle - d.startAngle) * u;
+      const tang = aa + (d.dir >= 0 ? Math.PI / 2 : -Math.PI / 2);
+      drawChevron(ctx, boss.x + Math.cos(aa) * midR, boss.y + Math.sin(aa) * midR, tang, 11, 2.6);
+    }
+
+    if (boss.action === 'tentacle-sweep') {
+      // Active sweeping tentacle lance
+      const tipX = boss.x + Math.cos(d.curAngle) * d.radius;
+      const tipY = boss.y + Math.sin(d.curAngle) * d.radius;
+      ctx.strokeStyle = '#f0abfc';
+      ctx.lineWidth = 10;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(boss.x, boss.y);
+      ctx.lineTo(tipX, tipY);
+      ctx.stroke();
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 3.5;
+      ctx.stroke();
+    }
+  } else if (boss.action === 'exposed' || boss.action === 'overheat' || boss.action === 'bloom-breath') {
+    drawWeakReticle(ctx, boss.x, boss.y, boss.radius + 14, t, boss.action === 'overheat' ? '#fcd34d' : '#67e8f9');
+  }
+
+  // 3. Magma Beast: lava lob trajectories.
+  if (boss.action === 'lava-lob' && d && d.spots) {
+    ctx.strokeStyle = 'rgba(253, 224, 71, 0.75)';
+    ctx.lineWidth = 2;
+    ctx.setLineDash([8, 6]);
+    for (const s of d.spots) {
+      ctx.beginPath();
+      ctx.moveTo(boss.x, boss.y);
+      ctx.lineTo(s.x, s.y);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(s.x, s.y, 18, 0, TAU);
+      ctx.stroke();
+    }
+    ctx.setLineDash([]);
+  }
+
+  // 4. Abyss Mother: summon circles, push-wave preview, closing tentacle ring with safe gap arrows.
+  if (boss.action === 'summon' && d && d.points) {
+    ctx.strokeStyle = '#5eead4';
+    ctx.lineWidth = 2.4;
+    ctx.setLineDash([7, 6]);
+    for (const pt of d.points) {
+      ctx.beginPath();
+      ctx.arc(pt.x, pt.y, 24, 0, TAU);
+      ctx.stroke();
+      const a = Math.atan2(pt.y - boss.y, pt.x - boss.x);
+      drawChevron(ctx, pt.x - Math.cos(a) * 30, pt.y - Math.sin(a) * 30, a, 8, 2.2);
+    }
+    ctx.setLineDash([]);
+  } else if (boss.action === 'push-wave') {
+    const waveR = boss.radius + 20 + ((t * 140) % 90);
+    ctx.strokeStyle = '#99f6e4';
+    ctx.lineWidth = 2.6;
+    ctx.setLineDash([10, 8]);
+    ctx.beginPath();
+    ctx.arc(boss.x, boss.y, waveR, 0, TAU);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.strokeStyle = '#ffffff';
+    for (let i = 0; i < 8; i++) {
+      const a = (i / 8) * TAU;
+      drawChevron(ctx, boss.x + Math.cos(a) * (boss.radius + 26), boss.y + Math.sin(a) * (boss.radius + 26), a, 9, 2.4);
+    }
+  } else if ((boss.action === 'tentacle-ring-warn' || boss.action === 'tentacle-ring') && d) {
+    const isActive = boss.action === 'tentacle-ring';
+    const startDanger = d.gapAngle + d.gapHalf;
+    const endDanger = d.gapAngle + TAU - d.gapHalf;
+    // Danger arc (thick solid wall with teeth when active, dashed when warning)
+    ctx.strokeStyle = isActive ? '#fb7185' : 'rgba(251, 113, 133, 0.85)';
+    ctx.lineWidth = isActive ? 10 : 4;
+    if (!isActive) ctx.setLineDash([12, 8]);
+    ctx.beginPath();
+    ctx.arc(d.cx, d.cy, d.r, startDanger, endDanger);
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    // Inward spikes along danger arc to emphasize closing danger
+    ctx.strokeStyle = '#ffe4e6';
+    const dangerSpan = endDanger - startDanger;
+    const teeth = 10;
+    for (let k = 1; k < teeth; k++) {
+      const a = startDanger + (k / teeth) * dangerSpan;
+      drawChevron(ctx, d.cx + Math.cos(a) * (d.r - 4), d.cy + Math.sin(a) * (d.r - 4), a + Math.PI, 8, 2.2);
+    }
+
+    // Safe exit gap: clearly marked open arc + outward escape arrows!
+    ctx.strokeStyle = '#6ee7b7';
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.arc(d.cx, d.cy, d.r, d.gapAngle - d.gapHalf, d.gapAngle + d.gapHalf);
+    ctx.stroke();
+    for (const offset of [-0.18, 0.18]) {
+      const a = d.gapAngle + offset;
+      const rArrow = d.r + 6 + ((t * 50) % 24);
+      drawChevron(ctx, d.cx + Math.cos(a) * rArrow, d.cy + Math.sin(a) * rArrow, a, 11, 3);
+    }
+  }
+
+  // 5. Final Bloom: rotating petal vectors, gravity pull arrows, rift cast targets.
+  if ((boss.action === 'petal-warn' || boss.action === 'petal-barrage') && d) {
+    ctx.strokeStyle = boss.action === 'petal-barrage' ? 'rgba(253, 164, 175, 0.9)' : '#fda4af';
+    ctx.lineWidth = 2.2;
+    const armLen = boss.action === 'petal-warn' ? 140 : 105;
+    for (let i = 0; i < d.arms; i++) {
+      const a = d.spinAngle + (i / d.arms) * TAU;
+      ctx.beginPath();
+      ctx.moveTo(boss.x + Math.cos(a) * boss.radius, boss.y + Math.sin(a) * boss.radius);
+      ctx.lineTo(boss.x + Math.cos(a) * (boss.radius + armLen), boss.y + Math.sin(a) * (boss.radius + armLen));
+      ctx.stroke();
+      drawChevron(ctx, boss.x + Math.cos(a) * (boss.radius + armLen * 0.72),
+        boss.y + Math.sin(a) * (boss.radius + armLen * 0.72), a, 9, 2.4);
+    }
+  } else if ((boss.action === 'gravity-warn' || boss.action === 'gravity-pull') && d) {
+    const isActive = boss.action === 'gravity-pull';
+    ctx.strokeStyle = isActive ? '#fb7185' : 'rgba(253, 164, 175, 0.85)';
+    ctx.lineWidth = isActive ? 3 : 2.2;
+    ctx.setLineDash([12, 8]);
+    ctx.lineDashOffset = t * 48;
+    ctx.beginPath();
+    ctx.arc(boss.x, boss.y, d.radius, 0, TAU);
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    ctx.strokeStyle = '#ffe4e6';
+    const shift = (t * (isActive ? 150 : 75)) % 90;
+    for (let i = 0; i < 8; i++) {
+      const a = (i / 8) * TAU;
+      for (let ring = 0; ring < 2; ring++) {
+        const dist = d.radius - 24 - ring * 90 - shift;
+        if (dist > boss.radius + 24) {
+          drawChevron(ctx, boss.x + Math.cos(a) * dist, boss.y + Math.sin(a) * dist, a + Math.PI, 11, isActive ? 3 : 2.2);
+        }
+      }
+    }
+  } else if (boss.action === 'rift-cast' && d && d.spots) {
+    ctx.strokeStyle = '#f472b6';
+    ctx.lineWidth = 2.2;
+    ctx.setLineDash([8, 6]);
+    for (const s of d.spots) {
+      ctx.beginPath();
+      ctx.moveTo(boss.x, boss.y);
+      ctx.lineTo(s.x, s.y);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(s.x, s.y - 24); ctx.lineTo(s.x + 18, s.y);
+      ctx.lineTo(s.x, s.y + 24); ctx.lineTo(s.x - 18, s.y);
+      ctx.closePath();
+      ctx.stroke();
+    }
+    ctx.setLineDash([]);
+  }
+
+  ctx.restore();
 }

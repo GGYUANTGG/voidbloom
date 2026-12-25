@@ -6,7 +6,7 @@ import {
   drawRiggedPlayer, drawRiggedDrifter, drawRiggedDarter,
   drawRiggedSpitter, drawRiggedWeaver, drawRiggedBrute, drawRiggedBoss,
   DARTER_CYCLE, evalDarterAttack, lerp, angLerp,
-} from './rigged.js?v=20261225i';
+} from './rigged.js?v=20261225j';
 
 const canvas = document.getElementById('c');
 const ctx = canvas.getContext('2d');

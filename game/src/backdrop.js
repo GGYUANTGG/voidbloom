@@ -17,8 +17,8 @@
 // All static layers are pre-rendered into offscreen canvases keyed by
 // dimensions + biome + quality tier so per-frame cost stays minimal.
 
-import { Random } from './random.js?v=20261225i';
-import { backgroundImage } from './painted.js?v=20261225i';
+import { Random } from './random.js?v=20261225j';
+import { backgroundImage } from './painted.js?v=20261225j';
 
 const QUALITY_LEVELS = ['low', 'medium', 'high'];
 let currentQuality = 'high';
@@ -1768,7 +1768,7 @@ export function drawBackdrop(ctx, world, biome) {
   ctx.fillRect(-24, -24, width + 48, height + 48);
 
   const cached = getStaticLayer(width, height, biome, palette, quality);
-  const painting = backgroundImage();
+  const painting = backgroundImage(biome);
   if (painting) {
     // Painted nebula/planet backdrop, cover-fit with slow parallax drift,
     // tinted toward the biome so each region keeps its identity.
@@ -1778,13 +1778,7 @@ export function drawBackdrop(ctx, world, biome) {
     const dx = (width - dw) / 2 + (fxOff ? 0 : Math.sin(time * 0.03) * 10 + parallax.nx * 10);
     const dy = (height - dh) / 2 + (fxOff ? 0 : Math.cos(time * 0.024) * 7 + parallax.ny * 8);
     ctx.drawImage(painting, dx, dy, dw, dh);
-    ctx.save();
-    ctx.globalCompositeOperation = 'overlay';
-    ctx.globalAlpha = 0.35;
-    ctx.fillStyle = biome?.glow || '#8b5cf6';
-    ctx.fillRect(-24, -24, width + 48, height + 48);
-    ctx.restore();
-    ctx.fillStyle = 'rgba(4,2,14,0.34)';
+    ctx.fillStyle = 'rgba(4,2,14,0.30)';
     ctx.fillRect(-24, -24, width + 48, height + 48);
   } else if (cached && cached.canvas) {
     ctx.drawImage(cached.canvas, 0, 0);

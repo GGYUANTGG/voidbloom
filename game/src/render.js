@@ -2,12 +2,12 @@
 // hearts, lightning zaps, bullets, the brood, the Warden and the weather of
 // falling petals. Capped screen shake and damage number pop are applied here.
 
-import { sprites, PETAL_BY_BIOME } from './sprites.js?v=20261225i';
-import { drawPlayerBody, drawEnemyBody, drawBolt, drawDeathParts } from './art.js?v=20261225i';
-import { drawBackdrop, drawForeground } from './backdrop.js?v=20261225i';
-import { biomeForWave } from './world.js?v=20261225i';
-import { rng } from './random.js?v=20261225i';
-import { getSettings } from './settings.js?v=20261225i';
+import { sprites, PETAL_BY_BIOME } from './sprites.js?v=20261225j';
+import { drawPlayerBody, drawEnemyBody, drawBolt, drawDeathParts, drawHazards, drawBossTelegraphs } from './art.js?v=20261225j';
+import { drawBackdrop, drawForeground } from './backdrop.js?v=20261225j';
+import { biomeForWave } from './world.js?v=20261225j';
+import { rng } from './random.js?v=20261225j';
+import { getSettings } from './settings.js?v=20261225j';
 
 const SHAKE_CAP = 14;
 
@@ -69,6 +69,8 @@ export function drawWorld(ctx, world) {
     drawSprite(ctx, petalSprite, petal.x, petal.y, petal.size, 0.5, petal.rotation);
   }
 
+  drawHazards(ctx, world);
+
   for (const shard of world.shards) {
     const pulse = 1 + Math.sin(world.time * 6 + shard.x) * 0.15;
     drawSprite(ctx, shard.big ? sprites.shardBig : sprites.shard, shard.x, shard.y, (shard.big ? 30 : 21) * pulse, 0.95);
@@ -101,36 +103,7 @@ export function drawWorld(ctx, world) {
   for (const bullet of world.enemyBullets) drawBolt(ctx, bullet, false, world.time);
   for (const bullet of world.bullets) drawBolt(ctx, bullet, true, world.time);
 
-  if (world.boss && world.boss.telegraph > 0) {
-    const boss = world.boss;
-    const a = boss.chargeAngle, len = 190, half = boss.radius * 0.95;
-    const px = -Math.sin(a), py = Math.cos(a);
-    const ex = boss.x + Math.cos(a) * len, ey = boss.y + Math.sin(a) * len;
-    ctx.save();
-    ctx.fillStyle = 'rgba(251, 113, 133, 0.16)';
-    ctx.beginPath();
-    ctx.moveTo(boss.x + px * half, boss.y + py * half);
-    ctx.lineTo(ex + px * half, ey + py * half);
-    ctx.lineTo(ex - px * half, ey - py * half);
-    ctx.lineTo(boss.x - px * half, boss.y - py * half);
-    ctx.closePath(); ctx.fill();
-    ctx.strokeStyle = 'rgba(255, 220, 230, 0.9)'; ctx.lineWidth = 2.5;
-    ctx.setLineDash([14, 10]); ctx.stroke(); ctx.setLineDash([]);
-    // chevrons marching toward impact point
-    ctx.strokeStyle = 'rgba(255,255,255,0.95)'; ctx.lineWidth = 4;
-    for (let i = 0; i < 3; i++) {
-      const d = 70 + i * 80 + ((world.time * 260) % 80);
-      const cx = boss.x + Math.cos(a) * d, cy = boss.y + Math.sin(a) * d;
-      ctx.beginPath();
-      ctx.moveTo(cx - Math.cos(a) * 16 + px * 22, cy - Math.sin(a) * 16 + py * 22);
-      ctx.lineTo(cx + Math.cos(a) * 14, cy + Math.sin(a) * 14);
-      ctx.lineTo(cx - Math.cos(a) * 16 - px * 22, cy - Math.sin(a) * 16 - py * 22);
-      ctx.stroke();
-    }
-    ctx.beginPath(); ctx.arc(ex, ey, half, 0, Math.PI * 2);
-    ctx.strokeStyle = 'rgba(255,255,255,0.8)'; ctx.lineWidth = 3; ctx.stroke();
-    ctx.restore();
-  }
+  drawBossTelegraphs(ctx, world);
   // Hurt direction indicator: arc segment on the side damage came from
   if (world.hurtTimer > 0 && !world.player.dead) {
     const p = world.player;

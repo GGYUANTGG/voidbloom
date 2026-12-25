@@ -3,9 +3,9 @@
 // bullet flight, bullet trails, directional hit sparks, crit feedback,
 // brute/boss hitstop (30-50ms) and scaled/capped screen shake live here.
 
-import { rng } from './random.js?v=20261225i';
-import { damageEnemy } from './enemies.js?v=20261225i';
-import { sound } from './audio.js?v=20261225i';
+import { rng } from './random.js?v=20261225j';
+import { damageEnemy } from './enemies.js?v=20261225j';
+import { sound } from './audio.js?v=20261225j';
 
 export const WEAPONS = {
   pulse: { name: 'Pulse Blaster', color: '#fde68a', maxLevel: 5 },
