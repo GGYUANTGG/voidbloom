@@ -2,12 +2,12 @@
 // weapon the Warden already carries, a school ability, a fusion, or a capped
 // passive boon. The draft always offers three distinct cards.
 
-import { rng } from './random.js?v=20261225r';
-import { WEAPONS, giveWeapon } from './weapons.js?v=20261225r';
+import { rng } from './random.js?v=20261225s';
+import { WEAPONS, giveWeapon } from './weapons.js?v=20261225s';
 import {
   ABILITIES, FUSIONS, SCHOOLS,
   applyAbility, applyFusion, availableFusions, fusionHintForAbility, healPlayer,
-} from './builds.js?v=20261225r';
+} from './builds.js?v=20261225s';
 
 export const PASSIVE_CAPS = {
   speedBonus: 0.85,
@@ -18,19 +18,19 @@ export const PASSIVE_CAPS = {
 export const PASSIVES = {
   swift: {
     name: 'Swift Petals',
-    describe: () => '+12% move speed',
+    describe: () => '跑得更快，拉开包围圈',
     canPick: (p) => (p.speedBonus || 0) < PASSIVE_CAPS.speedBonus - 0.001,
     apply: (p) => { p.speedBonus = Math.min(PASSIVE_CAPS.speedBonus, (p.speedBonus || 0) + 0.12); },
   },
   magnet: {
     name: 'Moon Magnet',
-    describe: () => '+45 pickup range',
+    describe: () => '光晶隔老远就飞过来',
     canPick: (p) => (p.magnetBonus || 0) < 270,
     apply: (p) => { p.magnetBonus = Math.min(270, (p.magnetBonus || 0) + 45); },
   },
   thorns: {
     name: 'Ironbark Armour',
-    describe: () => '+2 armour, +15 max health',
+    describe: () => '更抗打，还回一口血',
     canPick: (p) => (p.armor || 0) < PASSIVE_CAPS.armor,
     apply: (p) => {
       p.armor = Math.min(PASSIVE_CAPS.armor, (p.armor || 0) + 2);
@@ -40,25 +40,25 @@ export const PASSIVES = {
   },
   regen: {
     name: 'Dawn Sap',
-    describe: () => 'Regenerate +0.8 health/s',
+    describe: () => '伤口自己慢慢长好',
     canPick: (p) => (p.regenBonus || 0) < 6.4,
     apply: (p) => { p.regenBonus = Math.min(6.4, (p.regenBonus || 0) + 0.8); },
   },
   power: {
     name: 'Sun Concentration',
-    describe: () => '+12% all damage',
+    describe: () => '所有武器打得更疼',
     canPick: () => true,
     apply: (p) => { p.damageBonus += 0.12; },
   },
   crit: {
     name: 'Thorn Instinct',
-    describe: () => '+8% critical chance',
+    describe: () => '更容易打出暴击',
     canPick: (p) => (p.critChance || 0) < PASSIVE_CAPS.critChance - 0.001,
     apply: (p) => { p.critChance = Math.min(PASSIVE_CAPS.critChance, (p.critChance || 0) + 0.08); },
   },
   vitality: {
     name: 'Deep Roots',
-    describe: () => '+25 max health and heal 25',
+    describe: () => '血条变长并立刻回血',
     canPick: () => true,
     apply: (p) => { p.maxHp += 25; healPlayer(p, 25); },
   },

@@ -17,8 +17,8 @@ export const TUTORIAL_STEPS = [
   },
   {
     id: 'dash',
-    zh: '冲刺：按 Shift / 空格 或 双击左屏无敌冲刺',
-    en: 'Dash: Press Shift / Space or double-tap left to dash',
+    zh: '冲刺：按 Shift / 空格，或点右下冲刺按钮',
+    en: 'Dash: Shift / Space, or the dash button',
   },
   {
     id: 'levelup',
@@ -27,7 +27,7 @@ export const TUTORIAL_STEPS = [
   },
   {
     id: 'overload',
-    zh: '过载绽放：击杀/擦弹充能满 100% 后按 Q 清弹爆发',
+    zh: '过载绽放：充能满后按 Q 或点绽放按钮清弹爆发',
     en: 'Overload: Fill bloom bar via kills/grazes, then press Q',
   },
 ];

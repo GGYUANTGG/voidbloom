@@ -2,17 +2,17 @@
 // spawning, kills and their rewards, experience shards, hearts, collisions
 // and the win/lose edges of a run. Rendering and input live elsewhere.
 
-import { RUN, ARENA, STORAGE_KEY, isBossWave, enemyHpScale, biomeForWave, biomeIndexForWave } from './config.js?v=20261225r';
+import { RUN, ARENA, STORAGE_KEY, isBossWave, enemyHpScale, biomeForWave, biomeIndexForWave } from './config.js?v=20261225s';
 export { isBossWave, enemyHpScale, biomeForWave, biomeIndexForWave };
-import { ParticleField } from './particles.js?v=20261225r';
-import { createPlayer, updatePlayer, damagePlayer, playerMagnet } from './player.js?v=20261225r';
-import { spawnEnemy, spawnBoss, updateEnemies, damageEnemy } from './enemies.js?v=20261225r';
-import { updateWeapons, updateBullets, giveWeapon, COMBAT_FEEL } from './weapons.js?v=20261225r';
-import { rng } from './random.js?v=20261225r';
-import { sound } from './audio.js?v=20261225r';
-import { updateBuild, SCHOOLS, FUSIONS, evolutionStage, EVOLUTION_NAMES, healPlayer } from './builds.js?v=20261225r';
-import { recordRun, CODEX_ENEMIES } from './meta.js?v=20261225r';
-import { createTutorialState, updateTutorial } from './tutorial.js?v=20261225r';
+import { ParticleField } from './particles.js?v=20261225s';
+import { createPlayer, updatePlayer, damagePlayer, playerMagnet } from './player.js?v=20261225s';
+import { spawnEnemy, spawnBoss, updateEnemies, damageEnemy } from './enemies.js?v=20261225s';
+import { updateWeapons, updateBullets, giveWeapon, COMBAT_FEEL } from './weapons.js?v=20261225s';
+import { rng } from './random.js?v=20261225s';
+import { sound } from './audio.js?v=20261225s';
+import { updateBuild, SCHOOLS, FUSIONS, evolutionStage, EVOLUTION_NAMES, healPlayer } from './builds.js?v=20261225s';
+import { recordRun, CODEX_ENEMIES } from './meta.js?v=20261225s';
+import { createTutorialState, updateTutorial } from './tutorial.js?v=20261225s';
 
 const ENEMY_NAMES = Object.fromEntries(CODEX_ENEMIES.map(([id, name]) => [id, name]));
 const BOSS_NAMES = {
@@ -495,7 +495,7 @@ export function startRun(world, options = {}) {
     }
   }
 
-  world.tutorial = options.skipTutorial ? null : createTutorialState(world);
+  world.tutorial = (options.skipTutorial || mode === 'practice') ? null : createTutorialState(world);
   world.state = 'playing';
   beginWave(world, startWave);
 }

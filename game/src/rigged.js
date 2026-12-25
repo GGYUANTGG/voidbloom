@@ -3,9 +3,9 @@
 // and counter-rotate on their own pivots, jellyfish tentacles are smooth tapered
 // verlet splines tucked under a feathered bell, armor plates hinge and breathe.
 // Whole-image translation/rotation only places the rig; it is not the motion.
-import { sprite, spriteWhite } from './painted.js?v=20261225r';
-import { getSettings } from './settings.js?v=20261225r';
-import { evolutionStage, dominantSchool, SCHOOLS } from './builds.js?v=20261225r';
+import { sprite, spriteWhite } from './painted.js?v=20261225s';
+import { getSettings } from './settings.js?v=20261225s';
+import { evolutionStage, dominantSchool, SCHOOLS } from './builds.js?v=20261225s';
 
 const TAU = Math.PI * 2;
 export const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -150,13 +150,13 @@ export function evalDarterAttack(cycleT) {
     const squash = lerp(1.22, 0.77, Math.min(1, u * 1.7)) + 0.11 * Math.max(0, u - 0.52);
     return {
       phase: 'brake', u,
-      plateTarget: lerp(-0.22, 0.58, flare),
-      platePush: 0.08 * flare,
+      plateTarget: lerp(-0.22, 0.40, flare),
+      platePush: 0.042 * flare,
       stretchTarget: squash,
       bodyPull: 0.09 * over,
-      tipSlide: 0.095 * over,
-      tailSlide: 0.07 * over,
-      wingShiftX: 0.085 * over,
+      tipSlide: 0.045 * over,
+      tailSlide: 0.035 * over,
+      wingShiftX: 0.04 * over,
       tremor: 0,
     };
   }
@@ -165,8 +165,8 @@ export function evalDarterAttack(cycleT) {
   const settle = Math.sin(u * Math.PI * 2) * 0.035 * (1 - u);
   return {
     phase: 'recover', u,
-    plateTarget: lerp(0.58, 0.12, e),
-    platePush: lerp(0.08, 0.015, e),
+    plateTarget: lerp(0.40, 0.12, e),
+    platePush: lerp(0.042, 0.015, e),
     stretchTarget: lerp(0.84, 1.0, e) + settle,
     bodyPull: 0,
     tipSlide: lerp(0.02, 0, e),
@@ -231,6 +231,19 @@ function stepHit(rig, e, dt, opts) {
 
 function applyHitTransform(ctx, hit, angle, size) {
   if (!hit.active) return;
+  // Direction indicator: bright arc on the side the hit came from
+  // (angle points along knockback, so source is angle+PI), fading with squash.
+  const strength = Math.min(1, Math.abs(hit.scaleAlong - 1) * 2.2 + Math.abs(hit.offset));
+  if (strength > 0.08) {
+    ctx.save();
+    ctx.strokeStyle = `rgba(255, 214, 120, ${0.85 * strength})`;
+    ctx.lineWidth = Math.max(2, size * 0.045);
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.arc(0, 0, size * 0.58, angle + Math.PI - 0.62, angle + Math.PI + 0.62);
+    ctx.stroke();
+    ctx.restore();
+  }
   ctx.translate(Math.cos(angle) * hit.offset * size, Math.sin(angle) * hit.offset * size);
   ctx.rotate(angle);
   ctx.scale(hit.scaleAlong, hit.scalePerp);
@@ -687,7 +700,7 @@ function trackVelocity(rig, e, dt) {
   const decel = (rig.prevSpeed - speed) / sdt;
   if (decel > 280 && rig.prevSpeed > 55) {
     const dirX = Math.cos(rig.heading), dirY = Math.sin(rig.heading);
-    const kick = clamp(decel * 0.025, 0, 26);
+    const kick = clamp(decel * 0.04, 0, 40);
     rig.lagSpringX.kick(dirX * kick);
     rig.lagSpringY.kick(dirY * kick);
     rig.brakeOver.kick(clamp(decel * 0.0022, 0, 1.8));
@@ -764,8 +777,8 @@ export function drawRiggedPlayer(ctx, world, p, dt, opts = {}) {
   const shardPositions = [];
   for (let i = 0; i < rig.shards.length; i++) {
     const s = rig.shards[i];
-    if (dt > 0) s.angle += dt * s.speed * (dashing ? 2.5 : 1);
-    const r = s.radius.step(dashing ? 0.52 : 1.0, dt) * size * s.rMul;
+    if (dt > 0) s.angle += dt * s.speed * (dashing ? 1.15 : 1);
+    const r = s.radius.step(dashing ? 0.74 : 1.0, dt) * size * s.rMul;
     const localX = Math.cos(s.angle) * r;
     const localY = Math.sin(s.angle) * r * s.ecc;
     const ct = Math.cos(s.tilt), st = Math.sin(s.tilt);
@@ -1082,6 +1095,10 @@ export function drawRiggedDrifter(ctx, world, e, dt, opts = {}) {
     ctx.drawImage(atlas.organ, -size * 0.28, -size * 0.24, size * 0.56, size * 0.48);
     ctx.restore();
     // 3. Feathered bell dome smoothly overlapping all tentacle roots.
+    ctx.fillStyle = 'rgba(88, 44, 160, 0.55)';
+    ctx.beginPath();
+    ctx.ellipse(0, size * 0.16, size * 0.46, size * 0.16, 0, 0, TAU);
+    ctx.fill();
     ctx.drawImage(atlas.bell, -size * 0.54, -size * 0.48, size * 1.08, size * 0.74);
   } else {
     crop(ctx, img, 0.28, 0.12, 0.44, 0.34,
@@ -1182,6 +1199,22 @@ export function drawRiggedDarter(ctx, world, e, dt, opts = {}) {
   const turnShear = clamp(rig.angVel * 0.08, -0.32, 0.32);
 
   const atlas = getDarterAtlas(img);
+  // Dash speed streaks so the lunge segment reads at a glance.
+  if (nextPhase === 'dash') {
+    ctx.save();
+    ctx.translate(e.x, e.y);
+    ctx.rotate(heading);
+    ctx.strokeStyle = 'rgba(255, 120, 140, 0.55)';
+    ctx.lineCap = 'round';
+    for (let i = -2; i <= 2; i++) {
+      ctx.lineWidth = Math.max(1.2, size * 0.02);
+      ctx.beginPath();
+      ctx.moveTo(-size * 0.35, i * size * 0.11);
+      ctx.lineTo(-size * (0.75 + (2 - Math.abs(i)) * 0.14), i * size * 0.13);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
   ctx.save();
   ctx.translate(e.x, e.y);
   applyHitTransform(ctx, hit, rig.hitAngle, size);
@@ -1287,6 +1320,11 @@ export function drawRiggedSpitter(ctx, world, e, dt, opts = {}) {
   ctx.translate(e.x, e.y);
   applyHitTransform(ctx, hit, rig.hitAngle, size);
   ctx.rotate(rot);
+  // Backing body so gaps between sac/jaw/tendril slices never show background.
+  ctx.save();
+  ctx.globalAlpha = 0.9;
+  ctx.drawImage(img, -w * 0.46, -size * 0.5, w * 0.92, size);
+  ctx.restore();
 
   // 1. Articulated outer venom tendrils (left & right organic fringes, NOT the skull!).
   for (const side of [-1, 1]) {
@@ -1917,7 +1955,7 @@ function drawBossVoidEye(ctx, world, e, rig, img, spriteName, size, dt, hit, opt
     const a1 = ((i + 1) / 8) * TAU;
     const writhe = Math.sin(rig.t * (sweeping ? 5.2 : 2.1) + i * 1.4 + rig.phase) * (sweeping ? 0.12 : 0.055);
     const push = (tentacleFlare - 0.35) * size * 0.075 + Math.sin(rig.t * 2.8 + i * 2.1) * size * 0.015;
-    sectorAspect(ctx, img, w, h, a0 - 0.03, a1 + 0.03, 0.44, 1.06, writhe, push);
+    sectorAspect(ctx, img, w, h, a0 - 0.10, a1 + 0.10, 0.44, 1.06, writhe, push);
   }
 
   // 2. Eye socket background + tracked cosmic iris & slit pupil inside eye oval.
@@ -2067,7 +2105,7 @@ function drawBossMagmaBeast(ctx, world, e, rig, img, spriteName, size, dt, hit, 
     const plateJitter = overheating ? Math.sin(rig.t * 16 + i * 1.7) * 0.022 : 0;
     const plateTilt = Math.sin(rig.t * 1.9 + i * 1.1 + rig.phase) * 0.016 + plateJitter;
     const push = plateOpen * size + (overheating ? Math.sin(rig.t * 10 + i) * size * 0.012 : 0);
-    sectorAspect(ctx, img, w, h, a0 - 0.012, a1 + 0.012, 0.22, 1.08, plateTilt, push);
+    sectorAspect(ctx, img, w, h, a0 - 0.09, a1 + 0.09, 0.22, 1.08, plateTilt, push);
   }
 
   // 3. Central molten reactor core (spins faster as heat climbs, flares on overheat).
@@ -2254,16 +2292,22 @@ function drawBossFinalBloom(ctx, world, e, rig, img, spriteName, size, dt, hit, 
   ctx.translate(e.x, e.y);
   applyHitTransform(ctx, hit, rig.hitAngle, size);
 
+  // Backing disc: full sprite dimmed under the petal sectors so gaps
+  // between slices show dark body, never background through slits.
+  ctx.save();
+  ctx.globalAlpha = 0.92;
+  ctx.drawImage(img, -w * 0.5, -h * 0.5, w, h);
+  ctx.restore();
   const outerSpeed = barraging ? 0.52 : (phase === 3 ? 0.30 : 0.14);
   for (let i = 0; i < 10; i++) {
     const a = (i / 10) * TAU;
     const wave = Math.sin(rig.t * 1.6 + i * 0.8 + rig.phase) * 0.045;
-    sectorAspect(ctx, img, w, h, a - TAU / 20 - 0.02, a + TAU / 20 + 0.02, 0.48, 1.03,
+    sectorAspect(ctx, img, w, h, a - TAU / 20 - 0.10, a + TAU / 20 + 0.10, 0.48, 1.03,
       rig.t * outerSpeed + rig.phase + wave, (open - 0.35) * size * 0.12);
   }
   for (let i = 0; i < 7; i++) {
     const a = (i / 7) * TAU;
-    sectorAspect(ctx, img, w * 0.92, h * 0.92, a - TAU / 14 - 0.02, a + TAU / 14 + 0.02, 0.24, 0.58,
+    sectorAspect(ctx, img, w * 0.92, h * 0.92, a - TAU / 14 - 0.10, a + TAU / 14 + 0.10, 0.24, 0.58,
       -rig.t * (barraging ? 0.65 : 0.42) - rig.phase + Math.sin(rig.t * 2.2 + i + rig.phase) * 0.055,
       (open - 0.35) * size * 0.06);
   }

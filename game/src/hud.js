@@ -2,12 +2,12 @@
 // the dash cooldown, carried weapons and the wave banner. Drawn on canvas so
 // screenshots show the full game, chrome and all.
 
-import { WEAPONS } from './weapons.js?v=20261225r';
-import { biomeForWave } from './config.js?v=20261225r';
-import { ICON_COLOR, drawIcon, traceCutRect, traceCutDiamond } from './icons.js?v=20261225r';
-import { SCHOOLS } from './builds.js?v=20261225r';
-import { TUTORIAL_STEPS, currentTutorialStep } from './tutorial.js?v=20261225r';
-import { getSettings } from './settings.js?v=20261225r';
+import { WEAPONS } from './weapons.js?v=20261225s';
+import { biomeForWave } from './config.js?v=20261225s';
+import { ICON_COLOR, drawIcon, traceCutRect, traceCutDiamond } from './icons.js?v=20261225s';
+import { SCHOOLS } from './builds.js?v=20261225s';
+import { TUTORIAL_STEPS, currentTutorialStep } from './tutorial.js?v=20261225s';
+import { getSettings } from './settings.js?v=20261225s';
 
 // Angled crystal-frame bar: slanted ends, dark glass track, gradient fill
 // with segment ticks, bright leading edge. No plain rectangles.
@@ -278,10 +278,10 @@ export function drawHud(ctx, world) {
     ctx.textAlign = 'center';
     ctx.font = '900 44px system-ui, sans-serif';
     ctx.fillStyle = ICON_COLOR;
-    ctx.fillText(world.banner.text, width / 2, height * 0.3);
+    ctx.fillText(world.banner.text, width / 2, world.boss ? height * 0.42 : height * 0.3);
     ctx.font = '600 17px system-ui, sans-serif';
     ctx.fillStyle = biome.petal;
-    ctx.fillText(world.banner.sub, width / 2, height * 0.3 + 30);
+    ctx.fillText(world.banner.sub, width / 2, (world.boss ? height * 0.42 : height * 0.3) + 30);
     ctx.globalAlpha = 1;
   }
 

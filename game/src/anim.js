@@ -6,12 +6,12 @@ import {
   drawRiggedPlayer, drawRiggedDrifter, drawRiggedDarter,
   drawRiggedSpitter, drawRiggedWeaver, drawRiggedBrute, drawRiggedBoss,
   DARTER_CYCLE, evalDarterAttack, lerp, angLerp,
-} from './rigged.js?v=20261225r';
+} from './rigged.js?v=20261225s';
 
 const canvas = document.getElementById('c');
 // Keep the loading overlay until painted sprites arrive (or 10s pass),
 // so reviewers never stare at an unexplained grey rectangle.
-import('./painted.js?v=20261225r').then((m) => {
+import('./painted.js?v=20261225s').then((m) => {
   const t0 = Date.now();
   const poll = setInterval(() => {
     if (m.assetsReady || Date.now() - t0 > 10000) {
@@ -239,7 +239,7 @@ function frame(now) {
     const cfg = LAYOUT[name];
     const home = isAll ? cfg.home : [640, 355];
     const scaleMul = isAll ? cfg.allScale : cfg.soloScale;
-    const localScale = (state.zoom / 1.6) * scaleMul;
+    const localScale = (isAll ? 1 : state.zoom / 1.6) * scaleMul; // all-mode fixed layout, zoom applies solo
 
     const localDt = isAll ? dt * e.timeScale : dt;
     const localT = isAll ? state.t * e.timeScale + e.phaseOffset : state.t;

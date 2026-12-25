@@ -3,10 +3,10 @@
 // with multi-phase state machines, entrance telegraphs, output windows, and
 // global cooldown gating so high-danger attacks never stack unfairly.
 
-import { rng } from './random.js?v=20261225r';
-import { sound } from './audio.js?v=20261225r';
-import { biomeIndexForWave, BOSS_BY_BIOME, BOSS_BY_WAVE } from './config.js?v=20261225r';
-import { damagePlayer } from './player.js?v=20261225r';
+import { rng } from './random.js?v=20261225s';
+import { sound } from './audio.js?v=20261225s';
+import { biomeIndexForWave, BOSS_BY_BIOME, BOSS_BY_WAVE } from './config.js?v=20261225s';
+import { damagePlayer } from './player.js?v=20261225s';
 
 export const BOSS_SPECS = {
   'void-eye': {
@@ -130,7 +130,7 @@ export function spawnBoss(world, forcedKind = null) {
     bossKind,
     bossName: spec.name,
     x: Math.max(90, Math.min(world.arenaW - 90, world.player?.x ?? world.arenaW / 2)),
-    y: Math.max(90, Math.min(world.arenaH - 90, (world.player?.y ?? world.arenaH / 2) - 300)),
+    y: Math.max((world.camY || 0) + 190, Math.min((world.camY || 0) + (world.height || 720) - 130, (world.player?.y ?? world.arenaH / 2) - 300)),
     vx: 0, vy: 0,
     hp,
     maxHp: hp,
