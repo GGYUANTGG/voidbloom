@@ -2,15 +2,15 @@
 // the dash cooldown, carried weapons and the wave banner. Drawn on canvas so
 // screenshots show the full game, chrome and all.
 
-import { WEAPONS } from './weapons.js?v=20261226g';
-import { biomeForWave } from './config.js?v=20261226g';
-import { ICON_COLOR, drawIcon, traceCutRect, traceCutDiamond } from './icons.js?v=20261226g';
-import { SCHOOLS } from './builds.js?v=20261226g';
-import { TUTORIAL_STEPS, currentTutorialStep, wrapTutorialText } from './tutorial.js?v=20261226g';
-import { getSettings } from './settings.js?v=20261226g';
-import { computeTouchLayout } from './input.js?v=20261226g';
-import { L } from './i18n.js?v=20261226g';
-import { resonanceThreshold, resonanceWindow, RESONANCE_COOLDOWN } from './resonance.js?v=20261226g';
+import { WEAPONS } from './weapons.js?v=20261226h';
+import { biomeForWave } from './config.js?v=20261226h';
+import { ICON_COLOR, drawIcon, traceCutRect, traceCutDiamond } from './icons.js?v=20261226h';
+import { SCHOOLS } from './builds.js?v=20261226h';
+import { TUTORIAL_STEPS, currentTutorialStep, wrapTutorialText } from './tutorial.js?v=20261226h';
+import { getSettings } from './settings.js?v=20261226h';
+import { computeTouchLayout } from './input.js?v=20261226h';
+import { L } from './i18n.js?v=20261226h';
+import { resonanceThreshold, resonanceWindow, RESONANCE_COOLDOWN } from './resonance.js?v=20261226h';
 
 // Bar fill gradients are vertical and bars sit at fixed y/h per layout, so
 // cache by geometry+color instead of allocating ~4 gradients per frame.

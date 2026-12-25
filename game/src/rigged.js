@@ -3,10 +3,10 @@
 // and counter-rotate on their own pivots, jellyfish tentacles are smooth tapered
 // verlet splines tucked under a feathered bell, armor plates hinge and breathe.
 // Whole-image translation/rotation only places the rig; it is not the motion.
-import { sprite, spriteWhite } from './painted.js?v=20261226g';
-import { getSettings } from './settings.js?v=20261226g';
-import { evolutionStage, dominantSchool, SCHOOLS } from './builds.js?v=20261226g';
-import { MASS_TIER } from './config.js?v=20261226g';
+import { sprite, spriteWhite } from './painted.js?v=20261226h';
+import { getSettings } from './settings.js?v=20261226h';
+import { evolutionStage, dominantSchool, SCHOOLS } from './builds.js?v=20261226h';
+import { MASS_TIER } from './config.js?v=20261226h';
 export { MASS_TIER };
 
 const TAU = Math.PI * 2;
@@ -38,6 +38,57 @@ export class Spring {
     return this.x;
   }
   kick(impulse) { this.v += impulse; }
+}
+
+// Per-rig angular velocity spring: integrates an angular velocity that springs
+// smoothly toward a target speed (plus optional body-turn coupling), giving
+// heavy boss layers genuine rotational inertia without velocity jumps.
+export class AngularVelSpring {
+  constructor(angle = 0, initVel = 0, stiffness = 24, damping = 7.2) {
+    this.angle = angle;
+    this.vel = new Spring(initVel, stiffness, damping);
+  }
+  step(targetVel, dt) {
+    if (dt <= 0) return this.angle;
+    const sdt = Math.min(dt, 0.04);
+    const omega = this.vel.step(targetVel, sdt);
+    this.angle += omega * sdt;
+    return this.angle;
+  }
+}
+
+export function stepRigRotation(rig, key, targetSpeed, phaseOffset, dt, stiffness = 24, damping = 7.2, turnCoupling = -0.12) {
+  const freqMul = rig.freqMul ?? 1;
+  const coupledVel = targetSpeed * freqMul + clamp(rig.angVel || 0, -4, 4) * turnCoupling;
+  if (!rig.rotSprings) rig.rotSprings = Object.create(null);
+  let sp = rig.rotSprings[key];
+  if (!sp) {
+    const initAngle = (rig.t || 0) * targetSpeed + phaseOffset;
+    sp = new AngularVelSpring(initAngle, targetSpeed * freqMul, stiffness, damping);
+    rig.rotSprings[key] = sp;
+    return sp.angle;
+  }
+  return sp.step(coupledVel, dt);
+}
+
+// Dedicated open-aperture springs per rig consumer so player kicks and boss
+// state transitions never cross-contaminate stiffness, damping, or velocity.
+const OPEN_SPRING_SPECS = {
+  player: [0.5, 72, 8.5],
+  'void-eye': [0.35, 44, 7.4],
+  'abyss-mother': [1.0, 56, 9.2],
+  'final-bloom': [0.35, 34, 7.2],
+};
+
+export function getOpenSpring(rig, key) {
+  if (!rig.openSprings) rig.openSprings = Object.create(null);
+  let sp = rig.openSprings[key];
+  if (!sp) {
+    const spec = OPEN_SPRING_SPECS[key] || OPEN_SPRING_SPECS.player;
+    sp = new Spring(spec[0], spec[1], spec[2]);
+    rig.openSprings[key] = sp;
+  }
+  return sp;
 }
 
 export class Chain {
@@ -214,7 +265,21 @@ export function massTier(e, fallbackKind = null) {
 }
 const HIT_AMP = [1.12, 1.0, 0.62, 0.34];
 const TURN_RATE = [10.5, 7.5, 4.2, 2.3];
+const TURN_RATE_KIND = {
+  drifter: 4.8,
+};
 const LAG_MUL = [1.1, 1.0, 0.65, 0.38];
+
+export function turnRateFor(e, fallbackKind = null) {
+  const kind = e?.kind || e?.bossKind || fallbackKind;
+  if (kind && TURN_RATE_KIND[kind] !== undefined) return TURN_RATE_KIND[kind];
+  return TURN_RATE[massTier(e, fallbackKind)];
+}
+
+// Layered hit response delays: outer reacts immediately, inner follows ~0.04s
+// later, core ~0.08s later so impacts ripple inward instead of moving rigidly.
+export const HIT_LAYER_DELAY = { outer: 0, inner: 0.04, core: 0.08 };
+const HIT_MAX_DELAY = HIT_LAYER_DELAY.core;
 
 export function evalHitSquash(hitTimer, amp = 1) {
   const r = evalHitSquashRaw(hitTimer);
@@ -225,6 +290,68 @@ export function evalHitSquash(hitTimer, amp = 1) {
     scalePerp: 1 + (r.scalePerp - 1) * amp,
     offset: r.offset * amp,
   };
+}
+
+function evalHitOffsetRaw(hitTimer) {
+  if (hitTimer < 0 || hitTimer >= HIT_DURATION) return 0;
+  if (hitTimer < 0.07) {
+    const u = hitTimer / 0.07;
+    return 0.18 * (1 - (1 - u) * (1 - u));
+  }
+  if (hitTimer < 0.19) {
+    const u = (hitTimer - 0.07) / 0.12;
+    return lerp(0.18, 0.16, u * u * (3 - 2 * u));
+  }
+  if (hitTimer < 0.33) {
+    const u = (hitTimer - 0.19) / 0.14;
+    return lerp(0.16, -0.04, u * u * (3 - 2 * u));
+  }
+  const u = (hitTimer - 0.33) / (HIT_DURATION - 0.33);
+  return -0.04 * Math.pow(1 - u, 1.8) * Math.cos(u * Math.PI * 1.5);
+}
+
+// Pure delayed squash evaluation for multi-layer hit ripple: evaluates at
+// (hitTimer - delay) and exposes deltaOffset relative to the immediate (delay=0)
+// transform along hitAngle.
+export function evalDelayedHitSquash(hitTimer, delay = 0, amp = 1) {
+  if (hitTimer < 0) {
+    return { active: false, scaleAlong: 1, scalePerp: 1, offset: 0, deltaOffset: 0 };
+  }
+  const d = Math.max(0, delay);
+  const delayed = evalHitSquash(hitTimer - d, amp);
+  if (d === 0) {
+    return { ...delayed, deltaOffset: 0 };
+  }
+  const base = evalHitSquash(hitTimer, amp);
+  return {
+    active: delayed.active || base.active,
+    scaleAlong: delayed.scaleAlong,
+    scalePerp: delayed.scalePerp,
+    offset: delayed.offset,
+    deltaOffset: delayed.offset - base.offset,
+  };
+}
+
+const _hitLayerOff = { outerX: 0, outerY: 0, innerX: 0, innerY: 0, coreX: 0, coreY: 0 };
+function computeHitLayerOffsets(rig, size, amp, gain = 0.6) {
+  const t = rig.hitTimer;
+  if (t < 0 || t >= HIT_DURATION + HIT_MAX_DELAY) {
+    _hitLayerOff.outerX = 0; _hitLayerOff.outerY = 0;
+    _hitLayerOff.innerX = 0; _hitLayerOff.innerY = 0;
+    _hitLayerOff.coreX = 0; _hitLayerOff.coreY = 0;
+    return _hitLayerOff;
+  }
+  const baseOff = evalHitOffsetRaw(t) * amp;
+  const innerDelta = (evalHitOffsetRaw(t - HIT_LAYER_DELAY.inner) * amp - baseOff) * gain * size;
+  const coreDelta = (evalHitOffsetRaw(t - HIT_LAYER_DELAY.core) * amp - baseOff) * gain * size;
+  const c = Math.cos(rig.hitAngle), s = Math.sin(rig.hitAngle);
+  _hitLayerOff.outerX = 0;
+  _hitLayerOff.outerY = 0;
+  _hitLayerOff.innerX = c * innerDelta;
+  _hitLayerOff.innerY = s * innerDelta;
+  _hitLayerOff.coreX = c * coreDelta;
+  _hitLayerOff.coreY = s * coreDelta;
+  return _hitLayerOff;
 }
 
 function evalHitSquashRaw(hitTimer) {
@@ -282,15 +409,17 @@ function stepHit(rig, e, dt, opts, fallbackKind = null) {
     // High-frequency hits must not pin the timeline at peak squash:
     // retrigger during compress/hold only refreshes angle; during rebound
     // it re-enters at hold, never back to zero.
-    if (rig.hitTimer < 0) rig.hitTimer = 0;
+    if (rig.hitTimer < 0 || rig.hitTimer >= HIT_DURATION) rig.hitTimer = 0;
     else if (rig.hitTimer >= 0.19) rig.hitTimer = 0.07;
     const knock = Math.hypot(e.knockX || 0, e.knockY || 0);
     rig.hitAngle = opts.hitAngle ?? e.hitAngle ?? (knock > 1 ? Math.atan2(e.knockY, e.knockX) : rig.heading + Math.PI);
   } else if (rig.hitTimer >= 0 && dt > 0) {
     rig.hitTimer += dt;
-    if (rig.hitTimer >= HIT_DURATION) rig.hitTimer = -1;
+    if (rig.hitTimer >= HIT_DURATION + HIT_MAX_DELAY) rig.hitTimer = -1;
   }
-  return evalHitSquash(rig.hitTimer, HIT_AMP[massTier(e, fallbackKind)]);
+  const amp = HIT_AMP[massTier(e, fallbackKind)];
+  rig.hitAmp = amp;
+  return evalHitSquash(rig.hitTimer, amp);
 }
 
 function applyHitTransform(ctx, hit, angle, size, arcBoost = 1) {
@@ -915,6 +1044,7 @@ export function rigState(entity) {
       { speed: 0.86, ecc: 0.92, tilt: -0.8, rMul: 0.62, k: 44, c: 6.0, sizeMul: 0.28 },
       { speed: 1.24, ecc: 0.85, tilt: 0.15, rMul: 0.69, k: 30, c: 4.9, sizeMul: 0.32 },
     ];
+    const playerOpen = new Spring(0.5, 72, 8.5);
     entity._rig = {
       t: h3 * 17.3 + det * 6,
       phase: randPhase,
@@ -925,12 +1055,15 @@ export function rigState(entity) {
       lastX: entity.x, lastY: entity.y,
       vx: 0, vy: 0, speed: 0, prevSpeed: 0, peakSpeed: 0, wasStopping: false,
       lagX: 0, lagY: 0,
+      bossLagX: 0, bossLagY: 0,
       lagSpringX: new Spring(0, 46, 4.9),
       lagSpringY: new Spring(0, 46, 4.9),
       organX: new Spring(0, 26, 2.8),
       organY: new Spring(0, 26, 2.8),
       heading: 0, angVel: 0, accelStretch: 0,
-      open: new Spring(0.5, 72, 8.5),
+      open: playerOpen,
+      openSprings: { player: playerOpen },
+      rotSprings: null,
       corePulse: new Spring(1, 125, 11),
       coreDilate: new Spring(1, 72, 10.5),
       coreDilateTarget: 1,
@@ -953,7 +1086,8 @@ export function rigState(entity) {
       brakeOver: new Spring(0, 95, 7.2),
       darterPhase: 'idle',
       darterCycleT: randPhase,
-      hitTimer: -1, hitAngle: 0, lastFlash: 0,
+      darterPrevHeading: undefined, darterAngVel: 0,
+      hitTimer: -1, hitAngle: 0, hitAmp: 1, lastFlash: 0,
     };
   }
   return entity._rig;
@@ -1008,7 +1142,7 @@ function trackVelocity(rig, e, dt, fallbackKind = null) {
 
   const prevHeading = rig.heading;
   if (speed > 20) {
-    rig.heading = angLerp(rig.heading, Math.atan2(rig.vy, rig.vx), 1 - Math.exp(-sdt * TURN_RATE[tier]));
+    rig.heading = angLerp(rig.heading, Math.atan2(rig.vy, rig.vx), 1 - Math.exp(-sdt * turnRateFor(e, fallbackKind)));
   }
   rig.angVel = lerp(rig.angVel, angDiff(prevHeading, rig.heading) / sdt, 0.35);
   // Acceleration stretch: body elongates along heading when speeding up,
@@ -1084,6 +1218,30 @@ export function petalAimResponse(diff) {
   };
 }
 
+// Pure helper: push shard spring target outward from player clear-zone based
+// on current spring offset so spring state stays continuous (zero pop when
+// clear ends). Caller can pass a scratch `out` object to avoid allocation.
+const _shardTarget = { x: 0, y: 0 };
+export function shardAvoidanceTarget(px, py, sx, sy, targetX, targetY, size, clear, fallbackAngle = 0, out = { x: 0, y: 0 }) {
+  out.x = targetX;
+  out.y = targetY;
+  if (!(clear > 0)) return out;
+  const ox = sx - px, oy = sy - py;
+  const od = Math.hypot(ox, oy);
+  const minOff = size * (0.64 + 0.18 * clear);
+  const tox = targetX - px, toy = targetY - py;
+  const tod = Math.hypot(tox, toy);
+  if (od < minOff || tod < minOff) {
+    const ang = od > 1e-4 ? Math.atan2(oy, ox) : (tod > 1e-4 ? Math.atan2(toy, tox) : fallbackAngle);
+    const deficit = Math.max(0, minOff - od);
+    const desiredDist = Math.max(tod, minOff + deficit * 0.55);
+    const blend = Math.min(1, clear * 1.6);
+    out.x = lerp(targetX, px + Math.cos(ang) * desiredDist, blend);
+    out.y = lerp(targetY, py + Math.sin(ang) * desiredDist, blend);
+  }
+  return out;
+}
+
 export function drawRiggedPlayer(ctx, world, p, dt, opts = {}) {
   const img = sprite('player');
   if (!img) return false;
@@ -1104,7 +1262,8 @@ export function drawRiggedPlayer(ctx, world, p, dt, opts = {}) {
     const maxStep = dt * 2.6;
     rig.openTargetSm += clamp(openTargetRaw - rig.openTargetSm, -maxStep, maxStep);
   }
-  const open = rig.open.step(rig.openTargetSm, dt);
+  const openSpring = getOpenSpring(rig, 'player');
+  const open = openSpring.step(rig.openTargetSm, dt);
   rig.corePulse.step(1 + Math.sin(rig.t * 3.0 + rig.phase) * 0.065, dt);
 
   // Sustained-fire hold: rises within ~2 frames of firing starting (and
@@ -1129,7 +1288,7 @@ export function drawRiggedPlayer(ctx, world, p, dt, opts = {}) {
     rig.recoilDirX = Math.cos(aim);
     rig.recoilDirY = Math.sin(aim);
     rig.corePulse.kick(-2.4);
-    rig.open.kick(1.4);
+    openSpring.kick(1.4);
     // Kick closest 3 petals around aim angle asymmetrically. Petal i's world
     // angle is (i/8)*TAU + outerRotBase, and outerRotBase includes rig.phase
     // -- omitting it (the old bug) kicked petals rotated `phase` away from aim.
@@ -1168,7 +1327,7 @@ export function drawRiggedPlayer(ctx, world, p, dt, opts = {}) {
   // World-space spring-lag independent floating shards (drawn behind body).
   ctx.save();
   if (opts.alpha !== undefined) ctx.globalAlpha = opts.alpha;
-  const shardPositions = [];
+  const clear = clamp((Math.abs(rig.accelStretch) - 0.03) / 0.17, 0, 1) * (dashing ? 0.3 : 1);
   for (let i = 0; i < rig.shards.length; i++) {
     const s = rig.shards[i];
     if (dt > 0) s.angle += dt * s.speed * (dashing ? 1.15 : 1);
@@ -1183,8 +1342,9 @@ export function drawRiggedPlayer(ctx, world, p, dt, opts = {}) {
       s.wy.x = targetY; s.wy.v = 0;
       s.inited = true;
     }
-    let wx = s.wx.step(targetX, dt);
-    let wy = s.wy.step(targetY, dt);
+    const adj = shardAvoidanceTarget(p.x, p.y, s.wx.x, s.wy.x, targetX, targetY, size, clear, s.angle, _shardTarget);
+    let wx = s.wx.step(adj.x, dt);
+    let wy = s.wy.step(adj.y, dt);
     if (dashing) {
       // Soft cohesion: ease draw position toward the cap instead of hard-
       // clamping spring state (which popped shards back when dash ended).
@@ -1197,26 +1357,12 @@ export function drawRiggedPlayer(ctx, world, p, dt, opts = {}) {
         wy = p.y + oy / od * soft;
       }
     }
-    let drawX = wx, drawY = wy;
-    const clear = clamp((Math.abs(rig.accelStretch) - 0.03) / 0.17, 0, 1) * (dashing ? 0.3 : 1);
-    if (clear > 0) {
-      const ox = drawX - p.x, oy = drawY - p.y;
-      const od = Math.hypot(ox, oy);
-      const minOff = size * (0.64 + 0.18 * clear);
-      if (od < minOff) {
-        const pushDist = lerp(od, minOff, Math.min(1, clear * 1.6));
-        const ang = od > 1e-4 ? Math.atan2(oy, ox) : s.angle;
-        drawX = p.x + Math.cos(ang) * pushDist;
-        drawY = p.y + Math.sin(ang) * pushDist;
-      }
-    }
-    shardPositions.push({ wx: drawX, wy: drawY, s });
     ctx.save();
-    ctx.translate(drawX, drawY);
+    ctx.translate(wx, wy);
     const spin = s.angle + rig.t * (0.45 + i * 0.16);
     sector(ctx, img, size * s.sizeMul, -0.48, 0.48, 0.28, 1.0, spin, 0);
     ctx.restore();
-    if (opts.skeleton) dot(ctx, drawX, drawY, '#7df9ff');
+    if (opts.skeleton) dot(ctx, wx, wy, '#7df9ff');
   }
   ctx.restore();
 
@@ -1253,12 +1399,13 @@ export function drawRiggedPlayer(ctx, world, p, dt, opts = {}) {
   const lagScale = lagMag > lagCap ? lagCap / lagMag : 1;
   const lagX = rig.lagX * lagScale;
   const lagY = rig.lagY * lagScale;
+  const hl = computeHitLayerOffsets(rig, size, rig.hitAmp, 0.55);
 
   // Feathered body underlay: gaps between petal layers show body tone,
   // never a dark seam or background crescent (all states incl. dash/hit).
-  drawFeatheredDisc(ctx, img, size, size, lagX * 0.54, lagY * 0.54, 0.86, { alpha: 0.94, feather: 0.68 });
+  drawFeatheredDisc(ctx, img, size, size, lagX * 0.54 + hl.innerX * 0.5, lagY * 0.54 + hl.innerY * 0.5, 0.86, { alpha: 0.94, feather: 0.68 });
 
-  // Outer 8 petals: slow clockwise rotation + inertia lag + recoil flare.
+  // Outer 8 petals: slow clockwise rotation + inertia lag + recoil flare (immediate hit response).
   const outerRotBase = rig.t * 0.18 + rig.phase;
   for (let i = 0; i < 8; i++) {
     const a = (i / 8) * TAU;
@@ -1270,7 +1417,7 @@ export function drawRiggedPlayer(ctx, world, p, dt, opts = {}) {
     const push = (open - 0.46) * size * 0.12 - rv * size * 0.095
       + fireHold * size * (aimResp.flare * 0.055 - aimResp.tuck * 0.042);
     ctx.save();
-    ctx.translate(lagX * 0.78, lagY * 0.78);
+    ctx.translate(lagX * 0.78 + hl.outerX, lagY * 0.78 + hl.outerY);
     sector(ctx, img, size, a - TAU / 16 - 0.035, a + TAU / 16 + 0.035, 0.48, 1.03,
       outerRotBase + wave + rig.petalRecoil[i].dir * rv * 0.09
       + fireHold * aimResp.splay * 0.11, push);
@@ -1283,7 +1430,7 @@ export function drawRiggedPlayer(ctx, world, p, dt, opts = {}) {
 
   // Subtle dark ring separator so counter-rotating inner petals read sharply even with FX off.
   ctx.save();
-  ctx.translate(lagX * 0.50, lagY * 0.50);
+  ctx.translate(lagX * 0.50 + hl.innerX, lagY * 0.50 + hl.innerY);
   ctx.strokeStyle = 'rgba(6, 22, 42, 0.45)';
   ctx.lineWidth = Math.max(1.2, size * 0.022);
   ctx.beginPath();
@@ -1291,7 +1438,7 @@ export function drawRiggedPlayer(ctx, world, p, dt, opts = {}) {
   ctx.stroke();
   ctx.restore();
 
-  // Inner 8 petals: CLEARLY visible faster counter-rotation (-0.88 rad/s vs +0.18 outer).
+  // Inner 8 petals: CLEARLY visible faster counter-rotation (-0.88 rad/s vs +0.18 outer) + 0.04s delayed hit shift.
   const innerRotBase = -rig.t * 0.88 - rig.phase * 1.3;
   const innerBreathe = Math.sin(rig.t * 2.5 + rig.phase + Math.PI) * size * 0.022;
   for (let i = 0; i < 8; i++) {
@@ -1304,7 +1451,7 @@ export function drawRiggedPlayer(ctx, world, p, dt, opts = {}) {
     const push = (open - 0.46) * size * 0.055 + innerBreathe - rig.recoilVal * size * 0.04
       + fireHold * size * (aimResp.flare * 0.032 - aimResp.tuck * 0.026);
     ctx.save();
-    ctx.translate(lagX * 0.44, lagY * 0.44);
+    ctx.translate(lagX * 0.44 + hl.innerX, lagY * 0.44 + hl.innerY);
     sector(ctx, img, size * 0.94, a - TAU / 16 - 0.02, a + TAU / 16 + 0.02, 0.24, 0.60,
       innerRotBase + wave + fireHold * aimResp.splay * 0.07, push);
     ctx.restore();
@@ -1314,19 +1461,19 @@ export function drawRiggedPlayer(ctx, world, p, dt, opts = {}) {
     }
   }
 
-  // Compact circular-clipped energy core (doesn't cover inner petals; pulses + mechanical aperture).
+  // Compact circular-clipped energy core (doesn't cover inner petals; pulses + mechanical aperture + 0.08s delayed hit shift).
   const coreScale = Math.max(rig.corePulse.x * (1 - rig.recoilVal * 0.14), dashing ? 1.14 : 0.98);
   // Same-tone filled disc under the core crop so the center can never read
   // as a black hole when shards/petals contract during a dash.
   ctx.save();
-  ctx.translate(lagX * 0.20, lagY * 0.20);
+  ctx.translate(lagX * 0.20 + hl.coreX, lagY * 0.20 + hl.coreY);
   fillUnitRadial(ctx, unitRadial(ctx, 'player-core', GRAD_STOPS.playerCore), size * 0.17);
   ctx.restore();
-  circleCrop(ctx, img, size, 0.31, lagX * 0.20, lagY * 0.20, coreScale, rig.t * 0.65);
+  circleCrop(ctx, img, size, 0.31, lagX * 0.20 + hl.coreX, lagY * 0.20 + hl.coreY, coreScale, rig.t * 0.65);
 
   // Aim emitter petal: extends forward on fire and snaps back cleanly.
   ctx.save();
-  ctx.translate(lagX * 0.58, lagY * 0.58);
+  ctx.translate(lagX * 0.58 + hl.outerX, lagY * 0.58 + hl.outerY);
   ctx.rotate(aim);
   const emitterPush = (opts.firing ? size * 0.035 : 0) - rig.recoilVal * size * 0.085;
   sector(ctx, img, size * 1.02, -0.28, 0.28, 0.54, 1.02, 0, emitterPush);
@@ -1605,6 +1752,23 @@ export function drawRiggedDrifter(ctx, world, e, dt, opts = {}) {
   return true;
 }
 
+// Derive darter angular velocity from its actual rendered heading frame-to-frame
+// so locked charge/dash/brake headings never inherit stale velocity-derived spin.
+export function stepDarterAngVel(rig, heading, dt) {
+  if (rig.darterPrevHeading === undefined) {
+    rig.darterPrevHeading = heading;
+    rig.darterAngVel = 0;
+    return 0;
+  }
+  if (dt > 0) {
+    const sdt = Math.min(dt, 0.05);
+    const instAngVel = clamp(angDiff(rig.darterPrevHeading, heading) / sdt, -14, 14);
+    rig.darterAngVel = lerp(rig.darterAngVel || 0, instAngVel, 1 - Math.exp(-sdt * 22));
+    rig.darterPrevHeading = heading;
+  }
+  return rig.darterAngVel || 0;
+}
+
 // ---------- Darter: red crystal predator ----------
 export function drawRiggedDarter(ctx, world, e, dt, opts = {}) {
   const img = sprite('darter');
@@ -1709,7 +1873,8 @@ export function drawRiggedDarter(ctx, world, e, dt, opts = {}) {
   const hx = Math.cos(heading), hy = Math.sin(heading);
   const localLagX = rig.lagX * hx + rig.lagY * hy;
   const localLagY = -rig.lagX * hy + rig.lagY * hx;
-  const turnShear = clamp(rig.angVel * 0.08, -0.32, 0.32);
+  const darterAngVel = stepDarterAngVel(rig, heading, dt);
+  const turnShear = clamp(darterAngVel * 0.08, -0.32, 0.32);
 
   const atlas = getDarterAtlas(img);
   // Dash speed streaks so the lunge segment reads at a glance.
@@ -2454,20 +2619,85 @@ const BOSS_SPRITES = {
   'final-bloom': 'boss',
 };
 
-// Size-normalized layered boss lag (reused scratch, zero per-frame allocation):
-// scales inertia lag with boss size so outer (1.00) / inner (0.58) / core (0.22)
-// move relative by several px at cruise and more on stop without opening seams.
-const _bossLag = { x: 0, y: 0 };
-function computeBossLag(rig, size) {
-  const scale = size / 40;
-  const lx = rig.lagX * scale;
-  const ly = rig.lagY * scale;
-  const mag = Math.hypot(lx, ly);
+// Pure soft-saturating boss lag curve: boosts small cruise lag so outer-core
+// relative motion reads clearly at cruise while smoothly approaching cap via
+// tanh (never hard-clipping).
+export function bossLagCurve(mag, size) {
+  if (!(mag > 0) || !(size > 0)) return 0;
   const cap = size * 0.07;
-  const s = mag > cap ? cap / mag : 1;
-  _bossLag.x = lx * s;
-  _bossLag.y = ly * s;
+  const u = (mag * (size / 40)) / cap;
+  const uEff = u * (1 + 1.8 / (1 + u * 2.0));
+  return cap * Math.tanh(uEff);
+}
+
+// Size-normalized layered boss lag (reused scratch, zero per-frame allocation):
+// soft-saturates target via bossLagCurve and applies a dt-aware radial rate
+// limit in boss pixels (<= ~1.85px/frame at 60Hz for size ~250, scaled by size
+// and dt) stored on rig.
+const _bossLag = { x: 0, y: 0 };
+export function computeBossLag(rig, size, dt = 0) {
+  const lx = rig.lagX || 0;
+  const ly = rig.lagY || 0;
+  const mag = Math.hypot(lx, ly);
+  const targetMag = bossLagCurve(mag, size);
+  const targetX = mag > 1e-6 ? (lx / mag) * targetMag : 0;
+  const targetY = mag > 1e-6 ? (ly / mag) * targetMag : 0;
+  if (rig.bossLagX === undefined) {
+    rig.bossLagX = 0;
+    rig.bossLagY = 0;
+  }
+  if (dt > 0) {
+    const sdt = Math.min(dt, 0.05);
+    const maxStep = (size / 250) * 1.85 * (sdt * 60);
+    const dx = targetX - rig.bossLagX;
+    const dy = targetY - rig.bossLagY;
+    const d = Math.hypot(dx, dy);
+    if (d > maxStep && d > 1e-6) {
+      rig.bossLagX += (dx / d) * maxStep;
+      rig.bossLagY += (dy / d) * maxStep;
+    } else {
+      rig.bossLagX = targetX;
+      rig.bossLagY = targetY;
+    }
+  }
+  _bossLag.x = rig.bossLagX;
+  _bossLag.y = rig.bossLagY;
   return _bossLag;
+}
+
+// Smoothed + rate-limited sight offset for final-bloom core so look flips
+// glide cleanly instead of jumping ~11px in one frame.
+const _bloomSight = { x: 0, y: 0 };
+export function stepBloomSight(rig, targetLook, size, dt) {
+  const targetLX = Math.cos(targetLook);
+  const targetLY = Math.sin(targetLook);
+  if (rig.bloomLookX === undefined) {
+    rig.bloomLookX = targetLX;
+    rig.bloomLookY = targetLY;
+    rig.bloomSightX = targetLX * size * 0.04;
+    rig.bloomSightY = targetLY * size * 0.04;
+  } else if (dt > 0) {
+    const sdt = Math.min(dt, 0.05);
+    const blend = 1 - Math.exp(-sdt * 6.5);
+    rig.bloomLookX = lerp(rig.bloomLookX, targetLX, blend);
+    rig.bloomLookY = lerp(rig.bloomLookY, targetLY, blend);
+    const tX = rig.bloomLookX * size * 0.04;
+    const tY = rig.bloomLookY * size * 0.04;
+    const maxStep = (size / 250) * 1.45 * (sdt * 60);
+    const dx = tX - rig.bloomSightX;
+    const dy = tY - rig.bloomSightY;
+    const d = Math.hypot(dx, dy);
+    if (d > maxStep && d > 1e-6) {
+      rig.bloomSightX += (dx / d) * maxStep;
+      rig.bloomSightY += (dy / d) * maxStep;
+    } else {
+      rig.bloomSightX = tX;
+      rig.bloomSightY = tY;
+    }
+  }
+  _bloomSight.x = rig.bloomSightX;
+  _bloomSight.y = rig.bloomSightY;
+  return _bloomSight;
 }
 
 function drawBossVoidEye(ctx, world, e, rig, img, spriteName, size, dt, hit, opts) {
@@ -2541,9 +2771,10 @@ function drawBossVoidEye(ctx, world, e, rig, img, spriteName, size, dt, hit, opt
     drawTaperedTentacle(ctx, chain.nodes, size * 0.030, tendrilLayers);
   });
 
-  const bl = computeBossLag(rig, size);
-  const blOuterX = bl.x, blOuterY = bl.y;
-  const blInnerX = bl.x * 0.58, blInnerY = bl.y * 0.58;
+  const bl = computeBossLag(rig, size, dt);
+  const hl = computeHitLayerOffsets(rig, size, rig.hitAmp, 0.65);
+  const blOuterX = bl.x + hl.outerX, blOuterY = bl.y + hl.outerY;
+  const blInnerX = bl.x * 0.58 + hl.innerX, blInnerY = bl.y * 0.58 + hl.innerY;
 
   ctx.save();
   ctx.translate(e.x, e.y);
@@ -2554,7 +2785,7 @@ function drawBossVoidEye(ctx, world, e, rig, img, spriteName, size, dt, hit, opt
   drawFeatheredDisc(ctx, img, w, h, blInnerX, blInnerY, 1.0, { alpha: 0.8, feather: 0.42, overlap: true });
 
   // 1. 8 articulated painted outer tentacles (outer layer lag 1.00).
-  const tentacleFlare = rig.open.step(sweeping ? 0.85 : exposed ? 0.72 : 0.35 + (phase - 1) * 0.18, dt);
+  const tentacleFlare = getOpenSpring(rig, 'void-eye').step(sweeping ? 0.85 : exposed ? 0.72 : 0.35 + (phase - 1) * 0.18, dt);
   ctx.save();
   ctx.translate(blOuterX, blOuterY);
   for (let i = 0; i < 8; i++) {
@@ -2578,8 +2809,8 @@ function drawBossVoidEye(ctx, world, e, rig, img, spriteName, size, dt, hit, opt
   ctx.fillStyle = '#090314';
   ctx.fillRect(-eyeRx - 2, -eyeRy - 2, eyeRx * 2 + 4, eyeRy * 2 + 4);
 
-  const trackX = clamp(rig.eyeLookX * w * 0.068 - bl.x * 0.36, -eyeRx * 0.42, eyeRx * 0.42);
-  const trackY = clamp(rig.eyeLookY * h * 0.062 - bl.y * 0.36, -eyeRy * 0.42, eyeRy * 0.42);
+  const trackX = clamp(rig.eyeLookX * w * 0.068 - bl.x * 0.36 + (hl.coreX - hl.innerX), -eyeRx * 0.42, eyeRx * 0.42);
+  const trackY = clamp(rig.eyeLookY * h * 0.062 - bl.y * 0.36 + (hl.coreY - hl.innerY), -eyeRy * 0.42, eyeRy * 0.42);
   const irisScale = locking ? 1.12 : exposed ? 1.18 : 1.02 + Math.sin(rig.t * 3.1 + rig.phase) * 0.03;
   ctx.save();
   ctx.translate(trackX, trackY);
@@ -2681,10 +2912,11 @@ function drawBossMagmaBeast(ctx, world, e, rig, img, spriteName, size, dt, hit, 
     : 0.018 + heatFrac * 0.048 + Math.sin(rig.t * 2.4 + rig.phase) * 0.014;
   const plateOpen = rig.plate.step(plateTarget, dt);
 
-  const bl = computeBossLag(rig, size);
-  const blOuterX = bl.x, blOuterY = bl.y;
-  const blInnerX = bl.x * 0.58, blInnerY = bl.y * 0.58;
-  const blCoreX = bl.x * 0.22, blCoreY = bl.y * 0.22;
+  const bl = computeBossLag(rig, size, dt);
+  const hl = computeHitLayerOffsets(rig, size, rig.hitAmp, 0.65);
+  const blOuterX = bl.x + hl.outerX, blOuterY = bl.y + hl.outerY;
+  const blInnerX = bl.x * 0.58 + hl.innerX, blInnerY = bl.y * 0.58 + hl.innerY;
+  const blCoreX = bl.x * 0.22 + hl.coreX, blCoreY = bl.y * 0.22 + hl.coreY;
 
   ctx.save();
   ctx.translate(e.x, e.y);
@@ -2742,8 +2974,9 @@ function drawBossMagmaBeast(ctx, world, e, rig, img, spriteName, size, dt, hit, 
   }
   ctx.restore();
 
-  // 3. Central molten reactor core (core lag 0.22; spins faster as heat climbs, flares on overheat).
-  const coreSpin = rig.t * (overheating ? 2.2 : 0.35 + heatFrac * 0.9);
+  // 3. Central molten reactor core (core lag 0.22; angular velocity spring with turn coupling).
+  const coreTargetSpeed = overheating ? 2.2 : 0.35 + heatFrac * 0.9;
+  const coreSpin = stepRigRotation(rig, 'magmaCore', coreTargetSpeed, 0, dt, 26, 7.6, -0.12);
   const coreScale = overheating
     ? 1.16 + Math.sin(rig.t * 12) * 0.08
     : 1.0 + heatFrac * 0.09 + Math.sin(rig.t * 3.8 + rig.phase) * 0.03;
@@ -2786,7 +3019,7 @@ function drawBossAbyssMother(ctx, world, e, rig, img, spriteName, size, dt, hit,
     : ringing ? 1.18
     : recovering ? 0.90
     : 1.0 + Math.sin(rig.t * 2.4 + rig.phase) * 0.05;
-  const orificeScale = rig.open.step(orificeTarget, dt);
+  const orificeScale = getOpenSpring(rig, 'abyss-mother').step(orificeTarget, dt);
 
   // World-space bioluminescent trailing abyssal tendrils.
   if (!rig.chains || rig.chainsKind !== 'abyss-mother') {
@@ -2815,10 +3048,11 @@ function drawBossAbyssMother(ctx, world, e, rig, img, spriteName, size, dt, hit,
     drawTaperedTentacle(ctx, chain.nodes, size * 0.026, abyssLayers);
   });
 
-  const bl = computeBossLag(rig, size);
-  const blOuterX = bl.x, blOuterY = bl.y;
-  const blInnerX = bl.x * 0.58, blInnerY = bl.y * 0.58;
-  const blCoreX = bl.x * 0.22, blCoreY = bl.y * 0.22;
+  const bl = computeBossLag(rig, size, dt);
+  const hl = computeHitLayerOffsets(rig, size, rig.hitAmp, 0.65);
+  const blOuterX = bl.x + hl.outerX, blOuterY = bl.y + hl.outerY;
+  const blInnerX = bl.x * 0.58 + hl.innerX, blInnerY = bl.y * 0.58 + hl.innerY;
+  const blCoreX = bl.x * 0.22 + hl.coreX, blCoreY = bl.y * 0.22 + hl.coreY;
 
   ctx.save();
   ctx.translate(e.x, e.y);
@@ -2904,7 +3138,7 @@ function drawBossFinalBloom(ctx, world, e, rig, img, spriteName, size, dt, hit, 
     : breathing ? 0.92
     : barraging ? 0.78
     : 0.35 + (phase - 1) * 0.26 + Math.sin(rig.t * 1.15 + rig.phase) * 0.07;
-  const open = rig.open.step(openTarget, dt);
+  const open = getOpenSpring(rig, 'final-bloom').step(openTarget, dt);
 
   // Tendril chains in world space so they trail organically behind the bloom.
   if (!rig.chains || rig.chainsKind !== 'final-bloom') {
@@ -2929,10 +3163,11 @@ function drawBossFinalBloom(ctx, world, e, rig, img, spriteName, size, dt, hit, 
     drawTaperedTentacle(ctx, chain.nodes, size * 0.028, tendrilLayers);
   });
 
-  const bl = computeBossLag(rig, size);
-  const blOuterX = bl.x, blOuterY = bl.y;
-  const blInnerX = bl.x * 0.58, blInnerY = bl.y * 0.58;
-  const blCoreX = bl.x * 0.22, blCoreY = bl.y * 0.22;
+  const bl = computeBossLag(rig, size, dt);
+  const hl = computeHitLayerOffsets(rig, size, rig.hitAmp, 0.65);
+  const blOuterX = bl.x + hl.outerX, blOuterY = bl.y + hl.outerY;
+  const blInnerX = bl.x * 0.58 + hl.innerX, blInnerY = bl.y * 0.58 + hl.innerY;
+  const blCoreX = bl.x * 0.22 + hl.coreX, blCoreY = bl.y * 0.22 + hl.coreY;
 
   ctx.save();
   ctx.translate(e.x, e.y);
@@ -2942,21 +3177,24 @@ function drawBossFinalBloom(ctx, world, e, rig, img, spriteName, size, dt, hit, 
   // and 5-piece core (0.22) shift cleanly relative to each other with zero seam/crescent.
   drawFeatheredDisc(ctx, img, w, h, blInnerX, blInnerY, 0.98, { alpha: 0.8, feather: 0.4, overlap: true });
   const outerSpeed = barraging ? 0.52 : (phase === 3 ? 0.30 : 0.14);
+  const outerBaseRot = stepRigRotation(rig, 'bloomOuter', outerSpeed, rig.phase, dt, 20, 6.8, -0.14);
   ctx.save();
   ctx.translate(blOuterX, blOuterY);
   for (let i = 0; i < 10; i++) {
     const a = (i / 10) * TAU;
     const wave = Math.sin(rig.t * 1.6 + i * 0.8 + rig.phase) * 0.045;
     sectorAspect(ctx, img, w, h, a - TAU / 20 - 0.10, a + TAU / 20 + 0.10, 0.32, 1.03,
-      rig.t * outerSpeed + rig.phase + wave, (open - 0.35) * size * 0.12);
+      outerBaseRot + wave, (open - 0.35) * size * 0.12);
   }
   ctx.restore();
+  const innerSpeed = -(barraging ? 0.65 : 0.42);
+  const innerBaseRot = stepRigRotation(rig, 'bloomInner', innerSpeed, -rig.phase, dt, 26, 7.6, 0.12);
   ctx.save();
   ctx.translate(blInnerX, blInnerY);
   for (let i = 0; i < 7; i++) {
     const a = (i / 7) * TAU;
     sectorAspect(ctx, img, w * 0.92, h * 0.92, a - TAU / 14 - 0.10, a + TAU / 14 + 0.10, 0.15, 0.62,
-      -rig.t * (barraging ? 0.65 : 0.42) - rig.phase + Math.sin(rig.t * 2.2 + i + rig.phase) * 0.055,
+      innerBaseRot + Math.sin(rig.t * 2.2 + i + rig.phase) * 0.055,
       (open - 0.35) * size * 0.06);
   }
   ctx.restore();
@@ -2965,6 +3203,7 @@ function drawBossFinalBloom(ctx, world, e, rig, img, spriteName, size, dt, hit, 
   // feathered source for zero circular seam) + smooth rate-limited/spring dilation.
   const look = world && world.player
     ? Math.atan2(world.player.y - e.y, world.player.x - e.x) : 0;
+  const sight = stepBloomSight(rig, look, size, dt);
   const bossAttacking = (e.fireTimer !== undefined && e.fireTimer < 0.5)
     || e.telegraph > 0
     || e.action === 'petal-warn' || e.action === 'gravity-warn' || e.action === 'rift-cast';
@@ -2975,11 +3214,11 @@ function drawBossFinalBloom(ctx, world, e, rig, img, spriteName, size, dt, hit, 
   }
   const dilate = clamp(rig.coreDilate.step(rig.coreDilateTarget, dt), 0.92, 1.28);
   const coreImg = featheredSprite(img, 0.44, 0, 0, 0.26) || img;
-  const coreCx = blCoreX + Math.cos(look) * size * 0.04;
-  const coreCy = blCoreY + Math.sin(look) * size * 0.04;
+  const coreCx = blCoreX + sight.x;
+  const coreCy = blCoreY + sight.y;
   ctx.save();
   ctx.translate(coreCx, coreCy);
-  const coreBaseRot = rig.t * 0.16 + rig.phase * 0.5;
+  const coreBaseRot = stepRigRotation(rig, 'bloomCore', 0.16, rig.phase * 0.5, dt, 30, 8.2, -0.08);
   for (let i = 0; i < 5; i++) {
     const a = (i / 5) * TAU;
     const pPhase = rig.phase + i * 1.256637 + (i % 2) * 0.65;

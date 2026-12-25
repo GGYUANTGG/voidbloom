@@ -2,19 +2,19 @@
 // spawning, kills and their rewards, experience shards, hearts, collisions
 // and the win/lose edges of a run. Rendering and input live elsewhere.
 
-import { RUN, ARENA, STORAGE_KEY, isBossWave, enemyHpScale, biomeForWave, biomeIndexForWave, xpNextForLevel } from './config.js?v=20261226g';
-import { resonanceThreshold, addResonanceKind, updateResonance, resetResonance } from './resonance.js?v=20261226g';
+import { RUN, ARENA, STORAGE_KEY, isBossWave, enemyHpScale, biomeForWave, biomeIndexForWave, xpNextForLevel } from './config.js?v=20261226h';
+import { resonanceThreshold, addResonanceKind, updateResonance, resetResonance } from './resonance.js?v=20261226h';
 export { isBossWave, enemyHpScale, biomeForWave, biomeIndexForWave };
-import { ParticleField } from './particles.js?v=20261226g';
-import { createPlayer, updatePlayer, damagePlayer, playerMagnet } from './player.js?v=20261226g';
-import { spawnEnemy, spawnBoss, updateEnemies, damageEnemy } from './enemies.js?v=20261226g';
-import { updateWeapons, updateBullets, giveWeapon, COMBAT_FEEL } from './weapons.js?v=20261226g';
-import { rng } from './random.js?v=20261226g';
-import { sound } from './audio.js?v=20261226g';
-import { updateBuild, SCHOOLS, FUSIONS, evolutionStage, EVOLUTION_NAMES, healPlayer } from './builds.js?v=20261226g';
-import { recordRun, CODEX_ENEMIES } from './meta.js?v=20261226g';
-import { createTutorialState, updateTutorial } from './tutorial.js?v=20261226g';
-import { L } from './i18n.js?v=20261226g';
+import { ParticleField } from './particles.js?v=20261226h';
+import { createPlayer, updatePlayer, damagePlayer, playerMagnet } from './player.js?v=20261226h';
+import { spawnEnemy, spawnBoss, updateEnemies, damageEnemy } from './enemies.js?v=20261226h';
+import { updateWeapons, updateBullets, giveWeapon, COMBAT_FEEL } from './weapons.js?v=20261226h';
+import { rng } from './random.js?v=20261226h';
+import { sound } from './audio.js?v=20261226h';
+import { updateBuild, SCHOOLS, FUSIONS, evolutionStage, EVOLUTION_NAMES, healPlayer } from './builds.js?v=20261226h';
+import { recordRun, CODEX_ENEMIES } from './meta.js?v=20261226h';
+import { createTutorialState, updateTutorial } from './tutorial.js?v=20261226h';
+import { L } from './i18n.js?v=20261226h';
 
 const ENEMY_NAMES = Object.fromEntries(CODEX_ENEMIES.map(([id, name]) => [id, name]));
 const BOSS_NAMES = {

@@ -253,3 +253,63 @@ test('resonance thresholds/windows/refresh/cooldown', () => {
 test('xp early curve 4/8/14/20 then +6', () => {
   assert.deepEqual([1, 2, 3, 4, 5, 6].map(xpNextForLevel), [4, 8, 14, 20, 26, 32]);
 });
+
+import { bossLagCurve, computeBossLag, stepBloomSight, turnRateFor, shardAvoidanceTarget, stepDarterAngVel, stepRigRotation, getOpenSpring, evalDelayedHitSquash } from '../game/src/rigged.js';
+
+test('h-round rig: boss lag soft saturation, cruise boost, rate limit', () => {
+  const cap = 250 * 0.07;
+  assert.ok(bossLagCurve(0.43, 250) > 5); // cruise inter-layer (x0.78) clearly > old ~2.1px
+  assert.ok(bossLagCurve(10, 250) < cap); // tanh approaches, never hard-clips at cap
+  assert.ok(bossLagCurve(3, 250) > bossLagCurve(1.5, 250));
+  const rig = { lagX: -20, lagY: 0, bossLagX: 0, bossLagY: 0 };
+  let prev = 0;
+  for (let i = 0; i < 30; i++) {
+    const bl = computeBossLag(rig, 250, 1 / 60);
+    assert.ok(Math.abs(bl.x - prev) <= 1.86, `step ${bl.x - prev}`);
+    prev = bl.x;
+  }
+  assert.ok(prev < -16); // converges near soft cap
+});
+
+test('h-round rig: bloom sight glide, jelly turn, shard target, darter angVel', () => {
+  const rig = {};
+  stepBloomSight(rig, 0, 250, 1 / 60);
+  let prev = rig.bloomSightX;
+  for (let i = 0; i < 60; i++) {
+    stepBloomSight(rig, Math.PI, 250, 1 / 60);
+    assert.ok(Math.abs(rig.bloomSightX - prev) <= 1.46);
+    prev = rig.bloomSightX;
+  }
+  assert.ok(prev < -9); // reaches opposite side smoothly, no 11.7px jump
+  assert.equal(turnRateFor({ kind: 'drifter' }), 4.8);
+  assert.equal(turnRateFor({ kind: 'spitter' }), 7.5);
+  const out = shardAvoidanceTarget(0, 0, 10, 0, 12, 0, 75, 1, 0, { x: 0, y: 0 });
+  assert.ok(out.x >= 75 * 0.82); // avoidance baked into spring target
+  const d = {};
+  stepDarterAngVel(d, 0, 1 / 60);
+  assert.ok(stepDarterAngVel(d, 0.1, 1 / 60) > 1); // from rendered heading
+  assert.equal(stepDarterAngVel(d, 0.1, 0), d.darterAngVel); // dt=0 no drift
+});
+
+test('h-round rig: rotation spring inertia, dedicated open, hit phase delay', () => {
+  const rig = { t: 10, phase: 0.5, freqMul: 1, angVel: 0 };
+  const a0 = stepRigRotation(rig, 'outer', 0.14, rig.phase, 1 / 60);
+  assert.ok(Math.abs(a0 - (10 * 0.14 + 0.5)) < 1e-9); // phase-preserving init
+  assert.equal(stepRigRotation(rig, 'outer', 0.52, rig.phase, 0), a0); // dt=0 frozen
+  let prevVel = null; let prevA = a0; let maxVelJump = 0;
+  for (let i = 0; i < 120; i++) {
+    const a = stepRigRotation(rig, 'outer', 0.52, rig.phase, 1 / 60);
+    const vel = (a - prevA) * 60;
+    if (prevVel !== null) maxVelJump = Math.max(maxVelJump, Math.abs(vel - prevVel));
+    prevVel = vel; prevA = a;
+  }
+  assert.ok(maxVelJump < 0.1); // speed change eases, no angular velocity jump
+  assert.ok(Math.abs(prevVel - 0.52) < 0.05);
+  const o = {};
+  assert.notEqual(getOpenSpring(o, 'player'), getOpenSpring(o, 'final-bloom'));
+  assert.equal(getOpenSpring(o, 'player'), getOpenSpring(o, 'player'));
+  const inner = evalDelayedHitSquash(0.05, 0.04, 1);
+  const core = evalDelayedHitSquash(0.05, 0.08, 1);
+  assert.ok(inner.deltaOffset < 0 && core.deltaOffset < inner.deltaOffset); // ripple inward
+  assert.equal(evalDelayedHitSquash(0.05, 0, 1).deltaOffset, 0);
+});
