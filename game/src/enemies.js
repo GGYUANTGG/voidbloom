@@ -3,10 +3,10 @@
 // with multi-phase state machines, entrance telegraphs, output windows, and
 // global cooldown gating so high-danger attacks never stack unfairly.
 
-import { rng } from './random.js?v=20261225j';
-import { sound } from './audio.js?v=20261225j';
-import { biomeIndexForWave, BOSS_BY_BIOME } from './config.js?v=20261225j';
-import { damagePlayer } from './player.js?v=20261225j';
+import { rng } from './random.js?v=20261225k';
+import { sound } from './audio.js?v=20261225k';
+import { biomeIndexForWave, BOSS_BY_BIOME } from './config.js?v=20261225k';
+import { damagePlayer } from './player.js?v=20261225k';
 
 export const BOSS_SPECS = {
   'void-eye': {
@@ -71,6 +71,7 @@ export function spawnEnemy(world, kind, x, y, hpScale = 1, elite = null) {
   if (elite === 'shielded') enemy.shieldHp = Math.round(enemy.maxHp * 0.6);
   if (elite) { enemy.score *= 2; enemy.xp += 2; }
   world.enemies.push(enemy);
+  if (world.state === 'playing' && world.enemiesSeen) world.enemiesSeen[kind] = 1;
   return enemy;
 }
 
@@ -97,11 +98,12 @@ function countBossAdds(world) {
 }
 
 function fireBossBolt(world, x, y, angle, speed, radius = 7, damage = 12, life = 4.2) {
+  const source = world.boss?.bossName ? `${world.boss.bossName} 弹幕` : 'BOSS 弹幕';
   world.enemyBullets.push({
     x, y,
     vx: Math.cos(angle) * speed,
     vy: Math.sin(angle) * speed,
-    radius, damage, life,
+    radius, damage, life, source,
   });
 }
 
@@ -178,6 +180,7 @@ function steer(enemy, targetX, targetY, dt, speedScale = 1) {
 }
 
 export function updateEnemies(world, dt) {
+  if (world.enemySlowTimer > 0) { world.enemySlowTimer = Math.max(0, world.enemySlowTimer - dt); dt *= 0.45; }
   const player = world.player;
   for (const enemy of world.enemies) {
     enemy.wobble += dt * 3;
@@ -207,7 +210,7 @@ export function updateEnemies(world, dt) {
         world.enemyBullets.push({
           x: enemy.x, y: enemy.y,
           vx: Math.cos(angle) * 215, vy: Math.sin(angle) * 215,
-          radius: 6, damage: 9, life: 3.4,
+          radius: 6, damage: 9, life: 3.4, source: '毒囊兽 毒弹',
         });
       }
     } else if (enemy.kind === 'brute') {
@@ -222,7 +225,7 @@ export function updateEnemies(world, dt) {
           enemy.fireTimer = 2.8;
           for (let i = -1; i <= 1; i++) {
             const angle = Math.atan2(player.y - enemy.y, player.x - enemy.x) + i * 0.22;
-            world.enemyBullets.push({ x: enemy.x, y: enemy.y, vx: Math.cos(angle) * 185, vy: Math.sin(angle) * 185, radius: 6, damage: 9, life: 3.6 });
+            world.enemyBullets.push({ x: enemy.x, y: enemy.y, vx: Math.cos(angle) * 185, vy: Math.sin(angle) * 185, radius: 6, damage: 9, life: 3.6, source: '扎根者 荆棘弹' });
           }
         }
       }
@@ -235,7 +238,7 @@ export function updateEnemies(world, dt) {
         const angle = Math.atan2(player.y - enemy.y, player.x - enemy.x);
         for (let i = 0; i < 5; i++) {
           const a = angle + (i - 2) * 0.16;
-          world.enemyBullets.push({ x: enemy.x, y: enemy.y, vx: Math.cos(a) * 240, vy: Math.sin(a) * 240, radius: 5, damage: 8, life: 3 });
+          world.enemyBullets.push({ x: enemy.x, y: enemy.y, vx: Math.cos(a) * 240, vy: Math.sin(a) * 240, radius: 5, damage: 8, life: 3, source: '棱镜体 折射弹' });
         }
       }
     } else if (enemy.kind === 'siphon') {
@@ -268,7 +271,7 @@ export function updateEnemies(world, dt) {
         enemy.fireTimer = 3.4;
         const lead = 0.45;
         const angle = Math.atan2(player.y + player.vy * lead - enemy.y, player.x + player.vx * lead - enemy.x);
-        world.enemyBullets.push({ x: enemy.x, y: enemy.y, vx: Math.cos(angle) * 430, vy: Math.sin(angle) * 430, radius: 5, damage: 14, life: 2.2 });
+        world.enemyBullets.push({ x: enemy.x, y: enemy.y, vx: Math.cos(angle) * 430, vy: Math.sin(angle) * 430, radius: 5, damage: 14, life: 2.2, source: '狙击体 狙击弹' });
       }
     }
     // Separation: avoid stacking into one blob.
@@ -404,7 +407,7 @@ function updateVoidEye(world, boss, dt) {
     if (dist < d.radius + player.radius && dist > boss.radius * 0.45) {
       const aPlayer = Math.atan2(player.y - boss.y, player.x - boss.x);
       if (Math.abs(angleDiff(aPlayer, d.curAngle)) < 0.2) {
-        damagePlayer(player, 18, world, d.curAngle + Math.PI);
+        damagePlayer(player, 18, world, d.curAngle + Math.PI, `${boss.bossName || 'BOSS'} 触须横扫`);
       }
     }
     const targetBolts = phase === 1 ? 4 : 6;
@@ -725,7 +728,7 @@ function updateAbyssMother(world, boss, dt) {
     if (Math.abs(dist - d.r) < 16) {
       const aPlayer = Math.atan2(player.y - d.cy, player.x - d.cx);
       if (Math.abs(angleDiff(aPlayer, d.gapAngle)) > d.gapHalf) {
-        damagePlayer(player, 16, world, aPlayer);
+        damagePlayer(player, 16, world, aPlayer, `${boss.bossName || 'BOSS'} 触须环`);
       }
     }
     if (boss.actionTimer <= 0) {
@@ -1008,17 +1011,26 @@ function updateBoss(world, boss, dt) {
 }
 
 export function damageEnemy(world, enemy, amount, angle, knockback = 130) {
+  let dealt = 0;
   if (enemy.shieldHp > 0) {
     const absorbed = Math.min(enemy.shieldHp, amount);
     enemy.shieldHp -= absorbed;
+    dealt += absorbed;
     amount -= absorbed;
-    if (amount <= 0) { enemy.flash = 0.6; return false; }
+    if (amount <= 0) {
+      if (world?.stats) world.stats.damageDealt += dealt;
+      enemy.flash = 0.6;
+      return false;
+    }
   }
   if (enemy.shieldedBy && enemy.shieldedBy.hp > 0 && enemy.shieldedBy !== enemy) amount *= 0.45;
   if (enemy.damageMult !== undefined && enemy.damageMult !== 1) amount *= enemy.damageMult;
   enemy.hp -= amount;
+  dealt += amount;
+  if (world?.stats) world.stats.damageDealt += dealt;
   enemy.flash = 1;
   enemy.hitAngle = angle;
+  sound.hitMaterial?.(enemy.isBoss ? 'boss' : enemy.kind);
   if (!enemy.isBoss) {
     enemy.knockX += Math.cos(angle) * knockback;
     enemy.knockY += Math.sin(angle) * knockback;

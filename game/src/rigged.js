@@ -3,7 +3,7 @@
 // and counter-rotate on their own pivots, jellyfish tentacles are smooth tapered
 // verlet splines tucked under a feathered bell, armor plates hinge and breathe.
 // Whole-image translation/rotation only places the rig; it is not the motion.
-import { sprite, spriteWhite } from './painted.js?v=20261225j';
+import { sprite, spriteWhite } from './painted.js?v=20261225k';
 
 const TAU = Math.PI * 2;
 export const clamp = (v, a, b) => Math.max(a, Math.min(b, v));

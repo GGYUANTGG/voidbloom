@@ -3,7 +3,7 @@
 // in updateBuild, instant stat effects apply on pick. Fusions unlock when the
 // player holds abilities from both schools and appear as draft cards.
 
-import { rng } from './random.js?v=20261225j';
+import { rng } from './random.js?v=20261225k';
 
 export const SCHOOLS = {
   thunder: { name: '雷霆连锁', color: '#facc15' },
@@ -139,6 +139,7 @@ function nearest(world, x, y, maxD = Infinity, exclude = null) {
 
 function hurt(world, enemy, amount, angle = 0) {
   enemy.hp -= amount;
+  if (world?.stats) world.stats.damageDealt += amount;
   enemy.flash = Math.max(enemy.flash || 0, 0.7);
   if (enemy.hp <= 0) world.killEnemy(enemy);
 }

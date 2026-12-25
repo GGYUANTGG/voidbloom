@@ -3,21 +3,22 @@
 // pause, game over and victory. Simulation runs at a fixed 60 Hz step so a
 // run plays the same on every display.
 
-import { VIEW, RUN } from './config.js?v=20261225j';
-import { Input } from './input.js?v=20261225j';
-import { sound } from './audio.js?v=20261225j';
-import { createWorld, startRun, beginWave, updateWorld, updateAmbient, seedAmbient } from './world.js?v=20261225j';
-import { updateEnemies, spawnEnemy } from './enemies.js?v=20261225j';
-import { drawWorld } from './render.js?v=20261225j';
-import { setQuality, getQuality, isQualityLocked, QualityMonitor } from './backdrop.js?v=20261225j';
-import { drawHud } from './hud.js?v=20261225j';
-import { toggleFullscreen, bindFullscreenSync } from './fullscreen.js?v=20261225j';
-import { drawTitle, drawPause, drawLevelUp, drawGameOver, drawVictory, drawSettings } from './screens.js?v=20261225j';
-import { loadSettings, getSettings, updateSettings } from './settings.js?v=20261225j';
+import { VIEW, RUN } from './config.js?v=20261225k';
+import { Input } from './input.js?v=20261225k';
+import { sound } from './audio.js?v=20261225k';
+import { createWorld, startRun, beginWave, updateWorld, updateAmbient, seedAmbient } from './world.js?v=20261225k';
+import { spawnEnemy } from './enemies.js?v=20261225k';
+import { drawWorld } from './render.js?v=20261225k';
+import { setQuality, getQuality, isQualityLocked, QualityMonitor } from './backdrop.js?v=20261225k';
+import { drawHud } from './hud.js?v=20261225k';
+import { toggleFullscreen, bindFullscreenSync } from './fullscreen.js?v=20261225k';
+import { drawTitle, drawPause, drawLevelUp, drawGameOver, drawVictory, drawSettings, drawCodex } from './screens.js?v=20261225k';
+import { loadSettings, getSettings, updateSettings } from './settings.js?v=20261225k';
 loadSettings();
-import { rollChoices, applyChoice } from './upgrades.js?v=20261225j';
-import { setupShot } from './shots.js?v=20261225j';
-import { rng } from './random.js?v=20261225j';
+import { rollChoices, applyChoice } from './upgrades.js?v=20261225k';
+import { skipTutorial, updateTutorial } from './tutorial.js?v=20261225k';
+import { setupShot } from './shots.js?v=20261225k';
+import { rng } from './random.js?v=20261225k';
 
 const canvas = document.getElementById('game');
 const ctx = canvas.getContext('2d');
@@ -50,11 +51,38 @@ function fitCanvas() {
     world.width = window.innerWidth;
     world.height = window.innerHeight;
   }
-  world.player.x = Math.min(world.player.x, world.width - 20);
-  world.player.y = Math.min(world.player.y, world.height - 20);
-  for (const thing of [...world.enemies, ...world.bullets, ...world.enemyBullets]) {
-    thing.x = Math.max(10, Math.min(world.width - 10, thing.x));
-    thing.y = Math.max(10, Math.min(world.height - 10, thing.y));
+  if (world.state === 'title' || world.state === 'codex') {
+    world.player.x = world.width / 2;
+    world.player.y = Math.max(58, world.height * 0.105);
+    if (world.width < 760) world.enemies = [];
+  } else {
+    world.player.x = Math.min(world.player.x, world.width - 20);
+    world.player.y = Math.min(world.player.y, world.height - 20);
+    for (const thing of [...world.enemies, ...world.bullets, ...world.enemyBullets]) {
+      thing.x = Math.max(10, Math.min(world.width - 10, thing.x));
+      thing.y = Math.max(10, Math.min(world.height - 10, thing.y));
+    }
+  }
+}
+
+function updateTitleEnemies(world, dt) {
+  const rx = world.width * 0.455;
+  const ry = world.height * 0.435;
+  const cx = world.width / 2;
+  const cy = world.height / 2;
+  for (const enemy of world.enemies) {
+    enemy.wobble += dt * 2.2;
+    if (enemy.titleOrbitAngle === undefined) {
+      enemy.titleOrbitAngle = Math.atan2(enemy.y - cy, enemy.x - cx);
+      enemy.titleOrbitSpeed = rng.pick([-1, 1]) * rng.range(0.08, 0.16);
+    }
+    const prevX = enemy.x;
+    const prevY = enemy.y;
+    enemy.titleOrbitAngle += enemy.titleOrbitSpeed * dt;
+    enemy.x = Math.max(36, Math.min(world.width - 36, cx + Math.cos(enemy.titleOrbitAngle) * rx));
+    enemy.y = Math.max(36, Math.min(world.height - 36, cy + Math.sin(enemy.titleOrbitAngle) * ry));
+    enemy.vx = (enemy.x - prevX) / Math.max(dt, 0.001);
+    enemy.vy = (enemy.y - prevY) / Math.max(dt, 0.001);
   }
 }
 
@@ -64,14 +92,46 @@ function resetTitleScene() {
   world.enemies = [];
   world.bullets = [];
   world.enemyBullets = [];
-  world.player = world.player || null;
-  const kinds = ['drifter', 'darter', 'weaver', 'drifter', 'darter', 'weaver', 'drifter', 'darter'];
-  for (const kind of kinds) {
-    const angle = rng.angle();
-    const distance = rng.range(280, 520);
-    spawnEnemy(world, kind,
-      Math.max(40, Math.min(world.width - 40, world.width / 2 + Math.cos(angle) * distance)),
-      Math.max(40, Math.min(world.height - 40, world.height / 2 + Math.sin(angle) * distance)), 1);
+  world.shards = [];
+  world.pickups = [];
+  world.zaps = [];
+  world.hazards = [];
+  world.deaths = [];
+  world.wells = [];
+  world.funnels = [];
+  world.summons = [];
+  world.laser = null;
+  world.boss = null;
+  world.banner = null;
+  world.particles.clear();
+  if (world.player) {
+    world.player.dead = false;
+    world.player.hp = world.player.maxHp;
+    world.player.vx = 0;
+    world.player.vy = 0;
+    world.player.aimAngle = -Math.PI / 2;
+    world.player.x = world.width / 2;
+    world.player.y = Math.max(58, world.height * 0.105);
+  }
+  // Keep outer perimeter atmospheric enemies only on wide screens so nothing
+  // ever piles behind title typography or menu buttons.
+  if (world.width >= 760) {
+    const kinds = ['drifter', 'weaver', 'darter', 'drifter', 'weaver', 'darter'];
+    const rx = world.width * 0.455;
+    const ry = world.height * 0.435;
+    const cx = world.width / 2;
+    const cy = world.height / 2;
+    kinds.forEach((kind, i) => {
+      const a = (i / kinds.length) * Math.PI * 2 + 0.35;
+      const e = spawnEnemy(
+        world, kind,
+        Math.max(36, Math.min(world.width - 36, cx + Math.cos(a) * rx)),
+        Math.max(36, Math.min(world.height - 36, cy + Math.sin(a) * ry)),
+        1,
+      );
+      e.titleOrbitAngle = a;
+      e.titleOrbitSpeed = (i % 2 === 0 ? 1 : -1) * 0.11;
+    });
   }
 }
 
@@ -83,10 +143,33 @@ function handleAction(action) {
   sound.ensure();
   if (action === 'start' || action === 'restart') {
     world.showHelp = false;
-    startRun(world);
-    announce(`Run started. Wave 1.`);
+    const mode = action === 'restart'
+      ? (world.mode || world.selectedMode || 'standard')
+      : (world.selectedMode || 'standard');
+    startRun(world, { mode, practiceWave: world.practiceWave || 1 });
+    announce(`Run started (${mode}). Wave ${world.wave}.`);
+  } else if (action.startsWith('mode-')) {
+    const mode = action.slice('mode-'.length);
+    if (['standard', 'endless', 'challenge', 'practice'].includes(mode)) {
+      world.selectedMode = mode;
+    }
+  } else if (action.startsWith('practice-wave-')) {
+    const wave = Number(action.slice('practice-wave-'.length));
+    if ([1, 5, 10].includes(wave)) world.practiceWave = wave;
+  } else if (action === 'codex') {
+    world.showHelp = false;
+    world.state = 'codex';
+  } else if (action === 'codex-close') {
+    world.state = 'title';
+  } else if (action.startsWith('codex-tab-')) {
+    const tab = action.slice('codex-tab-'.length);
+    if (['enemies', 'achievements', 'stats'].includes(tab)) world.codexTab = tab;
+  } else if (action === 'tutorial-skip') {
+    skipTutorial(world.tutorial);
   } else if (action === 'endless') {
     world.endless = true;
+    world.mode = 'endless';
+    world.runRecorded = false;
     world.enemies = [];
     world.enemyBullets = [];
     world.bullets = [];
@@ -143,9 +226,10 @@ function handleAction(action) {
     const choice = world.choices[index];
     if (choice) {
       applyChoice(world.player, choice);
+      updateTutorial(world, 0, 'levelup');
       sound.levelUp();
       world.pendingLevels = Math.max(0, world.pendingLevels - 1);
-      if (world.pendingLevels > 0) { world.choices = rollChoices(world.player); world.choiceLockUntil = performance.now() + 300; }
+      if (world.pendingLevels > 0) { world.choices = rollChoices(world.player, world.challengeSchool); world.choiceLockUntil = performance.now() + 300; }
       else { world.choices = []; world.state = 'playing'; world.player.invulnerable = Math.max(world.player.invulnerable, 0.5); }
     }
   }
@@ -153,6 +237,7 @@ function handleAction(action) {
 
 function handleKeys() {
   if (world.state === 'settings' && input.tapped('Escape', 'KeyP')) { handleAction('settings-close'); return; }
+  if (world.state === 'codex' && input.tapped('Escape', 'KeyP')) { handleAction('codex-close'); return; }
   if (world.showHelp) {
     if (input.tapped('Escape', 'Enter', 'Space')) world.showHelp = false;
     return;
@@ -172,7 +257,7 @@ function handleKeys() {
   } else if (world.state === 'win') {
     // Space is gamepad A, Digit3 is gamepad B: a pad-only player can
     // reach Endless and Play Again without touching mouse or keyboard.
-    if (input.tapped('Space', 'KeyE')) handleAction('endless');
+    if (world.mode !== 'practice' && input.tapped('Space', 'KeyE')) handleAction('endless');
     else if (input.tapped('Enter', 'KeyR', 'Digit3')) handleAction('restart');
   } else if (world.state === 'over') {
     if (input.tapped('Enter', 'KeyR', 'Space')) handleAction('restart');
@@ -200,13 +285,20 @@ function update(dt) {
   handleClicks();
   handleKeys();
 
-  if (world.state === 'title') {
+  if (world.state === 'title' || world.state === 'codex') {
     world.time += dt;
     updateAmbient(world, dt);
-    updateEnemies(world, dt);
+    updateTitleEnemies(world, dt);
     world.particles.update(dt);
   } else if (world.state === 'playing') {
     updateWorld(world, input, dt);
+    if (world.practiceDied) {
+      world.practiceDied = false;
+      resetTitleScene();
+      announce('Practice ended. Returned to title.');
+      input.endFrame();
+      return;
+    }
     if (world.wave !== lastWave) {
       lastWave = world.wave;
       announce(`Wave ${world.wave}. Score ${world.score}.`);
@@ -214,7 +306,7 @@ function update(dt) {
     if (world.state === 'playing' && world.pendingLevels > 0) {
       world.state = 'levelup';
       world.choiceLockUntil = performance.now() + 300;
-      world.choices = rollChoices(world.player);
+      world.choices = rollChoices(world.player, world.challengeSchool);
       sound.levelUp();
       announce(`Level ${world.player.level}. Choose an upgrade.`);
     }
@@ -235,6 +327,7 @@ function draw() {
   if (world.state === 'playing' || world.state === 'levelup' || world.state === 'paused') drawHud(ctx, world);
   if (world.state === 'playing') input.drawSticks(ctx);
   if (world.state === 'title') drawTitle(ctx, world);
+  else if (world.state === 'codex') drawCodex(ctx, world);
   else if (world.state === 'paused') drawPause(ctx, world);
   else if (world.state === 'levelup') drawLevelUp(ctx, world);
   else if (world.state === 'over') drawGameOver(ctx, world);

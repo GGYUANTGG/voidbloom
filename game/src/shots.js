@@ -3,11 +3,11 @@
 // screenshots in screenshots/ are real renders of the real game — the title,
 // a dense mid-run fight, the level-up draft and the boss — never composites.
 
-import { rng } from './random.js?v=20261225j';
-import { createPlayer } from './player.js?v=20261225j';
-import { giveWeapon } from './weapons.js?v=20261225j';
-import { spawnEnemy, spawnBoss } from './enemies.js?v=20261225j';
-import { seedAmbient } from './world.js?v=20261225j';
+import { rng } from './random.js?v=20261225k';
+import { createPlayer } from './player.js?v=20261225k';
+import { giveWeapon } from './weapons.js?v=20261225k';
+import { spawnEnemy, spawnBoss } from './enemies.js?v=20261225k';
+import { seedAmbient } from './world.js?v=20261225k';
 
 function stagePlayer(world, x, y, { hp = 100, level = 1, weapons = [] } = {}) {
   const player = createPlayer(x, y);
@@ -72,9 +72,16 @@ export function setupShot(world, name, seed) {
 
   if (name === 'title') {
     world.state = 'title';
-    stagePlayer(world, world.width / 2, world.height / 2, {});
-    scatterEnemies(world, ['drifter', 'drifter', 'darter', 'weaver', 'spitter', 'drifter', 'darter', 'weaver'],
-      world.width / 2, world.height / 2, 300, 520);
+    stagePlayer(world, world.width / 2, Math.max(58, world.height * 0.105), {});
+    const kinds = ['drifter', 'weaver', 'darter', 'drifter', 'weaver', 'darter'];
+    const rx = world.width * 0.455;
+    const ry = world.height * 0.435;
+    kinds.forEach((kind, i) => {
+      const a = (i / kinds.length) * Math.PI * 2 + 0.35;
+      spawnEnemy(world, kind,
+        Math.max(36, Math.min(world.width - 36, world.width / 2 + Math.cos(a) * rx)),
+        Math.max(36, Math.min(world.height - 36, world.height / 2 + Math.sin(a) * ry)), 1);
+    });
     return;
   }
 

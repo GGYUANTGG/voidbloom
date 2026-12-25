@@ -2,12 +2,12 @@
 // hearts, lightning zaps, bullets, the brood, the Warden and the weather of
 // falling petals. Capped screen shake and damage number pop are applied here.
 
-import { sprites, PETAL_BY_BIOME } from './sprites.js?v=20261225j';
-import { drawPlayerBody, drawEnemyBody, drawBolt, drawDeathParts, drawHazards, drawBossTelegraphs } from './art.js?v=20261225j';
-import { drawBackdrop, drawForeground } from './backdrop.js?v=20261225j';
-import { biomeForWave } from './world.js?v=20261225j';
-import { rng } from './random.js?v=20261225j';
-import { getSettings } from './settings.js?v=20261225j';
+import { sprites, PETAL_BY_BIOME } from './sprites.js?v=20261225k';
+import { drawPlayerBody, drawEnemyBody, drawBolt, drawDeathParts, drawHazards, drawBossTelegraphs } from './art.js?v=20261225k';
+import { drawBackdrop, drawForeground } from './backdrop.js?v=20261225k';
+import { biomeForWave } from './world.js?v=20261225k';
+import { rng } from './random.js?v=20261225k';
+import { getSettings } from './settings.js?v=20261225k';
 
 const SHAKE_CAP = 14;
 
@@ -167,6 +167,11 @@ export function drawWorld(ctx, world) {
   }
 
   drawDeathParts(ctx, world);
+  const dimTitleEnemies = world.state === 'title' || world.state === 'codex';
+  if (dimTitleEnemies) {
+    ctx.save();
+    ctx.globalAlpha = 0.26;
+  }
   for (const enemy of world.enemies) {
     drawEnemyBody(ctx, world, enemy);
     if (enemy.elite) {
@@ -202,6 +207,7 @@ export function drawWorld(ctx, world) {
       ctx.fill();
     }
   }
+  if (dimTitleEnemies) ctx.restore();
 
   const player = world.player;
   if (!player.dead) {

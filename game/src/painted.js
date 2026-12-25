@@ -1,7 +1,7 @@
 // Painted sprite assets (generated, chroma-keyed, trimmed). Procedural art in
 // art.js remains the fallback until each image loads, so the game never waits
 // on the network to start.
-import { ASSET_DATA } from './assets-data.js?v=20261225j';
+import { ASSET_DATA } from './assets-data.js?v=20261225k';
 
 const NAMES = ['player', 'drifter', 'darter', 'spitter', 'weaver', 'brute', 'boss', 'rooter', 'prism', 'siphon', 'splitter', 'shieldbearer', 'healer', 'sniper'];
 const cache = new Map();

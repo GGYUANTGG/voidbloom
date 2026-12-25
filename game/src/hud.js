@@ -2,9 +2,12 @@
 // the dash cooldown, carried weapons and the wave banner. Drawn on canvas so
 // screenshots show the full game, chrome and all.
 
-import { WEAPONS } from './weapons.js?v=20261225j';
-import { biomeForWave } from './config.js?v=20261225j';
-import { ICON_COLOR, drawIcon, traceCutRect, traceCutDiamond } from './icons.js?v=20261225j';
+import { WEAPONS } from './weapons.js?v=20261225k';
+import { biomeForWave } from './config.js?v=20261225k';
+import { ICON_COLOR, drawIcon, traceCutRect, traceCutDiamond } from './icons.js?v=20261225k';
+import { SCHOOLS } from './builds.js?v=20261225k';
+import { TUTORIAL_STEPS, currentTutorialStep } from './tutorial.js?v=20261225k';
+import { getSettings } from './settings.js?v=20261225k';
 
 // Angled crystal-frame bar: slanted ends, dark glass track, gradient fill
 // with segment ticks, bright leading edge. No plain rectangles.
@@ -94,6 +97,17 @@ export function drawHud(ctx, world) {
   ctx.fillStyle = biome.petal;
   ctx.fillText(biome.name, width / 2, 52);
 
+  if (world.mode === 'challenge' && world.challengeSchool && SCHOOLS[world.challengeSchool]) {
+    const sc = SCHOOLS[world.challengeSchool];
+    ctx.font = '700 11px system-ui, sans-serif';
+    ctx.fillStyle = sc.color;
+    ctx.fillText(`挑战锁定 · ${sc.name}`, width / 2, 66);
+  } else if (world.mode === 'practice') {
+    ctx.font = '700 11px system-ui, sans-serif';
+    ctx.fillStyle = '#38bdf8';
+    ctx.fillText('练习模式 · 死亡不计纪录', width / 2, 66);
+  }
+
   if (world.boss && world.boss.hp > 0) {
     const boss = world.boss;
     const bossW = Math.min(380, Math.max(180, width - 360));
@@ -103,11 +117,12 @@ export function drawHud(ctx, world) {
       : boss.action === 'exposed' ? ' [CORE EXPOSED]'
       : boss.action === 'overheat' ? ' [OVERHEAT]'
       : boss.entranceTimer > 0 ? ' [INCOMING]' : '';
+    const bossTop = (world.mode === 'challenge' || world.mode === 'practice') ? 82 : 74;
     ctx.textAlign = 'center';
     ctx.font = '700 12px system-ui, sans-serif';
     ctx.fillStyle = boss.action === 'exposed' || boss.action === 'overheat' ? '#fcd34d' : '#f0abfc';
-    ctx.fillText(`${baseName}${phaseTag}${stateTag}`, width / 2, 74);
-    bar(ctx, width / 2 - bossW / 2, 81, bossW, 10, boss.hp / boss.maxHp, '#e879f9');
+    ctx.fillText(`${baseName}${phaseTag}${stateTag}`, width / 2, bossTop);
+    bar(ctx, width / 2 - bossW / 2, bossTop + 7, bossW, 10, boss.hp / boss.maxHp, '#e879f9');
   }
 
   // Top-right: Score + kills/time telemetry.
@@ -231,6 +246,63 @@ export function drawHud(ctx, world) {
     ctx.fillStyle = biome.petal;
     ctx.fillText(world.banner.sub, width / 2, height * 0.3 + 30);
     ctx.globalAlpha = 1;
+  }
+
+  // First-run sequential tutorial hint bar (non-blocking, with Skip button).
+  if (world.state === 'playing' && world.tutorial && world.tutorial.active) {
+    const step = currentTutorialStep(world.tutorial);
+    if (step) {
+      const lang = getSettings().language === 'en' ? 'en' : 'zh';
+      const hintText = step[lang] || step.zh;
+      const skipLabel = lang === 'en' ? 'Skip' : '跳过';
+      const wide = width >= 760;
+      const pillW = wide ? Math.min(540, width - 320) : Math.min(460, width - 28);
+      const pillH = 34;
+      const pillX = (width - pillW) / 2;
+      const pillY = wide ? height - 72 : height - 112;
+
+      traceCutRect(ctx, pillX, pillY, pillW, pillH, 8);
+      ctx.fillStyle = 'rgba(10, 8, 28, 0.86)';
+      ctx.fill();
+      const flash = world.tutorial.completedFlash || 0;
+      ctx.strokeStyle = flash > 0 ? '#4ade80' : 'rgba(196, 181, 253, 0.65)';
+      ctx.lineWidth = flash > 0 ? 1.8 : 1.2;
+      ctx.stroke();
+
+      // Step counter badge
+      ctx.textAlign = 'left';
+      ctx.font = '800 11px system-ui, sans-serif';
+      ctx.fillStyle = '#fde68a';
+      const badge = `${world.tutorial.stepIndex + 1}/${TUTORIAL_STEPS.length}`;
+      ctx.fillText(badge, pillX + 12, pillY + 21);
+
+      // Skip button on right edge of pill
+      const skipW = 54;
+      const skipH = 24;
+      const skipX = pillX + pillW - skipW - 6;
+      const skipY = pillY + (pillH - skipH) / 2;
+      const hoverSkip = world.mouseX >= skipX && world.mouseX <= skipX + skipW
+        && world.mouseY >= skipY && world.mouseY <= skipY + skipH;
+      traceCutRect(ctx, skipX, skipY, skipW, skipH, 5);
+      ctx.fillStyle = hoverSkip ? 'rgba(148, 163, 184, 0.35)' : 'rgba(30, 27, 56, 0.9)';
+      ctx.fill();
+      ctx.strokeStyle = hoverSkip ? '#f8fafc' : 'rgba(148, 163, 184, 0.55)';
+      ctx.lineWidth = 1;
+      ctx.stroke();
+      ctx.textAlign = 'center';
+      ctx.font = '700 11px system-ui, sans-serif';
+      ctx.fillStyle = hoverSkip ? '#ffffff' : '#cbd5e1';
+      ctx.fillText(skipLabel, skipX + skipW / 2, skipY + 16);
+      world.buttons.push({ x: skipX, y: skipY, w: skipW, h: skipH, action: 'tutorial-skip' });
+
+      // Hint copy clipped neatly between counter and Skip button
+      const textLeft = pillX + 46;
+      const textMaxW = Math.max(80, skipX - textLeft - 10);
+      ctx.textAlign = 'left';
+      ctx.font = '600 13px system-ui, sans-serif';
+      ctx.fillStyle = '#f1f5f9';
+      ctx.fillText(hintText, textLeft, pillY + 21, textMaxW);
+    }
   }
   ctx.restore();
 }

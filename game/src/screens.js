@@ -2,8 +2,84 @@
 // level-up draft, game over and victory. Each returns its clickable buttons
 // so main.js can route mouse clicks without knowing the layout.
 
-import { ICON_COLOR, drawIcon, traceCutDiamond } from './icons.js?v=20261225j';
-import { getSettings } from './settings.js?v=20261225j';
+import { ICON_COLOR, drawIcon, traceCutDiamond } from './icons.js?v=20261225k';
+import { getSettings } from './settings.js?v=20261225k';
+import { MODES, ACHIEVEMENTS, CODEX_ENEMIES, getStats } from './meta.js?v=20261225k';
+import { SCHOOLS, EVOLUTION_NAMES, evolutionStage } from './builds.js?v=20261225k';
+import { sprite, spriteWhite } from './painted.js?v=20261225k';
+import { formatBuildSummary } from './world.js?v=20261225k';
+
+const MODE_ORDER = [
+  { id: 'standard', label: '标准 Standard', short: '标准', accent: '#8b7cff' },
+  { id: 'endless', label: '无尽 Endless', short: '无尽', accent: '#a855f7' },
+  { id: 'challenge', label: '挑战 Challenge', short: '挑战', accent: '#f59e0b' },
+  { id: 'practice', label: '练习 Practice', short: '练习', accent: '#38bdf8' },
+];
+
+const PRACTICE_WAVES = [
+  { wave: 1, label: 'Wave 1 · Lv.1' },
+  { wave: 5, label: 'Wave 5 BOSS · Lv.6' },
+  { wave: 10, label: 'Wave 10 终焉 · Lv.12' },
+];
+
+const BOSS_CODEX = [
+  ['void-eye', '虚空之眼'],
+  ['abyss-mother', '深渊母体'],
+  ['magma-beast', '熔核巨兽'],
+  ['final-bloom', '终焉之花'],
+];
+
+const silhouetteCache = new Map();
+function getDarkSilhouette(id) {
+  if (silhouetteCache.has(id)) return silhouetteCache.get(id);
+  const w = spriteWhite(id);
+  if (!w || typeof document === 'undefined') return null;
+  const c = document.createElement('canvas');
+  c.width = w.width;
+  c.height = w.height;
+  const g = c.getContext('2d');
+  g.drawImage(w, 0, 0);
+  g.globalCompositeOperation = 'source-in';
+  g.fillStyle = '#312e54';
+  g.fillRect(0, 0, c.width, c.height);
+  silhouetteCache.set(id, c);
+  return c;
+}
+
+function formatRunTime(seconds) {
+  const s = Math.max(0, Math.floor(seconds || 0));
+  const m = Math.floor(s / 60);
+  const r = s % 60;
+  return `${m}:${String(r).padStart(2, '0')}`;
+}
+
+function drawWrappedCJK(ctx, text, x, y, maxWidth, lineHeight, maxLines = 2) {
+  const str = String(text || '');
+  if (!str) return 0;
+  const lines = [];
+  let line = '';
+  for (let i = 0; i < str.length; i++) {
+    const ch = str[i];
+    const next = line + ch;
+    if (ctx.measureText(next).width <= maxWidth || !line) {
+      line = next;
+    } else {
+      lines.push(line);
+      line = ch;
+      if (lines.length >= maxLines - 1) {
+        let rest = line + str.slice(i + 1);
+        while (rest.length > 1 && ctx.measureText(`${rest}…`).width > maxWidth) rest = rest.slice(0, -1);
+        line = rest.length < str.slice(i).length ? `${rest}…` : rest;
+        break;
+      }
+    }
+  }
+  if (line) lines.push(line);
+  for (let i = 0; i < lines.length; i++) {
+    ctx.fillText(lines[i], x, y + i * lineHeight, maxWidth);
+  }
+  return lines.length;
+}
 
 const RARITY_STYLES = {
   common:    { color: '#94a3b8', label: 'COMMON' },
@@ -387,34 +463,38 @@ function drawWrappedText(ctx, text, cx, y, maxWidth, lineHeight, maxLines = 2) {
   return lines.length;
 }
 
-function button(ctx, world, x, y, w, h, label, action, accent = '#8b7cff') {
+function button(ctx, world, x, y, w, h, label, action, accent = '#8b7cff', opts = {}) {
   const hover = world.mouseX >= x && world.mouseX <= x + w && world.mouseY >= y && world.mouseY <= y + h;
-  cutRect(ctx, x, y, w, h, 12);
-  ctx.fillStyle = hover ? accent : 'rgba(14,22,38,0.88)';
+  const active = Boolean(opts.active);
+  const cut = Math.min(12, Math.floor(h * 0.28));
+  const rgb = parseHexRgb(accent);
+  cutRect(ctx, x, y, w, h, cut);
+  ctx.fillStyle = hover ? accent : (active ? rgbaStr(rgb, 0.28) : 'rgba(14,22,38,0.88)');
   ctx.fill();
   ctx.strokeStyle = accent;
-  ctx.lineWidth = hover ? 2.2 : 1.5;
+  ctx.lineWidth = hover ? 2.2 : (active ? 2.1 : 1.4);
   ctx.stroke();
-  cutRect(ctx, x + 4, y + 4, w - 8, h - 8, 9);
-  ctx.strokeStyle = hover ? 'rgba(255,255,255,0.55)' : 'rgba(196,181,253,0.28)';
+  cutRect(ctx, x + 4, y + 4, w - 8, h - 8, Math.max(4, cut - 3));
+  ctx.strokeStyle = hover ? 'rgba(255,255,255,0.55)' : (active ? rgbaStr(rgb, 0.65) : 'rgba(196,181,253,0.25)');
   ctx.lineWidth = 1;
   ctx.stroke();
-  if (hover) {
+  if (hover || active) {
     ctx.save();
-    ctx.translate(x + 18, y + h / 2);
+    ctx.translate(x + Math.min(16, w * 0.12), y + h / 2);
     ctx.rotate(0.7);
-    ctx.fillStyle = '#ffffff';
+    ctx.fillStyle = hover ? '#ffffff' : accent;
     ctx.beginPath();
-    ctx.moveTo(0, -7);
-    ctx.bezierCurveTo(5, -2, 5, 4, 0, 8);
-    ctx.bezierCurveTo(-5, 4, -5, -2, 0, -7);
+    ctx.moveTo(0, -6);
+    ctx.bezierCurveTo(4, -2, 4, 3, 0, 6);
+    ctx.bezierCurveTo(-4, 3, -4, -2, 0, -6);
     ctx.fill();
     ctx.restore();
   }
-  ctx.fillStyle = hover ? '#ffffff' : '#e8e3d5';
-  ctx.font = '700 17px system-ui, sans-serif';
+  const fontSize = opts.fontSize || (h <= 36 ? 13 : 16);
+  ctx.fillStyle = hover ? '#ffffff' : (active ? '#ffffff' : '#e8e3d5');
+  ctx.font = `700 ${fontSize}px system-ui, sans-serif`;
   ctx.textAlign = 'center';
-  ctx.fillText(label, x + w / 2, y + h / 2 + 6);
+  ctx.fillText(label, x + w / 2, y + h / 2 + Math.round(fontSize * 0.35), w - 20);
   world.buttons.push({ x, y, w, h, action });
 }
 
@@ -431,30 +511,365 @@ function statsLine(ctx, world, cx, y) {
 export function drawTitle(ctx, world) {
   if (world.showHelp) { drawHelp(ctx, world); return; }
   const cx = world.width / 2;
+  const h = world.height;
+  const small = world.width < 680;
+  const stats = getStats();
+  const selected = world.selectedMode || 'standard';
+  const modeMeta = MODE_ORDER.find((m) => m.id === selected) || MODE_ORDER[0];
+  const unlockedAch = Object.keys(stats.achievements || {}).length;
+
   ctx.save();
+
+  // Soft dark radial scrim behind center menu so text is always crisp.
+  const scrim = ctx.createRadialGradient(cx, h * 0.48, 30, cx, h * 0.48, Math.max(world.width * 0.48, 360));
+  scrim.addColorStop(0, 'rgba(6, 4, 18, 0.72)');
+  scrim.addColorStop(0.75, 'rgba(6, 4, 18, 0.36)');
+  scrim.addColorStop(1, 'rgba(6, 4, 18, 0)');
+  ctx.fillStyle = scrim;
+  ctx.fillRect(0, 0, world.width, h);
+
   ctx.textAlign = 'center';
-  ctx.font = `900 ${Math.min(84, Math.max(40, world.width / 9))}px system-ui, sans-serif`;
+  const compact = h < 580;
+  const logoY = compact ? Math.max(62, h * 0.16) : Math.max(110, h * 0.24);
+  ctx.font = `900 ${Math.min(compact ? 52 : 76, Math.max(34, world.width / 10))}px system-ui, sans-serif`;
   ctx.fillStyle = '#f3e8ff';
   ctx.shadowColor = '#d946ef';
-  ctx.shadowBlur = 34;
-  ctx.fillText('VOIDBLOOM', cx, world.height * 0.3);
+  ctx.shadowBlur = 30;
+  ctx.fillText('VOIDBLOOM', cx, logoY);
   ctx.shadowBlur = 0;
-  ctx.font = '600 19px system-ui, sans-serif';
+
+  ctx.font = `600 ${small || compact ? 13 : 18}px system-ui, sans-serif`;
   ctx.fillStyle = '#c4b5fd';
-  ctx.fillText('Arena of the Last Garden', cx, world.height * 0.3 + 36);
-  ctx.font = '500 15px system-ui, sans-serif';
+  ctx.fillText('虚空绽放 · Arena of the Last Garden', cx, logoY + (compact ? 22 : 30));
+
+  // Mode selector (4 real buttons).
+  const modeRowY = logoY + (compact ? 36 : (small ? 50 : 58));
+  if (small) {
+    const bw = Math.min(160, (world.width - 42) / 2);
+    const bh = 38;
+    const gx = 10;
+    const gy = 8;
+    MODE_ORDER.forEach((m, i) => {
+      const col = i % 2;
+      const row = Math.floor(i / 2);
+      const bx = cx - bw - gx / 2 + col * (bw + gx);
+      const by = modeRowY + row * (bh + gy);
+      button(ctx, world, bx, by, bw, bh, m.label, `mode-${m.id}`, m.accent, { active: selected === m.id, fontSize: 13 });
+    });
+  } else {
+    const bw = Math.min(148, (world.width - 96) / 4);
+    const bh = 42;
+    const gap = 12;
+    const totalW = bw * 4 + gap * 3;
+    MODE_ORDER.forEach((m, i) => {
+      const bx = cx - totalW / 2 + i * (bw + gap);
+      button(ctx, world, bx, modeRowY, bw, bh, m.label, `mode-${m.id}`, m.accent, { active: selected === m.id, fontSize: 14 });
+    });
+  }
+
+  // Mode description line from meta.js MODES.
+  const descY = modeRowY + (small ? 98 : 62);
+  ctx.font = `600 ${small ? 12 : 14}px system-ui, sans-serif`;
+  ctx.fillStyle = '#e2e8f0';
+  const modeText = MODES[selected]?.text || '';
+  ctx.fillText(`${MODES[selected]?.name || selected}：${modeText}`, cx, descY, world.width - 36);
+
+  // Practice wave preset buttons (Wave 1 / 5 / 10).
+  let nextY = descY + 22;
+  if (selected === 'practice') {
+    const pGap = 10;
+    const pw = small ? Math.min(126, (world.width - 44) / 3) : 178;
+    const ph = 34;
+    const pTotal = pw * 3 + pGap * 2;
+    PRACTICE_WAVES.forEach((opt, i) => {
+      const bx = cx - pTotal / 2 + i * (pw + pGap);
+      button(ctx, world, bx, nextY, pw, ph, opt.label, `practice-wave-${opt.wave}`, '#38bdf8', {
+        active: (world.practiceWave || 1) === opt.wave,
+        fontSize: small ? 11 : 13,
+      });
+    });
+    nextY += ph + 16;
+  } else {
+    nextY += 8;
+  }
+
+  // Primary Start CTA reflecting selected mode.
+  const startW = Math.min(290, world.width - 48);
+  const startLabel = selected === 'practice'
+    ? `▶  开始练习 · Wave ${world.practiceWave || 1}`
+    : `▶  开始${MODES[selected]?.name || '标准模式'}`;
+  button(ctx, world, cx - startW / 2, nextY, startW, 50, startLabel, 'start', modeMeta.accent, { fontSize: 17 });
+
+  // Secondary menu row: Codex, Help, Settings, Sound.
+  const secY = nextY + 64;
+  const secItems = [
+    ['图鉴 Codex', 'codex', '#c084fc'],
+    ['说明 Help', 'help', '#475569'],
+    ['设置 Settings', 'settings', '#475569'],
+    [world.soundOn ? '🔊 音效开' : '🔇 音效关', 'sound', '#475569'],
+  ];
+  if (small) {
+    const bw = Math.min(156, (world.width - 42) / 2);
+    const bh = 38;
+    secItems.forEach(([label, action, accent], i) => {
+      const col = i % 2;
+      const row = Math.floor(i / 2);
+      const bx = cx - bw - 5 + col * (bw + 10);
+      const by = secY + row * (bh + 8);
+      button(ctx, world, bx, by, bw, bh, label, action, accent, { fontSize: 13 });
+    });
+  } else {
+    const bw = 132;
+    const bh = 42;
+    const gap = 10;
+    const totalW = bw * 4 + gap * 3;
+    secItems.forEach(([label, action, accent], i) => {
+      const bx = cx - totalW / 2 + i * (bw + gap);
+      button(ctx, world, bx, secY, bw, bh, label, action, accent, { fontSize: 14 });
+    });
+  }
+
+  // Footer status line.
+  const bestScore = Math.max(world.best || 0, stats.bestScore || 0);
+  ctx.font = `600 ${small ? 11.5 : 13.5}px system-ui, sans-serif`;
   ctx.fillStyle = '#94a3b8';
-  ctx.fillText('The garden is hollow and hungry. You are its last Warden.', cx, world.height * 0.3 + 66);
-  ctx.fillText('Survive ten waves, draft new weapons, and cut down the Hollow Bloom.', cx, world.height * 0.3 + 88);
+  ctx.fillText(
+    `最高分 ${bestScore} · 场次 ${stats.runs} · 成就 ${unlockedAch}/${ACHIEVEMENTS.length} · WASD/双摇杆 · Shift 冲刺 · Q 绽放`,
+    cx, Math.max(secY + (small ? 104 : 68), h * 0.93), world.width - 28,
+  );
+  ctx.restore();
+}
 
-  button(ctx, world, cx - 120, world.height * 0.52, 240, 52, '▶  Start Run', 'start', '#8b7cff');
-  button(ctx, world, cx - 120, world.height * 0.52 + 66, 240, 44, 'How to Play', 'help', '#475569');
-  button(ctx, world, cx - 120, world.height * 0.52 + 122, 240, 44, world.soundOn ? '🔊  Sound: On' : '🔇  Sound: Off', 'sound', '#475569');
-  button(ctx, world, cx - 120, world.height * 0.52 + 178, 240, 44, '设置 Settings', 'settings', '#475569');
+export function drawCodex(ctx, world) {
+  panel(ctx, world, 0.88);
+  const cx = world.width / 2;
+  const w = world.width;
+  const h = world.height;
+  const small = w < 720;
+  const stats = getStats();
+  const tab = world.codexTab || 'enemies';
 
-  ctx.font = '600 14px system-ui, sans-serif';
-  ctx.fillStyle = '#64748b';
-  ctx.fillText(`Best score ${world.best} · WASD + mouse, or touch sticks · Shift dash · P pause`, cx, world.height * 0.9);
+  const seenCount = CODEX_ENEMIES.filter(([id]) => Boolean(stats.enemiesSeen?.[id])).length;
+  const unlockedCount = Object.keys(stats.achievements || {}).length;
+
+  ctx.save();
+  ctx.textAlign = 'center';
+  ctx.font = `900 ${small ? 24 : 30}px system-ui, sans-serif`;
+  ctx.fillStyle = '#f3e8ff';
+  ctx.fillText('虚空图鉴 · CODEX', cx, Math.max(44, h * 0.08));
+
+  // Tab bar
+  const tabY = Math.max(58, h * 0.11);
+  const tabs = [
+    ['enemies', `敌人 ${seenCount}/${CODEX_ENEMIES.length}`, '#c084fc'],
+    ['achievements', `成就 ${unlockedCount}/${ACHIEVEMENTS.length}`, '#fbbf24'],
+    ['stats', '生涯统计 Stats', '#38bdf8'],
+  ];
+  const tabGap = 10;
+  const tabW = Math.min(186, (w - 48 - tabGap * 2) / 3);
+  const tabH = 36;
+  const tabTotal = tabW * 3 + tabGap * 2;
+  tabs.forEach(([id, label, accent], i) => {
+    const bx = cx - tabTotal / 2 + i * (tabW + tabGap);
+    button(ctx, world, bx, tabY, tabW, tabH, label, `codex-tab-${id}`, accent, { active: tab === id, fontSize: small ? 12 : 14 });
+  });
+
+  const bodyTop = tabY + tabH + 14;
+  const bodyBottom = h - 72;
+  const bodyH = Math.max(220, bodyBottom - bodyTop);
+  const padX = Math.max(20, Math.min(64, (w - 1040) / 2));
+  const areaW = w - padX * 2;
+
+  if (tab === 'enemies') {
+    const cols = w >= 980 ? 4 : w >= 640 ? 3 : 2;
+    const rows = Math.ceil(CODEX_ENEMIES.length / cols);
+    const gap = small ? 8 : 12;
+    const cardW = (areaW - gap * (cols - 1)) / cols;
+    const cardH = Math.min(148, (bodyH - gap * (rows - 1)) / rows);
+
+    CODEX_ENEMIES.forEach(([id, name, desc], idx) => {
+      const col = idx % cols;
+      const row = Math.floor(idx / cols);
+      const x = padX + col * (cardW + gap);
+      const y = bodyTop + row * (cardH + gap);
+      const seen = Boolean(stats.enemiesSeen?.[id]);
+
+      cutRect(ctx, x, y, cardW, cardH, 10);
+      ctx.fillStyle = seen ? 'rgba(18, 16, 40, 0.92)' : 'rgba(10, 10, 24, 0.78)';
+      ctx.fill();
+      ctx.strokeStyle = seen ? 'rgba(192, 132, 252, 0.7)' : 'rgba(71, 85, 105, 0.45)';
+      ctx.lineWidth = seen ? 1.5 : 1;
+      ctx.stroke();
+
+      const iconSize = Math.min(54, cardH * 0.56);
+      const iconCx = x + 12 + iconSize * 0.5;
+      const iconCy = y + cardH * 0.5;
+
+      // Sprite or silhouette
+      if (seen) {
+        const img = sprite(id);
+        if (img) {
+          ctx.drawImage(img, iconCx - iconSize / 2, iconCy - iconSize / 2, iconSize, iconSize);
+        } else {
+          traceCutDiamond(ctx, iconCx, iconCy, iconSize * 0.38, 4);
+          ctx.fillStyle = '#c084fc';
+          ctx.fill();
+        }
+      } else {
+        const sil = getDarkSilhouette(id);
+        if (sil) {
+          ctx.save();
+          ctx.globalAlpha = 0.85;
+          ctx.drawImage(sil, iconCx - iconSize / 2, iconCy - iconSize / 2, iconSize, iconSize);
+          ctx.restore();
+        } else {
+          traceCutDiamond(ctx, iconCx, iconCy, iconSize * 0.38, 4);
+          ctx.fillStyle = '#1e1b38';
+          ctx.fill();
+          ctx.strokeStyle = '#475569';
+          ctx.lineWidth = 1.2;
+          ctx.stroke();
+        }
+        ctx.textAlign = 'center';
+        ctx.font = '800 18px system-ui, sans-serif';
+        ctx.fillStyle = 'rgba(148, 163, 184, 0.7)';
+        ctx.fillText('?', iconCx, iconCy + 6);
+      }
+
+      const tx = iconCx + iconSize * 0.5 + 10;
+      const tw = Math.max(60, x + cardW - tx - 10);
+      ctx.textAlign = 'left';
+      ctx.font = `800 ${small ? 13 : 15}px system-ui, sans-serif`;
+      ctx.fillStyle = seen ? '#f8fafc' : '#64748b';
+      ctx.fillText(seen ? name : '???', tx, y + Math.min(28, cardH * 0.28), tw);
+
+      ctx.font = `500 ${small ? 10.5 : 12}px system-ui, sans-serif`;
+      ctx.fillStyle = seen ? '#cbd5e1' : '#475569';
+      drawWrappedCJK(ctx, seen ? desc : '尚未在实战中遭遇该敌人', tx, y + Math.min(48, cardH * 0.5), tw, small ? 14 : 16, cardH >= 100 ? 3 : 2);
+    });
+  } else if (tab === 'achievements') {
+    const cols = w >= 640 ? 2 : 1;
+    const rows = Math.ceil(ACHIEVEMENTS.length / cols);
+    const gap = 8;
+    const cardW = (areaW - gap * (cols - 1)) / cols;
+    const cardH = Math.min(62, (bodyH - gap * (rows - 1)) / rows);
+
+    ACHIEVEMENTS.forEach((ach, idx) => {
+      const col = idx % cols;
+      const row = Math.floor(idx / cols);
+      const x = padX + col * (cardW + gap);
+      const y = bodyTop + row * (cardH + gap);
+      const unlocked = Boolean(stats.achievements?.[ach.id]);
+
+      cutRect(ctx, x, y, cardW, cardH, 8);
+      ctx.fillStyle = unlocked ? 'rgba(34, 24, 14, 0.88)' : 'rgba(12, 14, 28, 0.78)';
+      ctx.fill();
+      ctx.strokeStyle = unlocked ? '#fbbf24' : 'rgba(71, 85, 105, 0.5)';
+      ctx.lineWidth = unlocked ? 1.6 : 1;
+      ctx.stroke();
+
+      // Status diamond
+      const dx = x + 22;
+      const dy = y + cardH / 2;
+      traceCutDiamond(ctx, dx, dy, 10, 2.5);
+      ctx.fillStyle = unlocked ? '#fbbf24' : 'rgba(30, 41, 59, 0.9)';
+      ctx.fill();
+      ctx.strokeStyle = unlocked ? '#fef3c7' : '#64748b';
+      ctx.lineWidth = 1.2;
+      ctx.stroke();
+
+      ctx.textAlign = 'left';
+      ctx.font = `800 ${small ? 13 : 14}px system-ui, sans-serif`;
+      ctx.fillStyle = unlocked ? '#fef3c7' : '#94a3b8';
+      ctx.fillText(ach.name, x + 42, y + cardH * 0.43, cardW - 110);
+
+      ctx.font = `500 ${small ? 11 : 12}px system-ui, sans-serif`;
+      ctx.fillStyle = unlocked ? '#cbd5e1' : '#64748b';
+      ctx.fillText(ach.text, x + 42, y + cardH * 0.76, cardW - 110);
+
+      ctx.textAlign = 'right';
+      ctx.font = '700 11px system-ui, sans-serif';
+      ctx.fillStyle = unlocked ? '#fbbf24' : '#475569';
+      ctx.fillText(unlocked ? '★ 已解锁' : '未解锁', x + cardW - 14, y + cardH * 0.55);
+    });
+  } else {
+    // Lifetime Stats panel
+    const panelW = Math.min(760, areaW);
+    const px = cx - panelW / 2;
+    const panelH = Math.min(430, bodyH);
+    cutRect(ctx, px, bodyTop, panelW, panelH, 14);
+    ctx.fillStyle = 'rgba(14, 14, 34, 0.92)';
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(56, 189, 248, 0.55)';
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+
+    const evoIdx = Math.max(0, Math.min(4, (stats.maxEvolution || 1) - 1));
+    const rows = [
+      ['总局数', `${stats.runs}`, '通关次数', `${stats.wins}`],
+      ['累计击杀', `${stats.totalKills}`, '击败 BOSS', `${stats.bossKills}`],
+      ['最高分数', `${Math.max(stats.bestScore || 0, world.best || 0)}`, '最高波次', `Wave ${stats.bestWave || 0}`],
+      ['无尽最高波次', `Wave ${stats.bestEndlessWave || 0}`, '单局最高连杀', `${stats.bestCombo || 0}`],
+      ['最高进化', `${EVOLUTION_NAMES[evoIdx]} (${stats.maxEvolution || 1}/5)`, '技能融合', `${stats.fusions || 0} 次 (${stats.fusionKinds || 0}/12 种)`],
+      ['累计擦弹', `${stats.grazes || 0}`, '完美冲刺', `${stats.perfectDashes || 0}`],
+    ];
+    const rowH = Math.min(42, (panelH - 132) / rows.length);
+    rows.forEach(([l1, v1, l2, v2], i) => {
+      const ry = bodyTop + 34 + i * rowH;
+      const mid = px + panelW / 2;
+      ctx.textAlign = 'left';
+      ctx.font = '600 13px system-ui, sans-serif';
+      ctx.fillStyle = '#94a3b8';
+      ctx.fillText(l1, px + 24, ry);
+      ctx.fillText(l2, mid + 14, ry);
+
+      ctx.textAlign = 'right';
+      ctx.font = '800 15px system-ui, sans-serif';
+      ctx.fillStyle = '#f8fafc';
+      ctx.fillText(v1, mid - 24, ry);
+      ctx.fillText(v2, px + panelW - 24, ry);
+
+      ctx.strokeStyle = 'rgba(148, 163, 184, 0.12)';
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(px + 20, ry + 12);
+      ctx.lineTo(px + panelW - 20, ry + 12);
+      ctx.stroke();
+    });
+
+    // Boss defeat checklist
+    const bossY = bodyTop + 36 + rows.length * rowH + 14;
+    ctx.textAlign = 'left';
+    ctx.font = '700 12px system-ui, sans-serif';
+    ctx.fillStyle = '#c4b5fd';
+    ctx.fillText('四境 BOSS 讨伐纪录：', px + 24, bossY);
+    const chipGap = 10;
+    const chipW = (panelW - 48 - chipGap * 3) / 4;
+    BOSS_CODEX.forEach(([bk, bn], i) => {
+      const bx = px + 24 + i * (chipW + chipGap);
+      const by = bossY + 10;
+      const beaten = Boolean(stats.bossesSeen?.[bk]);
+      cutRect(ctx, bx, by, chipW, 30, 6);
+      ctx.fillStyle = beaten ? 'rgba(139, 92, 246, 0.25)' : 'rgba(15, 23, 42, 0.7)';
+      ctx.fill();
+      ctx.strokeStyle = beaten ? '#c084fc' : 'rgba(71, 85, 105, 0.5)';
+      ctx.lineWidth = 1.2;
+      ctx.stroke();
+      ctx.textAlign = 'center';
+      ctx.font = '700 12px system-ui, sans-serif';
+      ctx.fillStyle = beaten ? '#f3e8ff' : '#64748b';
+      ctx.fillText(beaten ? `✓ ${bn}` : `○ ${bn}`, bx + chipW / 2, by + 19, chipW - 8);
+    });
+
+    // Last build summary
+    const buildY = bossY + 58;
+    ctx.textAlign = 'left';
+    ctx.font = '600 12.5px system-ui, sans-serif';
+    ctx.fillStyle = '#cbd5e1';
+    ctx.fillText(`最近构筑：${stats.lastBuild || '暂无记录'}`, px + 24, Math.min(bodyTop + panelH - 14, buildY), panelW - 48);
+  }
+
+  button(ctx, world, cx - 95, h - 58, 190, 44, '返回 Back', 'codex-close', '#7c3aed');
   ctx.restore();
 }
 
@@ -807,41 +1222,155 @@ export function drawLevelUp(ctx, world) {
   ctx.restore();
 }
 
-export function drawGameOver(ctx, world) {
-  panel(ctx, world, 0.68);
+function drawSettlementCard(ctx, world, { won, topY }) {
   const cx = world.width / 2;
+  const small = world.width < 680;
+  const cardW = Math.min(640, world.width - 32);
+  const unlocked = world.newlyUnlocked || [];
+  const hasUnlock = unlocked.length > 0;
+  const cols = small ? 2 : 3;
+  const rowsCount = Math.ceil(6 / cols);
+  const cardH = (won ? 106 : 134) + rowsCount * 48 + (hasUnlock ? 44 : 0);
+  const x = cx - cardW / 2;
+  const y = topY;
+
+  cutRect(ctx, x, y, cardW, cardH, 14);
+  ctx.fillStyle = 'rgba(12, 11, 28, 0.9)';
+  ctx.fill();
+  ctx.strokeStyle = won ? 'rgba(253, 224, 71, 0.65)' : 'rgba(251, 113, 133, 0.6)';
+  ctx.lineWidth = 1.6;
+  ctx.stroke();
+
+  let curY = y + 28;
+  // Cause of death banner on Game Over
+  if (!won) {
+    const cause = world.stats?.deathCause || '虚空侵蚀';
+    ctx.textAlign = 'center';
+    ctx.font = `800 ${small ? 14 : 16}px system-ui, sans-serif`;
+    ctx.fillStyle = '#fda4af';
+    ctx.fillText(`死因：${cause}`, cx, curY, cardW - 32);
+    curY += 28;
+  }
+
+  // 2x3 settlement telemetry grid
+  const dealt = Math.round(world.stats?.damageDealt || 0);
+  const taken = Math.round(world.stats?.damageTaken || 0);
+  const cells = [
+    ['生存时间', formatRunTime(world.runTime)],
+    ['到达波次', `Wave ${world.wave}${world.endless ? ' ∞' : ''}`],
+    ['击杀数', `${world.kills}`],
+    ['得分 / 纪录', `${world.score} / ${world.best}`],
+    ['最高连杀', `${world.bestCombo || 0} 连杀`],
+    ['造成 / 承受伤害', `${dealt} / ${taken}`],
+  ];
+  const cellW = (cardW - 36) / cols;
+  const cellH = 48;
+  cells.forEach(([label, val], i) => {
+    const col = i % cols;
+    const row = Math.floor(i / cols);
+    const cellX = x + 18 + col * cellW;
+    const cellY = curY + row * cellH;
+    ctx.textAlign = 'center';
+    ctx.font = '600 11.5px system-ui, sans-serif';
+    ctx.fillStyle = '#94a3b8';
+    ctx.fillText(label, cellX + cellW / 2, cellY + 12);
+    ctx.font = `800 ${small ? 14 : 16}px system-ui, sans-serif`;
+    ctx.fillStyle = '#f8fafc';
+    ctx.fillText(val, cellX + cellW / 2, cellY + 32, cellW - 10);
+  });
+
+  let footerY = curY + rowsCount * cellH + 14;
+  ctx.strokeStyle = 'rgba(148, 163, 184, 0.2)';
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.moveTo(x + 20, footerY - 12);
+  ctx.lineTo(x + cardW - 20, footerY - 12);
+  ctx.stroke();
+
+  const summary = world.buildSummary || formatBuildSummary(world.player);
+  ctx.textAlign = 'center';
+  ctx.font = `700 ${small ? 12 : 13.5}px system-ui, sans-serif`;
+  ctx.fillStyle = '#c4b5fd';
+  ctx.fillText(`构筑总结：${summary}`, cx, footerY + 6, cardW - 32);
+
+  if (hasUnlock) {
+    const achY = footerY + 24;
+    cutRect(ctx, x + 20, achY, cardW - 40, 30, 7);
+    ctx.fillStyle = 'rgba(251, 191, 36, 0.16)';
+    ctx.fill();
+    ctx.strokeStyle = '#fbbf24';
+    ctx.lineWidth = 1.2;
+    ctx.stroke();
+    ctx.font = `800 ${small ? 12 : 13}px system-ui, sans-serif`;
+    ctx.fillStyle = '#fde68a';
+    ctx.fillText(`★ 新解锁成就：${unlocked.join(' · ')}`, cx, achY + 20, cardW - 56);
+  }
+  return y + cardH;
+}
+
+function modeSubtitle(world) {
+  if (world.mode === 'challenge' && world.challengeSchool && SCHOOLS[world.challengeSchool]) {
+    return `挑战模式 · 锁定流派：${SCHOOLS[world.challengeSchool].name}`;
+  }
+  if (world.mode === 'endless' || world.endless) return '无尽模式 · Endless';
+  if (world.mode === 'practice') return '练习模式 · 不计入生涯纪录';
+  return '标准模式 · Standard';
+}
+
+export function drawGameOver(ctx, world) {
+  panel(ctx, world, 0.74);
+  const cx = world.width / 2;
+  const small = world.width < 640;
   ctx.save();
   ctx.textAlign = 'center';
-  ctx.font = '900 52px system-ui, sans-serif';
+  const titleY = Math.max(76, world.height * 0.16);
+  ctx.font = `900 ${small ? 36 : 48}px system-ui, sans-serif`;
   ctx.fillStyle = '#fb7185';
-  ctx.fillText('The Garden Falls', cx, world.height * 0.32);
-  ctx.font = '600 17px system-ui, sans-serif';
+  ctx.fillText('The Garden Falls', cx, titleY);
+  ctx.font = '600 15px system-ui, sans-serif';
   ctx.fillStyle = '#cbd5e1';
-  ctx.fillText('The Hollow Bloom feeds on another Warden.', cx, world.height * 0.32 + 34);
-  statsLine(ctx, world, cx, world.height * 0.32 + 74);
-  button(ctx, world, cx - 110, world.height * 0.55, 220, 50, '↻  Play Again', 'restart', '#7c3aed');
-  button(ctx, world, cx - 110, world.height * 0.55 + 62, 220, 44, 'Title', 'title', '#475569');
+  ctx.fillText(modeSubtitle(world), cx, titleY + 28);
+
+  const cardBottom = drawSettlementCard(ctx, world, { won: false, topY: titleY + 46 });
+  const btnY = Math.min(world.height - 68, cardBottom + 22);
+  const bw = small ? 148 : 200;
+  button(ctx, world, cx - bw - 8, btnY, bw, 46, '↻  Play Again', 'restart', '#7c3aed');
+  button(ctx, world, cx + 8, btnY, bw, 46, '主菜单 Title', 'title', '#475569');
   ctx.restore();
 }
 
 export function drawVictory(ctx, world) {
-  panel(ctx, world, 0.62);
+  panel(ctx, world, 0.68);
   const cx = world.width / 2;
+  const small = world.width < 640;
   ctx.save();
   ctx.textAlign = 'center';
-  ctx.font = '900 52px system-ui, sans-serif';
+  const titleY = Math.max(76, world.height * 0.15);
+  ctx.font = `900 ${small ? 34 : 46}px system-ui, sans-serif`;
   ctx.fillStyle = '#fde68a';
   ctx.shadowColor = '#f59e0b';
-  ctx.shadowBlur = 26;
-  ctx.fillText('The Garden Blooms Again', cx, world.height * 0.32);
+  ctx.shadowBlur = 24;
+  ctx.fillText('The Garden Blooms Again', cx, titleY);
   ctx.shadowBlur = 0;
-  ctx.font = '600 17px system-ui, sans-serif';
+  ctx.font = '600 15px system-ui, sans-serif';
   ctx.fillStyle = '#cbd5e1';
-  ctx.fillText('The Hollow Bloom is cut down. Dawn returns to the Last Garden.', cx, world.height * 0.32 + 34);
-  statsLine(ctx, world, cx, world.height * 0.32 + 74);
-  button(ctx, world, cx - 110, world.height * 0.52, 220, 50, '∞  Endless', 'endless', '#7c3aed');
-  button(ctx, world, cx - 110, world.height * 0.52 + 62, 220, 46, '↻  Play Again', 'restart', '#b45309');
-  button(ctx, world, cx - 110, world.height * 0.52 + 120, 220, 44, 'Title', 'title', '#475569');
+  ctx.fillText(`终焉之花已被斩落 · ${modeSubtitle(world)}`, cx, titleY + 28);
+
+  const cardBottom = drawSettlementCard(ctx, world, { won: true, topY: titleY + 46 });
+  const btnY = Math.min(world.height - 68, cardBottom + 22);
+  const canEndless = world.mode !== 'practice';
+  if (canEndless) {
+    const bw = small ? 110 : 180;
+    const gap = 10;
+    const total = bw * 3 + gap * 2;
+    button(ctx, world, cx - total / 2, btnY, bw, 46, '∞  Endless', 'endless', '#7c3aed', { fontSize: small ? 13 : 15 });
+    button(ctx, world, cx - total / 2 + bw + gap, btnY, bw, 46, '↻  Play Again', 'restart', '#b45309', { fontSize: small ? 13 : 15 });
+    button(ctx, world, cx - total / 2 + (bw + gap) * 2, btnY, bw, 46, '主菜单 Title', 'title', '#475569', { fontSize: small ? 13 : 15 });
+  } else {
+    const bw = small ? 148 : 200;
+    button(ctx, world, cx - bw - 8, btnY, bw, 46, '↻  再来练习', 'restart', '#38bdf8');
+    button(ctx, world, cx + 8, btnY, bw, 46, '主菜单 Title', 'title', '#475569');
+  }
   ctx.restore();
 }
 

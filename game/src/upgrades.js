@@ -2,9 +2,9 @@
 // weapon the Warden already carries, or a passive boon. The draft always
 // offers three distinct cards, preferring choices that are not maxed out.
 
-import { rng } from './random.js?v=20261225j';
-import { WEAPONS, giveWeapon } from './weapons.js?v=20261225j';
-import { ABILITIES, FUSIONS, SCHOOLS, applyAbility, applyFusion, availableFusions } from './builds.js?v=20261225j';
+import { rng } from './random.js?v=20261225k';
+import { WEAPONS, giveWeapon } from './weapons.js?v=20261225k';
+import { ABILITIES, FUSIONS, SCHOOLS, applyAbility, applyFusion, availableFusions } from './builds.js?v=20261225k';
 
 export const PASSIVES = {
   swift: { name: 'Swift Petals', describe: () => '+12% move speed', apply: (p) => { p.speedBonus += 0.12; } },
@@ -32,14 +32,19 @@ const PASSIVE_DETAIL = {
   vitality: (p) => `生命上限 ${p.maxHp} → ${p.maxHp + 25}`,
 };
 
-export function rollChoices(player) {
+export function rollChoices(player, challengeSchool = null) {
+  const lockedSchool = typeof challengeSchool === 'string'
+    ? challengeSchool
+    : (challengeSchool && typeof challengeSchool === 'object' ? challengeSchool.challengeSchool : null);
   const pool = [];
-  for (const [id, weapon] of Object.entries(WEAPONS)) {
-    const owned = player.weapons.find((carried) => carried.id === id);
-    if (!owned) {
-      pool.push({ kind: 'weapon', id, title: weapon.name, text: 'New weapon', detail: WEAPON_STATS[id](1), color: weapon.color });
-    } else if (owned.level < weapon.maxLevel) {
-      pool.push({ kind: 'weapon', id, title: weapon.name, text: `Level ${owned.level} → ${owned.level + 1}`, detail: `${WEAPON_STATS[id](owned.level)}  →  ${WEAPON_STATS[id](owned.level + 1)}`, color: weapon.color });
+  if (!lockedSchool) {
+    for (const [id, weapon] of Object.entries(WEAPONS)) {
+      const owned = player.weapons.find((carried) => carried.id === id);
+      if (!owned) {
+        pool.push({ kind: 'weapon', id, title: weapon.name, text: 'New weapon', detail: WEAPON_STATS[id](1), color: weapon.color });
+      } else if (owned.level < weapon.maxLevel) {
+        pool.push({ kind: 'weapon', id, title: weapon.name, text: `Level ${owned.level} → ${owned.level + 1}`, detail: `${WEAPON_STATS[id](owned.level)}  →  ${WEAPON_STATS[id](owned.level + 1)}`, color: weapon.color });
+      }
     }
   }
   for (const [id, passive] of Object.entries(PASSIVES)) {
@@ -47,6 +52,7 @@ export function rollChoices(player) {
   }
   if (player.build) {
     for (const [id, ab] of Object.entries(ABILITIES)) {
+      if (lockedSchool && ab.school !== lockedSchool) continue;
       if (player.build.abilities.has(id)) continue;
       if (id === 'funnel_twin' && !player.build.abilities.has('funnel_one')) continue;
       if (id === 'refract' && !player.build.abilities.has('prism_beam')) continue;
@@ -59,16 +65,18 @@ export function rollChoices(player) {
         color: SCHOOLS[ab.school].color,
         rarity: owned >= 2 ? 'epic' : owned >= 1 ? 'rare' : 'common',
         tag: SCHOOLS[ab.school].name,
-        weight: 1 + owned * 0.7,
+        weight: (lockedSchool ? 2.4 : 1) + owned * 0.7,
       });
     }
-    for (const id of availableFusions(player.build)) {
-      const f = FUSIONS[id];
-      pool.push({
-        kind: 'fusion', id, title: `融合·${f.name}`, text: f.text,
-        color: '#ffd166', rarity: 'legendary',
-        tag: f.schools.map((s) => SCHOOLS[s].name).join(' + '), weight: 2.2,
-      });
+    if (!lockedSchool) {
+      for (const id of availableFusions(player.build)) {
+        const f = FUSIONS[id];
+        pool.push({
+          kind: 'fusion', id, title: `融合·${f.name}`, text: f.text,
+          color: '#ffd166', rarity: 'legendary',
+          tag: f.schools.map((s) => SCHOOLS[s].name).join(' + '), weight: 2.2,
+        });
+      }
     }
   }
   const choices = [];
