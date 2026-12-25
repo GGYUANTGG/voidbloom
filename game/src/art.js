@@ -7,14 +7,15 @@
 // violet-magenta-organic with one accent hue per kind. Backgrounds stay
 // darker and less saturated than anything that can hurt you.
 
-import { sprite, spriteWhite } from './painted.js?v=20261225h';
-import { drawRiggedPlayer, drawRiggedDrifter, drawRiggedDarter, drawRiggedSpitter, drawRiggedWeaver, drawRiggedBrute, drawRiggedBoss } from './rigged.js?v=20261225h';
+import { sprite, spriteWhite } from './painted.js?v=20261225i';
+import { drawRiggedPlayer, drawRiggedDrifter, drawRiggedDarter, drawRiggedSpitter, drawRiggedWeaver, drawRiggedBrute, drawRiggedBoss } from './rigged.js?v=20261225i';
+import { getSettings } from './settings.js?v=20261225i';
 
 let cachedFrameTime = -1;
 let cachedFrameDt = 1 / 60;
 function frameDt(world) {
   const t = world.time || 0;
-  if (t === cachedFrameTime) return cachedFrameDt;
+  if (t === cachedFrameTime) return 0;
   if (cachedFrameTime < 0 || t < cachedFrameTime) {
     cachedFrameTime = t;
     cachedFrameDt = 1 / 60;
@@ -118,7 +119,7 @@ function drawSprite(ctx, name, size, rotation, flash = 0, alpha = 1) {
   if (flash > 0) {
     const white = spriteWhite(name);
     if (white) {
-      ctx.globalAlpha = alpha * Math.min(0.85, flash * 1.4);
+      ctx.globalAlpha = alpha * Math.min(0.85, flash * 1.4) * getSettings().flash;
       ctx.drawImage(white, -w / 2, -size / 2, w, size);
     }
   }
@@ -135,6 +136,13 @@ const SPRITE_FRAME = {
   weaver: { scale: 2.9, base: -Math.PI / 2 },
   brute: { scale: 2.5, base: -Math.PI / 2 },
   boss: { scale: 2.7, base: 0 },
+  rooter: { scale: 2.6, base: -Math.PI / 2 },
+  prism: { scale: 2.8, base: -Math.PI / 2 },
+  siphon: { scale: 2.8, base: -Math.PI / 2 },
+  splitter: { scale: 2.6, base: -Math.PI / 2 },
+  shieldbearer: { scale: 2.6, base: -Math.PI / 2 },
+  healer: { scale: 2.7, base: -Math.PI / 2 },
+  sniper: { scale: 2.8, base: -Math.PI / 2 },
 };
 
 // Petal-tip energy charge glow + crisp directional muzzle flash.

@@ -2,7 +2,8 @@
 // level-up draft, game over and victory. Each returns its clickable buttons
 // so main.js can route mouse clicks without knowing the layout.
 
-import { ICON_COLOR, drawIcon, traceCutDiamond } from './icons.js?v=20261225h';
+import { ICON_COLOR, drawIcon, traceCutDiamond } from './icons.js?v=20261225i';
+import { getSettings } from './settings.js?v=20261225i';
 
 const RARITY_STYLES = {
   common:    { color: '#94a3b8', label: 'COMMON' },
@@ -449,6 +450,7 @@ export function drawTitle(ctx, world) {
   button(ctx, world, cx - 120, world.height * 0.52, 240, 52, '▶  Start Run', 'start', '#8b7cff');
   button(ctx, world, cx - 120, world.height * 0.52 + 66, 240, 44, 'How to Play', 'help', '#475569');
   button(ctx, world, cx - 120, world.height * 0.52 + 122, 240, 44, world.soundOn ? '🔊  Sound: On' : '🔇  Sound: Off', 'sound', '#475569');
+  button(ctx, world, cx - 120, world.height * 0.52 + 178, 240, 44, '设置 Settings', 'settings', '#475569');
 
   ctx.font = '600 14px system-ui, sans-serif';
   ctx.fillStyle = '#64748b';
@@ -500,7 +502,8 @@ export function drawPause(ctx, world) {
   ctx.fillText('Paused', cx, world.height * 0.36);
   statsLine(ctx, world, cx, world.height * 0.36 + 40);
   button(ctx, world, cx - 110, world.height * 0.5, 220, 48, 'Resume', 'resume', '#7c3aed');
-  button(ctx, world, cx - 110, world.height * 0.5 + 60, 220, 44, 'Quit to Title', 'title', '#475569');
+  button(ctx, world, cx - 110, world.height * 0.5 + 60, 220, 44, '设置 Settings', 'settings', '#475569');
+  button(ctx, world, cx - 110, world.height * 0.5 + 116, 220, 44, 'Quit to Title', 'title', '#475569');
   ctx.restore();
 }
 
@@ -834,5 +837,39 @@ export function drawVictory(ctx, world) {
   button(ctx, world, cx - 110, world.height * 0.52, 220, 50, '∞  Endless', 'endless', '#7c3aed');
   button(ctx, world, cx - 110, world.height * 0.52 + 62, 220, 46, '↻  Play Again', 'restart', '#b45309');
   button(ctx, world, cx - 110, world.height * 0.52 + 120, 220, 44, 'Title', 'title', '#475569');
+  ctx.restore();
+}
+
+
+export function drawSettings(ctx, world) {
+  panel(ctx, world, 0.78);
+  const cx = world.width / 2;
+  const st = getSettings();
+  ctx.save();
+  ctx.textAlign = 'center';
+  ctx.font = '800 30px system-ui, sans-serif';
+  ctx.fillStyle = '#f8fafc';
+  ctx.fillText('设置 Settings', cx, world.height * 0.14);
+  const rows = [
+    ['摇杆大小', `${Math.round(st.stickRadius)}`, 'set-stickRadius'],
+    ['摇杆透明度', st.stickOpacity.toFixed(2), 'set-stickOpacity'],
+    ['摇杆灵敏度', st.stickSensitivity.toFixed(1), 'set-stickSensitivity'],
+    ['左右手', st.leftHanded ? '左手' : '右手', 'set-leftHanded'],
+    ['摇杆位置', st.fixedSticks ? '固定' : '浮动', 'set-fixedSticks'],
+    ['震屏强度', st.shake.toFixed(1), 'set-shake'],
+    ['闪光强度', st.flash.toFixed(1), 'set-flash'],
+    ['粒子强度', st.particles.toFixed(1), 'set-particles'],
+    ['震动', st.vibration ? '开' : '关', 'set-vibration'],
+    ['音乐音量', st.musicVolume.toFixed(1), 'set-musicVolume'],
+    ['音效音量', st.sfxVolume.toFixed(1), 'set-sfxVolume'],
+    ['语言', st.language === 'zh' ? '中文' : 'English', 'set-language'],
+  ];
+  const rowH = Math.min(42, (world.height * 0.68) / rows.length);
+  rows.forEach(([label, value, action], i) => {
+    const bw = Math.min(380, world.width - 32);
+    button(ctx, world, cx - bw / 2, world.height * 0.18 + i * rowH, bw, rowH - 6,
+      `${label}：${value}`, action, '#334155');
+  });
+  button(ctx, world, cx - 90, world.height * 0.9, 180, 44, '返回 Back', 'settings-close', '#7c3aed');
   ctx.restore();
 }

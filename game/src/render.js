@@ -2,12 +2,12 @@
 // hearts, lightning zaps, bullets, the brood, the Warden and the weather of
 // falling petals. Capped screen shake and damage number pop are applied here.
 
-import { sprites, PETAL_BY_BIOME } from './sprites.js?v=20261225h';
-import { drawPlayerBody, drawEnemyBody, drawBolt, drawDeathParts } from './art.js?v=20261225h';
-import { drawBackdrop, drawForeground } from './backdrop.js?v=20261225h';
-import { biomeForWave } from './world.js?v=20261225h';
-import { rng } from './random.js?v=20261225h';
-import { getSettings } from './settings.js?v=20261225h';
+import { sprites, PETAL_BY_BIOME } from './sprites.js?v=20261225i';
+import { drawPlayerBody, drawEnemyBody, drawBolt, drawDeathParts } from './art.js?v=20261225i';
+import { drawBackdrop, drawForeground } from './backdrop.js?v=20261225i';
+import { biomeForWave } from './world.js?v=20261225i';
+import { rng } from './random.js?v=20261225i';
+import { getSettings } from './settings.js?v=20261225i';
 
 const SHAKE_CAP = 14;
 
@@ -103,7 +103,7 @@ export function drawWorld(ctx, world) {
 
   if (world.boss && world.boss.telegraph > 0) {
     const boss = world.boss;
-    const a = boss.chargeAngle, len = 320, half = boss.radius * 0.95;
+    const a = boss.chargeAngle, len = 190, half = boss.radius * 0.95;
     const px = -Math.sin(a), py = Math.cos(a);
     const ex = boss.x + Math.cos(a) * len, ey = boss.y + Math.sin(a) * len;
     ctx.save();
@@ -143,9 +143,79 @@ export function drawWorld(ctx, world) {
     ctx.restore();
   }
 
+  // Build-system battlefield objects: gravity wells, funnels, summons, laser.
+  for (const well of world.wells || []) {
+    ctx.save();
+    const pulse = 1 + Math.sin(world.time * 5) * 0.06;
+    const grad = ctx.createRadialGradient(well.x, well.y, 4, well.x, well.y, well.radius * pulse);
+    grad.addColorStop(0, 'rgba(10,4,24,0.95)');
+    grad.addColorStop(0.25, 'rgba(109,40,217,0.55)');
+    grad.addColorStop(1, 'rgba(109,40,217,0)');
+    ctx.fillStyle = grad;
+    ctx.beginPath(); ctx.arc(well.x, well.y, well.radius * pulse, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = 'rgba(196,181,253,0.8)'; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.arc(well.x, well.y, 26 * pulse, world.time * 3, world.time * 3 + 4.2); ctx.stroke();
+    ctx.restore();
+  }
+  for (const f of world.funnels || []) {
+    ctx.save();
+    ctx.translate(f.x, f.y);
+    ctx.rotate(world.time * 2.4);
+    ctx.fillStyle = '#164e63';
+    ctx.strokeStyle = '#67e8f9'; ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(13, 0); ctx.lineTo(-8, -9); ctx.lineTo(-4, 0); ctx.lineTo(-8, 9); ctx.closePath();
+    ctx.fill(); ctx.stroke();
+    ctx.fillStyle = '#cffafe';
+    ctx.beginPath(); ctx.arc(2, 0, 3.4, 0, Math.PI * 2); ctx.fill();
+    ctx.restore();
+  }
+  for (const s of world.summons || []) {
+    ctx.save();
+    ctx.translate(s.x, s.y + Math.sin(s.wobble) * 3);
+    ctx.fillStyle = 'rgba(101,163,13,0.9)';
+    ctx.strokeStyle = '#bef264'; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.ellipse(0, 0, 13, 10 + Math.sin(s.wobble * 1.7) * 2, 0, 0, Math.PI * 2);
+    ctx.fill(); ctx.stroke();
+    ctx.fillStyle = '#ecfccb';
+    ctx.beginPath(); ctx.arc(4, -2, 3, 0, Math.PI * 2); ctx.fill();
+    ctx.restore();
+  }
+  if (world.laser) {
+    const L = world.laser;
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    for (const [w, style] of [[13, 'rgba(217,70,239,0.28)'], [6, 'rgba(240,171,252,0.75)'], [2.4, '#ffffff']]) {
+      ctx.strokeStyle = style; ctx.lineWidth = w; ctx.lineCap = 'round';
+      ctx.beginPath(); ctx.moveTo(L.x1, L.y1); ctx.lineTo(L.x2, L.y2); ctx.stroke();
+      if (L.refract) { ctx.beginPath(); ctx.moveTo(L.refract.x1, L.refract.y1); ctx.lineTo(L.refract.x2, L.refract.y2); ctx.stroke(); }
+    }
+    ctx.restore();
+  }
+
   drawDeathParts(ctx, world);
   for (const enemy of world.enemies) {
     drawEnemyBody(ctx, world, enemy);
+    if (enemy.elite) {
+      ctx.save();
+      ctx.strokeStyle = 'rgba(255, 209, 102, 0.9)';
+      ctx.lineWidth = 2.5;
+      ctx.setLineDash([8, 6]);
+      ctx.lineDashOffset = -world.time * 30;
+      ctx.beginPath();
+      ctx.arc(enemy.x, enemy.y, enemy.radius + 12, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+    }
+    if (enemy.shieldHp > 0) {
+      ctx.save();
+      ctx.strokeStyle = 'rgba(103, 232, 249, 0.75)';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.arc(enemy.x, enemy.y, enemy.radius + 7, 0, Math.PI * 2 * Math.min(1, enemy.shieldHp / enemy.maxHp));
+      ctx.stroke();
+      ctx.restore();
+    }
     if (!enemy.isBoss && enemy.hp < enemy.maxHp) {
       const w = enemy.radius * 2;
       const frac = Math.max(0, enemy.hp / enemy.maxHp);

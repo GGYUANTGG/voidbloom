@@ -6,6 +6,8 @@
 const MUSIC_NOTES = [0, 3, 5, 7, 10, 12, 10, 7, 5, 3];
 const MUSIC_ROOT = 196; // G3
 
+import { getSettings } from './settings.js?v=20261225i';
+
 export class SoundEngine {
   constructor() {
     this.context = null;
@@ -25,11 +27,11 @@ export class SoundEngine {
     if (!AudioContextClass) return;
     this.context = new AudioContextClass();
     this.master = this.context.createGain();
-    this.master.gain.value = this.muted ? 0 : 0.5;
+    this.master.gain.value = this.muted ? 0 : 0.55 * getSettings().sfxVolume;
     this.master.connect(this.context.destination);
     this.musicGain = this.context.createGain();
-    this.musicGain.gain.value = 0.16;
-    this.musicGain.connect(this.master);
+    this.musicGain.gain.value = 0.23 * getSettings().musicVolume;
+    this.musicGain.connect(this.context.destination);
     this.startMusic();
   }
 
@@ -37,9 +39,15 @@ export class SoundEngine {
     if (this.context && this.context.state === 'running') this.context.suspend();
   }
 
+  refreshVolumes() {
+    if (this.master && !this.muted) this.master.gain.value = 0.55 * getSettings().sfxVolume;
+    if (this.musicGain) this.musicGain.gain.value = 0.23 * getSettings().musicVolume;
+  }
+
   setMuted(muted) {
     this.muted = muted;
-    if (this.master) this.master.gain.value = muted ? 0 : 0.5;
+    if (this.master) this.master.gain.value = muted ? 0 : 0.55 * getSettings().sfxVolume;
+    if (this.musicGain) this.musicGain.gain.value = muted ? 0 : 0.23 * getSettings().musicVolume;
   }
 
   tone({ frequency = 440, end = null, type = 'square', duration = 0.12, volume = 0.2, when = 0, destination = null }) {
@@ -105,7 +113,7 @@ export class SoundEngine {
   startMusic() {
     if (this.musicTimer !== null) return;
     const tick = () => {
-      if (!this.context) return;
+      if (!this.context || this.context.state !== 'running') return;
       const step = this.musicStep++;
       const note = MUSIC_NOTES[step % MUSIC_NOTES.length];
       const frequency = MUSIC_ROOT * Math.pow(2, note / 12);

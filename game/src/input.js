@@ -2,7 +2,7 @@
 // router. Keys are stored by code (KeyW, ArrowUp, ...) so layout never matters,
 // and every press is also queued once so menus can react to a tap, not a hold.
 
-import { getSettings } from './settings.js?v=20261225h';
+import { getSettings } from './settings.js?v=20261225i';
 
 export const GAMEPAD_DEADZONE = 0.18;
 
@@ -35,11 +35,12 @@ export function readGamepadState(pad, deadzone = GAMEPAD_DEADZONE) {
   const rtBtn = buttons[7];
   const rt = Boolean(rtBtn && (rtBtn.pressed || rtBtn.value > 0.25));
   const dash = Boolean(buttons[0]?.pressed);
+  const overload = Boolean(buttons[4]?.pressed);
   const pause = Boolean(buttons[9]?.pressed);
   // X / Y / B pick the three level-up cards, left to right.
   const choices = [Boolean(buttons[2]?.pressed), Boolean(buttons[3]?.pressed), Boolean(buttons[1]?.pressed)];
 
-  return { move, aim, fire: rMag > 0.4 || rt, dash, pause, choices };
+  return { move, aim, fire: rMag > 0.4 || rt, dash, pause, choices, overload };
 }
 
 export class Input {
@@ -107,7 +108,11 @@ export class Input {
         // Dedicated dash button (bottom corner above aim stick): tap = dash.
         const rect = canvas.getBoundingClientRect();
         const dashX = getSettings().leftHanded ? 70 : rect.width - 70;
-        if (Math.hypot(x - dashX, y - (rect.height - 200)) < 48) {
+        if (this.playing && Math.hypot(x - dashX, y - (rect.height - 310)) < 44) {
+          this.pressed.add('KeyQ');
+          continue;
+        }
+        if (this.playing && Math.hypot(x - dashX, y - (rect.height - 200)) < 48) {
           this.pressed.add('Space');
           continue;
         }
@@ -188,6 +193,8 @@ export class Input {
     this.gamepadAim = state.aim;
     this.gamepadFire = state.fire;
     if (state.dash && !this.prevPadButtons.dash) this.pressed.add('Space');
+    if (state.overload && !this.prevPadButtons.overload) this.pressed.add('KeyQ');
+    this.prevPadButtons.overload = state.overload;
     if (state.pause && !this.prevPadButtons.pause) this.pressed.add('KeyP');
     state.choices.forEach((down, i) => {
       if (down && !this.prevPadButtons.choices[i]) this.pressed.add(`Digit${i + 1}`);
@@ -229,6 +236,11 @@ export class Input {
       ctx.fillStyle = '#e0f2fe'; ctx.font = '700 15px system-ui';
       ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
       ctx.fillText('冲刺', dashX, rect.height - 200);
+      ctx.beginPath(); ctx.arc(dashX, rect.height - 310, 40, 0, Math.PI * 2);
+      ctx.fillStyle = `rgba(192, 132, 252, ${s.stickOpacity * 0.7})`; ctx.fill();
+      ctx.strokeStyle = 'rgba(233, 213, 255, 0.8)'; ctx.stroke();
+      ctx.fillStyle = '#faf5ff';
+      ctx.fillText('绽放', dashX, rect.height - 310);
       ctx.restore();
     }
     for (const stick of [this.touchMove, this.touchAim]) {

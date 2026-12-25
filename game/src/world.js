@@ -2,14 +2,15 @@
 // spawning, kills and their rewards, experience shards, hearts, collisions
 // and the win/lose edges of a run. Rendering and input live elsewhere.
 
-import { RUN, STORAGE_KEY, isBossWave, enemyHpScale, biomeForWave } from './config.js?v=20261225h';
+import { RUN, STORAGE_KEY, isBossWave, enemyHpScale, biomeForWave } from './config.js?v=20261225i';
 export { isBossWave, enemyHpScale, biomeForWave };
-import { ParticleField } from './particles.js?v=20261225h';
-import { createPlayer, updatePlayer, damagePlayer, playerMagnet } from './player.js?v=20261225h';
-import { spawnEnemy, spawnBoss, updateEnemies } from './enemies.js?v=20261225h';
-import { updateWeapons, updateBullets, giveWeapon } from './weapons.js?v=20261225h';
-import { rng } from './random.js?v=20261225h';
-import { sound } from './audio.js?v=20261225h';
+import { ParticleField } from './particles.js?v=20261225i';
+import { createPlayer, updatePlayer, damagePlayer, playerMagnet } from './player.js?v=20261225i';
+import { spawnEnemy, spawnBoss, updateEnemies } from './enemies.js?v=20261225i';
+import { updateWeapons, updateBullets, giveWeapon } from './weapons.js?v=20261225i';
+import { rng } from './random.js?v=20261225i';
+import { sound } from './audio.js?v=20261225i';
+import { updateBuild } from './builds.js?v=20261225i';
 
 export function createWorld(width, height) {
   return {
@@ -78,6 +79,9 @@ export function createWorld(width, height) {
       this.score += Math.round(enemy.score * mult);
       this.overload = Math.min(100, this.overload + (enemy.isBoss ? 40 : 2));
       this.stats.killsByKind[enemy.kind || 'boss'] = (this.stats.killsByKind[enemy.kind || 'boss'] || 0) + 1;
+      if (this.player.build?.abilities.has('siphon')) {
+        this.player.hp = Math.min(this.player.maxHp, this.player.hp + 1);
+      }
       const sprite = enemy.isBoss ? 'boss' : enemy.sprite;
       // body disassembly: painted parts fly apart, spin and dissolve
       const partCount = enemy.isBoss ? 14 : enemy.kind === 'brute' ? 9 : 6;
@@ -116,6 +120,24 @@ export function createWorld(width, height) {
         const splitScale = enemyHpScale(this.wave);
         spawnEnemy(this, 'darter', enemy.x - 18, enemy.y, splitScale);
         spawnEnemy(this, 'darter', enemy.x + 18, enemy.y, splitScale);
+      }
+      if (enemy.kind === 'splitter' && !enemy.splitChild) {
+        const splitScale = enemyHpScale(this.wave) * 0.6;
+        for (let i = 0; i < 3; i++) {
+          const child = spawnEnemy(this, 'splitter', enemy.x + (i - 1) * 22, enemy.y + (i % 2) * 18, splitScale);
+          child.splitChild = true;
+          child.radius = 10;
+        }
+      }
+      if (enemy.elite === 'explosive') {
+        const p = this.player;
+        if (Math.hypot(p.x - enemy.x, p.y - enemy.y) < 110) {
+          this.addFloater(enemy.x, enemy.y - 30, '爆炸!', '#fb923c');
+        }
+        for (let i = 0; i < 8; i++) {
+          const a = (i / 8) * Math.PI * 2;
+          this.enemyBullets.push({ x: enemy.x, y: enemy.y, vx: Math.cos(a) * 200, vy: Math.sin(a) * 200, radius: 6, damage: 10, life: 1.6 });
+        }
       }
       if (!enemy.isBoss && rng.chance(0.035)) {
         this.pickups.push({ x: enemy.x, y: enemy.y, kind: 'heart', bob: rng.angle() });
@@ -196,6 +218,12 @@ export function startRun(world) {
   world.runTime = 0;
   world.boss = null;
   world.pendingLevels = 0;
+  world.deaths = []; world.wells = []; world.funnels = []; world.summons = []; world.laser = null;
+  world.combo = 0; world.comboTimer = 0; world.bestCombo = 0;
+  world.overload = 0; world.overloadActive = 0; world.grazes = 0; world.perfectDashes = 0;
+  world.hurtTimer = 0; world.hitStop = 0; world.shake = 0;
+  world.muzzleFlash = null; world.petalCharge = 0; world.firing = false;
+  world.stats = { damageDealt: 0, damageTaken: 0, shotsFired: 0, killsByKind: {}, deathCause: null, levelUps: 0 };
   world.endless = false;
   world.state = 'playing';
   beginWave(world, 1);
@@ -219,8 +247,11 @@ export function beginWave(world, wave) {
     const kinds = ['drifter', 'drifter', 'darter'];
     if (wave >= 2) kinds.push('spitter', 'darter');
     if (wave >= 3) kinds.push('weaver');
-    if (wave >= 4) kinds.push('brute', 'spitter');
-    if (wave >= 7) kinds.push('brute', 'weaver');
+    if (wave >= 4) kinds.push('brute', 'spitter', 'rooter');
+    if (wave >= 5) kinds.push('splitter', 'siphon');
+    if (wave >= 6) kinds.push('prism', 'shieldbearer');
+    if (wave >= 7) kinds.push('brute', 'weaver', 'healer');
+    if (wave >= 8) kinds.push('sniper', 'prism');
     for (let i = 0; i < count; i++) world.spawnQueue.push(rng.pick(kinds));
   }
   world.spawnTimer = 0.5;
@@ -237,7 +268,9 @@ function spawnFromEdge(world, kind) {
   if (side === 2) { x = margin; y = rng.range(margin, world.height - margin); }
   if (side === 3) { x = world.width - margin; y = rng.range(margin, world.height - margin); }
   const hpScale = enemyHpScale(world.wave);
-  spawnEnemy(world, kind, x, y, hpScale);
+  const elite = world.wave >= 4 && rng.chance(0.07)
+    ? rng.pick(['swift', 'armored', 'vampiric', 'explosive', 'shielded', 'giant']) : null;
+  spawnEnemy(world, kind, x, y, hpScale, elite);
 }
 
 export function updateWorld(world, input, dt) {
@@ -264,6 +297,7 @@ export function updateWorld(world, input, dt) {
   }
 
   updatePlayer(player, input, world, dt);
+  updateBuild(world, dt);
   updateWeapons(world, input, dt);
   updateBullets(world, dt);
   updateEnemies(world, dt);
@@ -294,8 +328,9 @@ export function updateWorld(world, input, dt) {
       world.addFloater(player.x, player.y - 30, '擦弹 +4', '#7df9ff');
     }
     if (bd < bullet.radius + player.radius - 2) {
-      if (player.dashTime > 0 && !bullet.perfectCounted) {
+      if (player.dashTime > 0 && !bullet.perfectCounted && world._perfectDashAt !== player.dashCooldown) {
         bullet.perfectCounted = true;
+        world._perfectDashAt = player.dashCooldown;
         world.perfectDashes += 1;
         world.overload = Math.min(100, world.overload + 12);
         player.dashCooldown = 0;

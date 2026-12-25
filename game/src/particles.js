@@ -3,8 +3,9 @@
 // blooms. Particles are plain data in one array, recycled in place, and drawn
 // with cheap vector primitives or pre-rendered glow sprites.
 
-import { rng } from './random.js?v=20261225h';
-import { sprites } from './sprites.js?v=20261225h';
+import { rng } from './random.js?v=20261225i';
+import { sprites } from './sprites.js?v=20261225i';
+import { getSettings } from './settings.js?v=20261225i';
 
 const MAX_PARTICLES = 900;
 const TAU = Math.PI * 2;
@@ -55,6 +56,7 @@ export class ParticleField {
   }
 
   burst(x, y, { count = 12, color = 'bullet', speed = 220, life = 0.5, size = 13 } = {}) {
+    count = Math.max(1, Math.round(count * getSettings().particles));
     for (let i = 0; i < count; i++) {
       const angle = rng.angle();
       const velocity = speed * rng.range(0.25, 1);

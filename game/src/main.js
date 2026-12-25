@@ -3,19 +3,21 @@
 // pause, game over and victory. Simulation runs at a fixed 60 Hz step so a
 // run plays the same on every display.
 
-import { VIEW, RUN } from './config.js?v=20261225h';
-import { Input } from './input.js?v=20261225h';
-import { sound } from './audio.js?v=20261225h';
-import { createWorld, startRun, beginWave, updateWorld, updateAmbient, seedAmbient } from './world.js?v=20261225h';
-import { updateEnemies, spawnEnemy } from './enemies.js?v=20261225h';
-import { drawWorld } from './render.js?v=20261225h';
-import { setQuality, getQuality, isQualityLocked, QualityMonitor } from './backdrop.js?v=20261225h';
-import { drawHud } from './hud.js?v=20261225h';
-import { toggleFullscreen, bindFullscreenSync } from './fullscreen.js?v=20261225h';
-import { drawTitle, drawPause, drawLevelUp, drawGameOver, drawVictory } from './screens.js?v=20261225h';
-import { rollChoices, applyChoice } from './upgrades.js?v=20261225h';
-import { setupShot } from './shots.js?v=20261225h';
-import { rng } from './random.js?v=20261225h';
+import { VIEW, RUN } from './config.js?v=20261225i';
+import { Input } from './input.js?v=20261225i';
+import { sound } from './audio.js?v=20261225i';
+import { createWorld, startRun, beginWave, updateWorld, updateAmbient, seedAmbient } from './world.js?v=20261225i';
+import { updateEnemies, spawnEnemy } from './enemies.js?v=20261225i';
+import { drawWorld } from './render.js?v=20261225i';
+import { setQuality, getQuality, isQualityLocked, QualityMonitor } from './backdrop.js?v=20261225i';
+import { drawHud } from './hud.js?v=20261225i';
+import { toggleFullscreen, bindFullscreenSync } from './fullscreen.js?v=20261225i';
+import { drawTitle, drawPause, drawLevelUp, drawGameOver, drawVictory, drawSettings } from './screens.js?v=20261225i';
+import { loadSettings, getSettings, updateSettings } from './settings.js?v=20261225i';
+loadSettings();
+import { rollChoices, applyChoice } from './upgrades.js?v=20261225i';
+import { setupShot } from './shots.js?v=20261225i';
+import { rng } from './random.js?v=20261225i';
 
 const canvas = document.getElementById('game');
 const ctx = canvas.getContext('2d');
@@ -104,6 +106,30 @@ function handleAction(action) {
     if (performance.now() - lastFullscreenGestureAt > 150) {
       toggleFullscreen(document);
     }
+  } else if (action === 'settings') {
+    world.settingsReturn = world.state;
+    world.state = 'settings';
+  } else if (action === 'settings-close') {
+    world.state = world.settingsReturn === 'paused' ? 'paused' : 'title';
+  } else if (action.startsWith('set-')) {
+    const key = action.slice(4);
+    const st = getSettings();
+    const cycle = (v, steps) => steps[(steps.findIndex((x) => Math.abs(x - v) < 0.01) + 1) % steps.length];
+    const patches = {
+      stickRadius: cycle(st.stickRadius, [45, 60, 75, 90]),
+      stickOpacity: cycle(st.stickOpacity, [0.25, 0.45, 0.7, 0.9]),
+      stickSensitivity: cycle(st.stickSensitivity, [0.7, 1, 1.3, 1.6]),
+      leftHanded: !st.leftHanded,
+      fixedSticks: !st.fixedSticks,
+      shake: cycle(st.shake, [0, 0.5, 1, 1.5]),
+      flash: cycle(st.flash, [0, 0.5, 1, 1.5]),
+      particles: cycle(st.particles, [0.3, 0.6, 1, 1.5]),
+      vibration: !st.vibration,
+      musicVolume: cycle(st.musicVolume, [0, 0.4, 0.7, 1]),
+      sfxVolume: cycle(st.sfxVolume, [0, 0.4, 0.7, 1]),
+      language: st.language === 'zh' ? 'en' : 'zh',
+    };
+    if (key in patches) { updateSettings({ [key]: patches[key] }); sound.refreshVolumes?.(); }
   } else if (action === 'pause') {
     if (world.state === 'playing') world.state = 'paused';
   } else if (action === 'resume') {
@@ -126,6 +152,7 @@ function handleAction(action) {
 }
 
 function handleKeys() {
+  if (world.state === 'settings' && input.tapped('Escape', 'KeyP')) { handleAction('settings-close'); return; }
   if (world.showHelp) {
     if (input.tapped('Escape', 'Enter', 'Space')) world.showHelp = false;
     return;
@@ -167,6 +194,7 @@ function handleClicks() {
 let lastWave = 0;
 function update(dt) {
   input.pollGamepad();
+  input.playing = world.state === 'playing';
   world.mouseX = input.mouseX;
   world.mouseY = input.mouseY;
   handleClicks();
@@ -211,6 +239,7 @@ function draw() {
   else if (world.state === 'levelup') drawLevelUp(ctx, world);
   else if (world.state === 'over') drawGameOver(ctx, world);
   else if (world.state === 'win') drawVictory(ctx, world);
+  else if (world.state === 'settings') drawSettings(ctx, world);
 }
 
 fitCanvas();
