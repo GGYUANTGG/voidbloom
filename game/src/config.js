@@ -19,6 +19,17 @@ export const PLAYER = {
   armorBase: 0,
 };
 
+// Explicit animation mass tiers: 0 small, 1 normal, 2 heavy, 3 boss.
+// Single source shared by game spawn (enemies.js) and the anim lab so
+// lab == game; radius thresholds are only a fallback for unknown kinds.
+export const MASS_TIER = {
+  darter: 0, weaver: 0, siphon: 0, healer: 0, sniper: 0,
+  player: 1, drifter: 1, spitter: 1, prism: 1, rooter: 1,
+  splitter: 1, shieldbearer: 1,
+  brute: 2,
+  boss: 3, 'void-eye': 3, 'abyss-mother': 3, 'magma-beast': 3, 'final-bloom': 3,
+};
+
 export const RUN = {
   finalWave: 10,
   bossWaves: [3, 5, 8, 10],

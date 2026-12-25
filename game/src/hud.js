@@ -2,14 +2,14 @@
 // the dash cooldown, carried weapons and the wave banner. Drawn on canvas so
 // screenshots show the full game, chrome and all.
 
-import { WEAPONS } from './weapons.js?v=20261226e';
-import { biomeForWave } from './config.js?v=20261226e';
-import { ICON_COLOR, drawIcon, traceCutRect, traceCutDiamond } from './icons.js?v=20261226e';
-import { SCHOOLS } from './builds.js?v=20261226e';
-import { TUTORIAL_STEPS, currentTutorialStep, wrapTutorialText } from './tutorial.js?v=20261226e';
-import { getSettings } from './settings.js?v=20261226e';
-import { computeTouchLayout } from './input.js?v=20261226e';
-import { L } from './i18n.js?v=20261226e';
+import { WEAPONS } from './weapons.js?v=20261226f';
+import { biomeForWave } from './config.js?v=20261226f';
+import { ICON_COLOR, drawIcon, traceCutRect, traceCutDiamond } from './icons.js?v=20261226f';
+import { SCHOOLS } from './builds.js?v=20261226f';
+import { TUTORIAL_STEPS, currentTutorialStep, wrapTutorialText } from './tutorial.js?v=20261226f';
+import { getSettings } from './settings.js?v=20261226f';
+import { computeTouchLayout } from './input.js?v=20261226f';
+import { L } from './i18n.js?v=20261226f';
 
 // Bar fill gradients are vertical and bars sit at fixed y/h per layout, so
 // cache by geometry+color instead of allocating ~4 gradients per frame.

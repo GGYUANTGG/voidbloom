@@ -3,10 +3,10 @@
 // with multi-phase state machines, entrance telegraphs, output windows, and
 // global cooldown gating so high-danger attacks never stack unfairly.
 
-import { rng } from './random.js?v=20261226e';
-import { sound } from './audio.js?v=20261226e';
-import { biomeIndexForWave, BOSS_BY_BIOME, BOSS_BY_WAVE } from './config.js?v=20261226e';
-import { damagePlayer } from './player.js?v=20261226e';
+import { rng } from './random.js?v=20261226f';
+import { sound } from './audio.js?v=20261226f';
+import { biomeIndexForWave, BOSS_BY_BIOME, BOSS_BY_WAVE, MASS_TIER } from './config.js?v=20261226f';
+import { damagePlayer } from './player.js?v=20261226f';
 
 export const BOSS_SPECS = {
   'void-eye': {
@@ -63,11 +63,12 @@ export function spawnEnemy(world, kind, x, y, hpScale = 1, elite = null) {
     flash: 0,
     knockX: 0, knockY: 0,
     isBoss: false,
+    massTier: MASS_TIER[kind] ?? 1,
     elite,
   };
   if (elite === 'swift') enemy.speed *= 1.45;
   if (elite === 'armored') { enemy.hp = Math.round(enemy.hp * 1.8); enemy.maxHp = enemy.hp; }
-  if (elite === 'giant') { enemy.radius *= 1.5; enemy.hp = Math.round(enemy.hp * 2.2); enemy.maxHp = enemy.hp; enemy.score *= 3; }
+  if (elite === 'giant') { enemy.radius *= 1.5; enemy.hp = Math.round(enemy.hp * 2.2); enemy.maxHp = enemy.hp; enemy.score *= 3; enemy.massTier = Math.min(2, enemy.massTier + 1); }
   if (elite === 'shielded') enemy.shieldHp = Math.round(enemy.maxHp * 0.6);
   if (elite) { enemy.score *= 2; enemy.xp += 2; }
   world.enemies.push(enemy);
@@ -169,6 +170,7 @@ export function spawnBoss(world, forcedKind = null) {
     flash: 0,
     knockX: 0, knockY: 0,
     isBoss: true,
+    massTier: MASS_TIER[bossKind] ?? MASS_TIER.boss,
   };
   // Spawn placement: prefer above the player on-screen, but never on/under
   // them (the old clamp could land the boss exactly on a player near the top

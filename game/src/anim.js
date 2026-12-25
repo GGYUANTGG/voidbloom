@@ -5,13 +5,13 @@
 import {
   drawRiggedPlayer, drawRiggedDrifter, drawRiggedDarter,
   drawRiggedSpitter, drawRiggedWeaver, drawRiggedBrute, drawRiggedBoss,
-  DARTER_CYCLE, evalDarterAttack, lerp, angLerp,
-} from './rigged.js?v=20261226e';
+  DARTER_CYCLE, evalDarterAttack, MASS_TIER, lerp, angLerp,
+} from './rigged.js?v=20261226f';
 
 const canvas = document.getElementById('c');
 // Keep the loading overlay until painted sprites arrive (or 10s pass),
 // so reviewers never stare at an unexplained grey rectangle.
-import('./painted.js?v=20261226e').then((m) => {
+import('./painted.js?v=20261226f').then((m) => {
   const t0 = Date.now();
   const poll = setInterval(() => {
     if (m.assetsReady || Date.now() - t0 > 10000) {
@@ -67,13 +67,13 @@ setFpsVisible(state.fps);
 
 // Distinct phase offsets and slight tempo spreads keep all-mode groups desynced.
 const chars = {
-  player:  { x: 230,  y: 205, radius: 14, aimAngle: 0, dashTimer: 0, seed: 0.17, phaseOffset: 0.00, timeScale: 1.00 },
-  drifter: { x: 610,  y: 205, radius: 15, seed: 0.43, phaseOffset: 1.37, timeScale: 0.94 },
-  darter:  { x: 990,  y: 205, radius: 11, seed: 0.71, phaseOffset: 2.63, timeScale: 1.05 },
-  spitter: { x: 185,  y: 505, radius: 14, seed: 0.29, fireTimer: 1, phaseOffset: 0.71, timeScale: 0.97 },
-  weaver:  { x: 475,  y: 505, radius: 13, seed: 0.58, phaseOffset: 3.41, timeScale: 1.06 },
-  brute:   { x: 775,  y: 505, radius: 26, seed: 0.11, phaseOffset: 1.94, timeScale: 0.92 },
-  boss:    { x: 1085, y: 505, radius: 54, seed: 0.86, hp: 60, maxHp: 100, fireTimer: 1, phaseOffset: 4.18, timeScale: 0.96 },
+  player:  { kind: 'player',  massTier: MASS_TIER.player,  x: 230,  y: 205, radius: 14, aimAngle: 0, dashTimer: 0, seed: 0.17, phaseOffset: 0.00, timeScale: 1.00 },
+  drifter: { kind: 'drifter', massTier: MASS_TIER.drifter, x: 610,  y: 205, radius: 15, seed: 0.43, phaseOffset: 1.37, timeScale: 0.94 },
+  darter:  { kind: 'darter',  massTier: MASS_TIER.darter,  x: 990,  y: 205, radius: 11, seed: 0.71, phaseOffset: 2.63, timeScale: 1.05 },
+  spitter: { kind: 'spitter', massTier: MASS_TIER.spitter, x: 185,  y: 505, radius: 14, seed: 0.29, fireTimer: 1, phaseOffset: 0.71, timeScale: 0.97 },
+  weaver:  { kind: 'weaver',  massTier: MASS_TIER.weaver,  x: 475,  y: 505, radius: 13, seed: 0.58, phaseOffset: 3.41, timeScale: 1.06 },
+  brute:   { kind: 'brute',   massTier: MASS_TIER.brute,   x: 775,  y: 505, radius: 26, seed: 0.11, phaseOffset: 1.94, timeScale: 0.92 },
+  boss:    { kind: 'boss',    isBoss: true, massTier: MASS_TIER.boss, x: 1085, y: 505, radius: 54, seed: 0.86, hp: 60, maxHp: 100, fireTimer: 1, phaseOffset: 4.18, timeScale: 0.96 },
 };
 
 // Two balanced rows with fixed label anchors so characters and labels never collide.
