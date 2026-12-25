@@ -2,7 +2,7 @@
 // router. Keys are stored by code (KeyW, ArrowUp, ...) so layout never matters,
 // and every press is also queued once so menus can react to a tap, not a hold.
 
-import { getSettings } from './settings.js?v=20261225n';
+import { getSettings } from './settings.js?v=20261225o';
 
 export const GAMEPAD_DEADZONE = 0.18;
 
@@ -259,12 +259,12 @@ export class Input {
       ctx.strokeStyle = 'rgba(186, 230, 253, 0.8)'; ctx.lineWidth = 2; ctx.stroke();
       ctx.fillStyle = '#e0f2fe'; ctx.font = '700 14px system-ui';
       ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-      ctx.fillText('冲刺', dashX, dashY);
+      ctx.fillText(s.language === 'en' ? 'Dash' : '冲刺', dashX, dashY);
       ctx.beginPath(); ctx.arc(overloadX, overloadY, 36, 0, Math.PI * 2);
       ctx.fillStyle = `rgba(192, 132, 252, ${s.stickOpacity * 0.7})`; ctx.fill();
       ctx.strokeStyle = 'rgba(233, 213, 255, 0.8)'; ctx.stroke();
       ctx.fillStyle = '#faf5ff';
-      ctx.fillText('绽放', overloadX, overloadY);
+      ctx.fillText(s.language === 'en' ? 'Bloom' : '绽放', overloadX, overloadY);
       if (s.fixedSticks) {
         // Always show faint fixed-stick anchors so players know where to rest thumbs.
         for (const anchorX of [105, 1280 - 105]) {

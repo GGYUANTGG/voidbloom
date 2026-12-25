@@ -2,12 +2,12 @@
 // hearts, lightning zaps, bullets, the brood, the Warden and the weather of
 // falling petals. Capped screen shake and damage number pop are applied here.
 
-import { sprites, PETAL_BY_BIOME } from './sprites.js?v=20261225n';
-import { drawPlayerBody, drawEnemyBody, drawBolt, drawDeathParts, drawHazards, drawBossTelegraphs } from './art.js?v=20261225n';
-import { drawBackdrop, drawForeground } from './backdrop.js?v=20261225n';
-import { biomeForWave } from './world.js?v=20261225n';
-import { rng } from './random.js?v=20261225n';
-import { getSettings } from './settings.js?v=20261225n';
+import { sprites, PETAL_BY_BIOME } from './sprites.js?v=20261225o';
+import { drawPlayerBody, drawEnemyBody, drawBolt, drawDeathParts, drawHazards, drawBossTelegraphs } from './art.js?v=20261225o';
+import { drawBackdrop, drawForeground } from './backdrop.js?v=20261225o';
+import { biomeForWave } from './world.js?v=20261225o';
+import { rng } from './random.js?v=20261225o';
+import { getSettings } from './settings.js?v=20261225o';
 
 const SHAKE_CAP = 14;
 
@@ -69,7 +69,7 @@ export function drawWorld(ctx, world) {
     drawSprite(ctx, petalSprite, petal.x, petal.y, petal.size, 0.5, petal.rotation);
   }
 
-  const camActive = !['title', 'codex'].includes(world.state);
+  const camActive = ['playing', 'levelup', 'paused', 'over', 'win'].includes(world.state);
   ctx.save();
   if (camActive) ctx.translate(-(world.camX || 0), -(world.camY || 0));
   // Arena boundary so the fixed playfield edge is readable.
@@ -434,5 +434,23 @@ export function drawWorld(ctx, world) {
   ctx.restore();
   drawForeground(ctx, world, biome);
   ctx.restore();
+  // Off-screen indicators: boss + spawn warnings outside the camera view.
+  if (camActive) {
+    const marks = [];
+    if (world.boss && world.boss.hp > 0) marks.push({ x: world.boss.x, y: world.boss.y, color: '#fb7185', big: true });
+    for (const w of world.spawnWarnings || []) marks.push({ x: w.x, y: w.y, color: '#f472b6' });
+    for (const m of marks) {
+      const sx = m.x - world.camX, sy = m.y - world.camY;
+      if (sx >= 0 && sx <= width && sy >= 0 && sy <= height) continue;
+      const cx = Math.max(26, Math.min(width - 26, sx));
+      const cy = Math.max(26, Math.min(height - 26, sy));
+      const a = Math.atan2(sy - height / 2, sx - width / 2);
+      ctx.save(); ctx.translate(cx, cy); ctx.rotate(a);
+      ctx.fillStyle = m.color;
+      const r = m.big ? 13 : 9;
+      ctx.beginPath(); ctx.moveTo(r, 0); ctx.lineTo(-r * 0.7, -r * 0.6); ctx.lineTo(-r * 0.7, r * 0.6); ctx.closePath(); ctx.fill();
+      ctx.restore();
+    }
+  }
   ctx.drawImage(getVignette(width, height), 0, 0);
 }

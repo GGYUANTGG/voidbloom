@@ -2,9 +2,9 @@
 // Every ability and fusion has real runtime effects routed through damageEnemy
 // and unified kill handling — zero dead or penalty-only trap cards.
 
-import { rng } from './random.js?v=20261225n';
-import { damageEnemy } from './enemies.js?v=20261225n';
-import { sound } from './audio.js?v=20261225n';
+import { rng } from './random.js?v=20261225o';
+import { damageEnemy } from './enemies.js?v=20261225o';
+import { sound } from './audio.js?v=20261225o';
 
 export const SCHOOLS = {
   thunder: { name: '雷霆连锁', color: '#facc15' },
@@ -116,6 +116,8 @@ export function availableFusions(build) {
       // Well-based fusions need an actual gravity well source.
       if (['em_singularity', 'mini_star', 'void_garden'].includes(id)
         && !build.abilities.has('micro_singularity')) return false;
+      if (id === 'orbital_grid' && !(build.abilities.has('funnel_one') && build.abilities.has('funnel_twin'))) return false;
+      if (id === 'crystal_heart' && !build.abilities.has('crystal_reform') && !build.abilities.has('blood_shield')) return false;
       return true;
     })
     .map(([id]) => id);
@@ -130,6 +132,12 @@ export function fusionHintForAbility(build, abilityId) {
     if (build.fusions.has(fid)) continue;
     if (!f.schools.includes(sc)) continue;
     const other = f.schools.find((s) => s !== sc);
+    // Don't advertise fusions whose hard prerequisite is still missing.
+    const abilities = new Set([...build.abilities, abilityId]);
+    if (['em_singularity', 'mini_star', 'void_garden'].includes(fid) && !abilities.has('micro_singularity')) continue;
+    if (fid === 'multi_prism' && !abilities.has('funnel_one')) continue;
+    if (fid === 'orbital_grid' && !(abilities.has('funnel_one') && abilities.has('funnel_twin'))) continue;
+    if (fid === 'crystal_heart' && !abilities.has('crystal_reform') && !abilities.has('blood_shield')) continue;
     if (other && (build.schoolCount[other] || 0) >= 1) {
       return `可解锁融合：${f.name}`;
     }

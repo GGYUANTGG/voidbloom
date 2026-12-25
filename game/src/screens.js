@@ -2,12 +2,12 @@
 // level-up draft, game over and victory. Each returns its clickable buttons
 // so main.js can route mouse clicks without knowing the layout.
 
-import { ICON_COLOR, drawIcon, traceCutDiamond } from './icons.js?v=20261225n';
-import { getSettings } from './settings.js?v=20261225n';
-import { MODES, ACHIEVEMENTS, CODEX_ENEMIES, getStats } from './meta.js?v=20261225n';
-import { SCHOOLS, EVOLUTION_NAMES, evolutionStage } from './builds.js?v=20261225n';
-import { sprite, spriteWhite } from './painted.js?v=20261225n';
-import { formatBuildSummary } from './world.js?v=20261225n';
+import { ICON_COLOR, drawIcon, traceCutDiamond } from './icons.js?v=20261225o';
+import { getSettings } from './settings.js?v=20261225o';
+import { MODES, ACHIEVEMENTS, CODEX_ENEMIES, getStats } from './meta.js?v=20261225o';
+import { SCHOOLS, EVOLUTION_NAMES, evolutionStage } from './builds.js?v=20261225o';
+import { sprite, spriteWhite } from './painted.js?v=20261225o';
+import { formatBuildSummary } from './world.js?v=20261225o';
 
 // UI language: settings.language switches main-menu/settings/codex chrome.
 // (Ability/enemy names stay bilingual by design.)
@@ -546,7 +546,7 @@ export function drawTitle(ctx, world) {
 
   ctx.font = `600 ${small || compact ? 13 : 18}px system-ui, sans-serif`;
   ctx.fillStyle = '#c4b5fd';
-  ctx.fillText('虚空绽放 · Arena of the Last Garden', cx, logoY + (compact ? 22 : 30));
+  ctx.fillText(t('虚空绽放 · Arena of the Last Garden', 'Arena of the Last Garden'), cx, logoY + (compact ? 22 : 30));
 
   // Mode selector (4 real buttons).
   const modeRowY = logoY + (compact ? 36 : (small ? 50 : 58));
@@ -602,8 +602,8 @@ export function drawTitle(ctx, world) {
   // Primary Start CTA reflecting selected mode.
   const startW = Math.min(290, world.width - 48);
   const startLabel = selected === 'practice'
-    ? `▶  开始练习 · Wave ${world.practiceWave || 1}`
-    : `▶  开始${MODES[selected]?.name || '标准模式'}`;
+    ? t(`▶  开始练习 · Wave ${world.practiceWave || 1}`, `▶  Practice · Wave ${world.practiceWave || 1}`)
+    : t(`▶  开始${MODES[selected]?.name || '标准模式'}`, `▶  Start ${selected}`);
   button(ctx, world, cx - startW / 2, nextY, startW, 50, startLabel, 'start', modeMeta.accent, { fontSize: 17 });
 
   // Secondary menu row: Codex, Help, Settings, Sound.
@@ -640,7 +640,7 @@ export function drawTitle(ctx, world) {
   ctx.font = `600 ${small ? 11.5 : 13.5}px system-ui, sans-serif`;
   ctx.fillStyle = '#94a3b8';
   ctx.fillText(
-    `最高分 ${bestScore} · 场次 ${stats.runs} · 成就 ${unlockedAch}/${ACHIEVEMENTS.length} · WASD/双摇杆 · Shift 冲刺 · Q 绽放`,
+    t(`最高分 ${bestScore} · 场次 ${stats.runs} · 成就 ${unlockedAch}/${ACHIEVEMENTS.length} · WASD/双摇杆 · Shift 冲刺 · Q 绽放`, `Best ${bestScore} · Runs ${stats.runs} · Achievements ${unlockedAch}/${ACHIEVEMENTS.length} · WASD/sticks · Shift dash · Q bloom`),
     cx, Math.max(secY + (small ? 104 : 68), h * 0.93), world.width - 28,
   );
   ctx.restore();
@@ -751,7 +751,7 @@ export function drawCodex(ctx, world) {
 
       ctx.font = `500 ${small ? 10.5 : 12}px system-ui, sans-serif`;
       ctx.fillStyle = seen ? '#cbd5e1' : '#475569';
-      drawWrappedCJK(ctx, seen ? desc : '尚未在实战中遭遇该敌人', tx, y + Math.min(48, cardH * 0.5), tw, small ? 14 : 16, cardH >= 100 ? 3 : 2);
+      drawWrappedCJK(ctx, seen ? desc : t('尚未在实战中遭遇该敌人', 'Not encountered yet'), tx, y + Math.min(48, cardH * 0.5), tw, small ? 14 : 16, cardH >= 100 ? 3 : 2);
     });
   } else if (tab === 'achievements') {
     const cols = w >= 640 ? 2 : 1;
@@ -796,7 +796,7 @@ export function drawCodex(ctx, world) {
       ctx.textAlign = 'right';
       ctx.font = '700 11px system-ui, sans-serif';
       ctx.fillStyle = unlocked ? '#fbbf24' : '#475569';
-      ctx.fillText(unlocked ? '★ 已解锁' : '未解锁', x + cardW - 14, y + cardH * 0.55);
+      ctx.fillText(unlocked ? t('★ 已解锁', '★ Unlocked') : t('未解锁', 'Locked'), x + cardW - 14, y + cardH * 0.55);
     });
   } else {
     // Lifetime Stats panel
@@ -848,7 +848,7 @@ export function drawCodex(ctx, world) {
     ctx.textAlign = 'left';
     ctx.font = '700 12px system-ui, sans-serif';
     ctx.fillStyle = '#c4b5fd';
-    ctx.fillText('四境 BOSS 讨伐纪录：', px + 24, bossY);
+    ctx.fillText(t('四境 BOSS 讨伐纪录：', 'Bosses defeated:'), px + 24, bossY);
     const chipGap = 10;
     const chipW = (panelW - 48 - chipGap * 3) / 4;
     BOSS_CODEX.forEach(([bk, bn], i) => {
@@ -872,7 +872,7 @@ export function drawCodex(ctx, world) {
     ctx.textAlign = 'left';
     ctx.font = '600 12.5px system-ui, sans-serif';
     ctx.fillStyle = '#cbd5e1';
-    ctx.fillText(`最近构筑：${stats.lastBuild || '暂无记录'}`, px + 24, Math.min(bodyTop + panelH - 14, buildY), panelW - 48);
+    ctx.fillText(t(`最近构筑：${stats.lastBuild || '暂无记录'}`, `Last build: ${stats.lastBuild || 'none yet'}`), px + 24, Math.min(bodyTop + panelH - 14, buildY), panelW - 48);
   }
 
   button(ctx, world, cx - 95, h - 58, 190, 44, t('返回 Back', 'Back'), 'codex-close', '#7c3aed');

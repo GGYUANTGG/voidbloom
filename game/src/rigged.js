@@ -3,9 +3,9 @@
 // and counter-rotate on their own pivots, jellyfish tentacles are smooth tapered
 // verlet splines tucked under a feathered bell, armor plates hinge and breathe.
 // Whole-image translation/rotation only places the rig; it is not the motion.
-import { sprite, spriteWhite } from './painted.js?v=20261225n';
-import { getSettings } from './settings.js?v=20261225n';
-import { evolutionStage, dominantSchool, SCHOOLS } from './builds.js?v=20261225n';
+import { sprite, spriteWhite } from './painted.js?v=20261225o';
+import { getSettings } from './settings.js?v=20261225o';
+import { evolutionStage, dominantSchool, SCHOOLS } from './builds.js?v=20261225o';
 
 const TAU = Math.PI * 2;
 export const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -1837,7 +1837,7 @@ export function drawRiggedBoss(ctx, world, e, dt, opts = {}) {
   circleCrop(ctx, img, size, 0.25,
     Math.cos(look) * size * 0.04, Math.sin(look) * size * 0.04,
     dilate, rig.t * 0.1);
-  flashOverlay(ctx, 'boss', size, 0, opts.flash ?? 0);
+  flashOverlay(ctx, BOSS_SPRITES[e.bossKind] || 'boss', size, 0, opts.flash ?? 0);
   ctx.restore();
   return true;
 }

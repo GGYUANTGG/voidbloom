@@ -2,17 +2,17 @@
 // spawning, kills and their rewards, experience shards, hearts, collisions
 // and the win/lose edges of a run. Rendering and input live elsewhere.
 
-import { RUN, ARENA, STORAGE_KEY, isBossWave, enemyHpScale, biomeForWave, biomeIndexForWave } from './config.js?v=20261225n';
+import { RUN, ARENA, STORAGE_KEY, isBossWave, enemyHpScale, biomeForWave, biomeIndexForWave } from './config.js?v=20261225o';
 export { isBossWave, enemyHpScale, biomeForWave, biomeIndexForWave };
-import { ParticleField } from './particles.js?v=20261225n';
-import { createPlayer, updatePlayer, damagePlayer, playerMagnet } from './player.js?v=20261225n';
-import { spawnEnemy, spawnBoss, updateEnemies, damageEnemy } from './enemies.js?v=20261225n';
-import { updateWeapons, updateBullets, giveWeapon, COMBAT_FEEL } from './weapons.js?v=20261225n';
-import { rng } from './random.js?v=20261225n';
-import { sound } from './audio.js?v=20261225n';
-import { updateBuild, SCHOOLS, FUSIONS, evolutionStage, EVOLUTION_NAMES, healPlayer } from './builds.js?v=20261225n';
-import { recordRun, CODEX_ENEMIES } from './meta.js?v=20261225n';
-import { createTutorialState, updateTutorial } from './tutorial.js?v=20261225n';
+import { ParticleField } from './particles.js?v=20261225o';
+import { createPlayer, updatePlayer, damagePlayer, playerMagnet } from './player.js?v=20261225o';
+import { spawnEnemy, spawnBoss, updateEnemies, damageEnemy } from './enemies.js?v=20261225o';
+import { updateWeapons, updateBullets, giveWeapon, COMBAT_FEEL } from './weapons.js?v=20261225o';
+import { rng } from './random.js?v=20261225o';
+import { sound } from './audio.js?v=20261225o';
+import { updateBuild, SCHOOLS, FUSIONS, evolutionStage, EVOLUTION_NAMES, healPlayer } from './builds.js?v=20261225o';
+import { recordRun, CODEX_ENEMIES } from './meta.js?v=20261225o';
+import { createTutorialState, updateTutorial } from './tutorial.js?v=20261225o';
 
 const ENEMY_NAMES = Object.fromEntries(CODEX_ENEMIES.map(([id, name]) => [id, name]));
 const BOSS_NAMES = {
@@ -181,7 +181,7 @@ export function createWorld(width, height) {
       for (let i = 0; i < partCount; i++) {
         const a = (i / partCount) * Math.PI * 2 + rng.range(-0.3, 0.3);
         this.deaths.push({
-          kind: enemy.isBoss ? 'boss' : enemy.kind,
+          kind: enemy.isBoss ? ({ 'void-eye': 'boss-eye', 'magma-beast': 'boss-magma', 'abyss-mother': 'boss-mother' }[enemy.bossKind] || 'boss') : enemy.kind,
           x: enemy.x, y: enemy.y,
           vx: Math.cos(a) * rng.range(40, 190), vy: Math.sin(a) * rng.range(40, 190),
           angle: a, spin: rng.range(-4, 4), size: enemy.radius * rng.range(1.6, 2.6),
@@ -408,7 +408,7 @@ export function startRun(world, options = {}) {
       : rng.pick(Object.keys(SCHOOLS)))
     : null;
   const requestedWave = options.practiceWave ?? world.practiceWave ?? 1;
-  const startWave = mode === 'practice' && [1, 5, 10].includes(requestedWave) ? requestedWave : 1;
+  const startWave = mode === 'practice' && [1, 3, 5, 8, 10].includes(requestedWave) ? requestedWave : 1;
 
   world.player = createPlayer(world.arenaW / 2, world.arenaH / 2);
   world.camX = Math.max(0, Math.min(world.arenaW - world.width, world.player.x - world.width / 2));
@@ -452,7 +452,21 @@ export function startRun(world, options = {}) {
   world.practiceDied = false;
 
   if (mode === 'practice') {
-    if (startWave === 5) {
+    if (startWave === 3) {
+      world.player.level = 4;
+      world.player.xpNext = RUN.xpCurveBase + 4 * RUN.xpCurvePerLevel;
+      world.player.maxHp = 110; world.player.hp = 110;
+      giveWeapon(world.player, 'pulse');
+      world.pendingLevels = 1;
+    } else if (startWave === 8) {
+      world.player.level = 9;
+      world.player.xpNext = RUN.xpCurveBase + 9 * RUN.xpCurvePerLevel;
+      world.player.maxHp = 135; world.player.hp = 135;
+      world.player.damageBonus = 0.22;
+      giveWeapon(world.player, 'pulse'); giveWeapon(world.player, 'pulse');
+      giveWeapon(world.player, 'nova'); giveWeapon(world.player, 'blades');
+      world.pendingLevels = 2;
+    } else if (startWave === 5) {
       world.player.level = 6;
       world.player.xpNext = RUN.xpCurveBase + 6 * RUN.xpCurvePerLevel;
       world.player.maxHp = 120;
