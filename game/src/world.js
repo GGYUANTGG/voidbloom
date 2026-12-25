@@ -2,18 +2,18 @@
 // spawning, kills and their rewards, experience shards, hearts, collisions
 // and the win/lose edges of a run. Rendering and input live elsewhere.
 
-import { RUN, ARENA, STORAGE_KEY, isBossWave, enemyHpScale, biomeForWave, biomeIndexForWave } from './config.js?v=20261225w';
+import { RUN, ARENA, STORAGE_KEY, isBossWave, enemyHpScale, biomeForWave, biomeIndexForWave } from './config.js?v=20261225x';
 export { isBossWave, enemyHpScale, biomeForWave, biomeIndexForWave };
-import { ParticleField } from './particles.js?v=20261225w';
-import { createPlayer, updatePlayer, damagePlayer, playerMagnet } from './player.js?v=20261225w';
-import { spawnEnemy, spawnBoss, updateEnemies, damageEnemy } from './enemies.js?v=20261225w';
-import { updateWeapons, updateBullets, giveWeapon, COMBAT_FEEL } from './weapons.js?v=20261225w';
-import { rng } from './random.js?v=20261225w';
-import { sound } from './audio.js?v=20261225w';
-import { updateBuild, SCHOOLS, FUSIONS, evolutionStage, EVOLUTION_NAMES, healPlayer } from './builds.js?v=20261225w';
-import { recordRun, CODEX_ENEMIES } from './meta.js?v=20261225w';
-import { createTutorialState, updateTutorial } from './tutorial.js?v=20261225w';
-import { L } from './i18n.js?v=20261225w';
+import { ParticleField } from './particles.js?v=20261225x';
+import { createPlayer, updatePlayer, damagePlayer, playerMagnet } from './player.js?v=20261225x';
+import { spawnEnemy, spawnBoss, updateEnemies, damageEnemy } from './enemies.js?v=20261225x';
+import { updateWeapons, updateBullets, giveWeapon, COMBAT_FEEL } from './weapons.js?v=20261225x';
+import { rng } from './random.js?v=20261225x';
+import { sound } from './audio.js?v=20261225x';
+import { updateBuild, SCHOOLS, FUSIONS, evolutionStage, EVOLUTION_NAMES, healPlayer } from './builds.js?v=20261225x';
+import { recordRun, CODEX_ENEMIES } from './meta.js?v=20261225x';
+import { createTutorialState, updateTutorial } from './tutorial.js?v=20261225x';
+import { L } from './i18n.js?v=20261225x';
 
 const ENEMY_NAMES = Object.fromEntries(CODEX_ENEMIES.map(([id, name]) => [id, name]));
 const BOSS_NAMES = {
@@ -702,7 +702,7 @@ export function updateWorld(world, input, dt) {
         : Math.max(0.34, 1.05 - world.wave * 0.06);
       let kind = world.spawnQueue.shift();
       // No darter before ~25s of run time, whatever the queue says.
-      if (kind === 'darter' && world.runTime < 25 && world.mode !== 'practice') kind = 'drifter';
+      if (kind === 'darter' && world.runTime < 25 && world.wave === 1) kind = 'drifter';
       spawnFromEdge(world, kind);
     }
   } else if (world.enemies.length === 0 && (!world.spawnWarnings || world.spawnWarnings.length === 0) && world.state === 'playing') {

@@ -2,13 +2,13 @@
 // the dash cooldown, carried weapons and the wave banner. Drawn on canvas so
 // screenshots show the full game, chrome and all.
 
-import { WEAPONS } from './weapons.js?v=20261225w';
-import { biomeForWave } from './config.js?v=20261225w';
-import { ICON_COLOR, drawIcon, traceCutRect, traceCutDiamond } from './icons.js?v=20261225w';
-import { SCHOOLS } from './builds.js?v=20261225w';
-import { TUTORIAL_STEPS, currentTutorialStep, wrapTutorialText } from './tutorial.js?v=20261225w';
-import { getSettings } from './settings.js?v=20261225w';
-import { L } from './i18n.js?v=20261225w';
+import { WEAPONS } from './weapons.js?v=20261225x';
+import { biomeForWave } from './config.js?v=20261225x';
+import { ICON_COLOR, drawIcon, traceCutRect, traceCutDiamond } from './icons.js?v=20261225x';
+import { SCHOOLS } from './builds.js?v=20261225x';
+import { TUTORIAL_STEPS, currentTutorialStep, wrapTutorialText } from './tutorial.js?v=20261225x';
+import { getSettings } from './settings.js?v=20261225x';
+import { L } from './i18n.js?v=20261225x';
 
 // Angled crystal-frame bar: slanted ends, dark glass track, gradient fill
 // with segment ticks, bright leading edge. No plain rectangles.
@@ -276,9 +276,12 @@ export function drawHud(ctx, world) {
   // Announcement stack: queued banners render in fixed vertical slots below
   // the wave/boss header, so Wave / boss intro / practice / overload notices
   // can never overlap each other or the top-center HUD.
-  const banners = (world.banners && world.banners.length)
-    ? world.banners.slice(0, 3)
-    : (world.banner ? [world.banner] : []);
+  // Level-up header (THE GARDEN GROWS) sits at the same top-center slot;
+  // banners wait behind it instead of ghosting through.
+  const banners = world.state === 'levelup' ? []
+    : (world.banners && world.banners.length)
+      ? world.banners.slice(0, 3)
+      : (world.banner ? [world.banner] : []);
   banners.forEach((banner, i) => {
     const age = (banner.maxLife || banner.life) - banner.life;
     const alpha = Math.max(0, Math.min(1, age / 0.18, banner.life / 0.45));

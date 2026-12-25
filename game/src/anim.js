@@ -6,12 +6,12 @@ import {
   drawRiggedPlayer, drawRiggedDrifter, drawRiggedDarter,
   drawRiggedSpitter, drawRiggedWeaver, drawRiggedBrute, drawRiggedBoss,
   DARTER_CYCLE, evalDarterAttack, lerp, angLerp,
-} from './rigged.js?v=20261225w';
+} from './rigged.js?v=20261225x';
 
 const canvas = document.getElementById('c');
 // Keep the loading overlay until painted sprites arrive (or 10s pass),
 // so reviewers never stare at an unexplained grey rectangle.
-import('./painted.js?v=20261225w').then((m) => {
+import('./painted.js?v=20261225x').then((m) => {
   const t0 = Date.now();
   const poll = setInterval(() => {
     if (m.assetsReady || Date.now() - t0 > 10000) {
@@ -206,7 +206,7 @@ function pattern(name, e, home, t, prevT, mode, isAll) {
     const since = t - idx * period;
     e._hitAngle = HIT_ANGLES[((idx % HIT_ANGLES.length) + HIT_ANGLES.length) % HIT_ANGLES.length];
     e._hit = idx !== prevIdx;
-    e._flash = Math.max(0, 1 - since / 0.16);
+    e._flash = Math.max(0, 1 - since / 0.24);
   } else if (mode === 'dash') {
     // Continuous alternating right/left dash with settle (zero teleport reset).
     const cyc = ((t % 2.4) + 2.4) % 2.4;
@@ -284,6 +284,8 @@ function frame(now) {
     ctx.translate(-e.x, -e.y);
     const opts = {
       skeleton: state.skeleton,
+      // Lab hurt mode: enlarged/brightened hit-direction arc (readable on grey).
+      hitArcBoost: state.mode === 'hurt' ? 1.45 : 1,
       flash: e._flash || 0,
       hit: e._hit,
       hitAngle: e._hitAngle,

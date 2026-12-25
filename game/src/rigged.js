@@ -3,9 +3,9 @@
 // and counter-rotate on their own pivots, jellyfish tentacles are smooth tapered
 // verlet splines tucked under a feathered bell, armor plates hinge and breathe.
 // Whole-image translation/rotation only places the rig; it is not the motion.
-import { sprite, spriteWhite } from './painted.js?v=20261225w';
-import { getSettings } from './settings.js?v=20261225w';
-import { evolutionStage, dominantSchool, SCHOOLS } from './builds.js?v=20261225w';
+import { sprite, spriteWhite } from './painted.js?v=20261225x';
+import { getSettings } from './settings.js?v=20261225x';
+import { evolutionStage, dominantSchool, SCHOOLS } from './builds.js?v=20261225x';
 
 const TAU = Math.PI * 2;
 export const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -220,6 +220,7 @@ export function evalHitSquash(hitTimer) {
 }
 
 function stepHit(rig, e, dt, opts) {
+  rig.hitArcBoost = opts.hitArcBoost || 1;
   const flash = opts.flash ?? e.flash ?? 0;
   const triggered = opts.hit || (flash > rig.lastFlash + 0.28 && flash > 0.35);
   rig.lastFlash = flash;
@@ -234,18 +235,28 @@ function stepHit(rig, e, dt, opts) {
   return evalHitSquash(rig.hitTimer);
 }
 
-function applyHitTransform(ctx, hit, angle, size) {
+function applyHitTransform(ctx, hit, angle, size, arcBoost = 1) {
   if (!hit.active) return;
   // Direction indicator: bright arc on the side the hit came from
   // (angle points along knockback, so source is angle+PI), fading with squash.
+  // Dark under-stroke keeps it readable on the anim lab's mid-grey backdrop;
+  // arcBoost (lab hurt mode) enlarges/brightens it further.
   const strength = Math.min(1, Math.abs(hit.scaleAlong - 1) * 2.2 + Math.abs(hit.offset));
   if (strength > 0.08) {
+    const boost = Math.max(1, arcBoost || 1);
+    const arcR = size * 0.64 * Math.min(boost, 1.22);
+    const arcW = Math.max(2.5, size * 0.06) * boost;
     ctx.save();
-    ctx.strokeStyle = `rgba(255, 214, 120, ${0.85 * strength})`;
-    ctx.lineWidth = Math.max(2, size * 0.045);
     ctx.lineCap = 'round';
+    ctx.strokeStyle = `rgba(24, 8, 18, ${0.5 * strength})`;
+    ctx.lineWidth = arcW * 1.9;
     ctx.beginPath();
-    ctx.arc(0, 0, size * 0.58, angle + Math.PI - 0.62, angle + Math.PI + 0.62);
+    ctx.arc(0, 0, arcR, angle + Math.PI - 0.7, angle + Math.PI + 0.7);
+    ctx.stroke();
+    ctx.strokeStyle = `rgba(255, 224, 138, ${Math.min(1, 0.98 * strength * boost)})`;
+    ctx.lineWidth = arcW;
+    ctx.beginPath();
+    ctx.arc(0, 0, arcR, angle + Math.PI - 0.7, angle + Math.PI + 0.7);
     ctx.stroke();
     ctx.restore();
   }
@@ -462,6 +473,48 @@ function getDarterAtlas(img) {
   return atlas;
 }
 
+// ---------- Cached unit gradients ----------
+// Per-frame createRadialGradient calls (player core, every drifter skirt,
+// boss glows, abyss eggs) allocate + re-rasterize identical stops each frame.
+// Cache unit-radius gradients per ctx and scale at fill time instead; the
+// gradient is evaluated in user space at fill, so this is pixel-equivalent
+// (alpha variation moves to globalAlpha where stops were scaled copies).
+const gradientCache = typeof WeakMap !== 'undefined' ? new WeakMap() : null;
+function unitRadial(ctx, key, stops, inner = 0) {
+  if (!gradientCache) {
+    const g = ctx.createRadialGradient(0, 0, inner, 0, 0, 1);
+    for (const [at, color] of stops) g.addColorStop(at, color);
+    return g;
+  }
+  let byKey = gradientCache.get(ctx);
+  if (!byKey) { byKey = new Map(); gradientCache.set(ctx, byKey); }
+  let g = byKey.get(key);
+  if (!g) {
+    g = ctx.createRadialGradient(0, 0, inner, 0, 0, 1);
+    for (const [at, color] of stops) g.addColorStop(at, color);
+    byKey.set(key, g);
+  }
+  return g;
+}
+const GRAD_STOPS = {
+  playerCore: [[0, 'rgba(165, 243, 252, 0.98)'], [0.55, 'rgba(45, 150, 190, 0.95)'], [1, 'rgba(18, 70, 110, 0)']],
+  drifterSkirt: [[0, 'rgba(88, 44, 160, 0.42)'], [0.7, 'rgba(88, 44, 160, 0.20)'], [1, 'rgba(88, 44, 160, 0)']],
+  magmaCore: [[0, 'rgba(255, 251, 235, 1)'], [0.32, 'rgba(251, 191, 36, 0.82)'], [0.68, 'rgba(249, 115, 22, 0.48)'], [1, 'rgba(234, 88, 12, 0)']],
+  magmaHot: [[0, 'rgba(255, 255, 224, 1)'], [0.55, 'rgba(251, 146, 60, 0.55)'], [1, 'rgba(234, 88, 12, 0)']],
+  abyssOrifice: [[0, 'rgba(207, 250, 254, 0.85)'], [0.45, 'rgba(45, 212, 191, 0.55)'], [1, 'rgba(45, 212, 191, 0)']],
+};
+function fillUnitRadial(ctx, grad, r, alpha = 1) {
+  if (!(r > 0) || alpha <= 0) return;
+  ctx.save();
+  if (alpha !== 1) ctx.globalAlpha *= alpha;
+  ctx.scale(r, r);
+  ctx.fillStyle = grad;
+  ctx.beginPath();
+  ctx.arc(0, 0, 1, 0, TAU);
+  ctx.fill();
+  ctx.restore();
+}
+
 // ---------- Drawing primitives ----------
 function sector(ctx, img, size, a0, a1, r0, r1, rot, push = 0) {
   const half = size / 2;
@@ -537,19 +590,21 @@ function circleCropAspect(ctx, img, w, h, clipRadiusFrac, dx, dy, scale, rot = 0
   ctx.restore();
 }
 
-// Feathered disc copy of a sprite: alpha is opaque inside ~72% of the disc
-// radius and fades to 0 at the rim, so an underlay/core drawn from it blends
-// into the parts above instead of ending in a hard circular seam. Cached per
-// image + radius/center fractions (center offset lets the feather disc sit
-// on an off-center feature, e.g. the abyss mother's maw).
+// Feathered disc copy of a sprite: alpha is opaque inside innerFrac of the
+// disc radius, then eases to 0 at the rim over the remaining (wide) band, so
+// an underlay/core drawn from it blends into the parts above instead of
+// ending in a hard circular seam. Inner discs (boss cores/maw) pass a small
+// innerFrac (~0.35) so most of their radius is feather, not edge. Cached per
+// image + radius/center/feather fractions (center offset lets the feather
+// disc sit on an off-center feature, e.g. the abyss mother's maw).
 const featherCache = typeof WeakMap !== 'undefined' ? new WeakMap() : null;
-function featheredSprite(img, radiusFrac, cxFrac = 0, cyFrac = 0) {
+function featheredSprite(img, radiusFrac, cxFrac = 0, cyFrac = 0, innerFrac = 0.62) {
   const nw = img?.naturalWidth || img?.width || 0;
   const nh = img?.naturalHeight || img?.height || 0;
   if (!featherCache || !nw || !nh) return null;
   let byKey = featherCache.get(img);
   if (!byKey) { byKey = new Map(); featherCache.set(img, byKey); }
-  const key = `${radiusFrac.toFixed(2)}|${cxFrac.toFixed(2)}|${cyFrac.toFixed(2)}`;
+  const key = `${radiusFrac.toFixed(2)}|${cxFrac.toFixed(2)}|${cyFrac.toFixed(2)}|${innerFrac.toFixed(2)}`;
   if (byKey.has(key)) return byKey.get(key);
   const c = makeCanvas(nw, nh);
   if (!c) return null;
@@ -560,9 +615,10 @@ function featheredSprite(img, radiusFrac, cxFrac = 0, cyFrac = 0) {
   const cx = nw / 2 + cxFrac * halfMin;
   const cy = nh / 2 + cyFrac * halfMin;
   ctx.globalCompositeOperation = 'destination-in';
-  const g = ctx.createRadialGradient(cx, cy, R * 0.72, cx, cy, R);
+  const g = ctx.createRadialGradient(cx, cy, R * innerFrac, cx, cy, R);
   g.addColorStop(0, 'rgba(255,255,255,1)');
-  g.addColorStop(0.55, 'rgba(255,255,255,0.82)');
+  g.addColorStop(0.38, 'rgba(255,255,255,0.9)');
+  g.addColorStop(0.72, 'rgba(255,255,255,0.48)');
   g.addColorStop(1, 'rgba(255,255,255,0)');
   ctx.fillStyle = g;
   ctx.fillRect(0, 0, nw, nh);
@@ -573,9 +629,16 @@ function featheredSprite(img, radiusFrac, cxFrac = 0, cyFrac = 0) {
 // Draw img (w x h, centered at dx,dy minus srcOff) masked to a feathered
 // disc of radius radiusFrac * min(w,h)/2 centered on (dx,dy).
 function drawFeatheredDisc(ctx, img, w, h, dx, dy, radiusFrac, opts = {}) {
-  const { rot = 0, scale = 1, alpha = 1, srcOffX = 0, srcOffY = 0 } = opts;
+  const { rot = 0, scale = 1, alpha = 1, srcOffX = 0, srcOffY = 0, feather = 0.62, overlap = false } = opts;
+  // Overlap halo: a larger, fainter, wider-feather copy under the disc so
+  // the rim lands on same-tone body tone instead of bare background/sectors
+  // (boss hurt squash widens sector gaps and used to expose the rim).
+  if (overlap) {
+    drawFeatheredDisc(ctx, img, w, h, dx, dy, radiusFrac * 1.09,
+      { rot, scale, alpha: alpha * 0.38, srcOffX, srcOffY, feather: Math.min(feather, 0.45) });
+  }
   const halfMin = Math.min(w, h) / 2;
-  const feathered = featheredSprite(img, radiusFrac, srcOffX / halfMin, srcOffY / halfMin);
+  const feathered = featheredSprite(img, radiusFrac, srcOffX / halfMin, srcOffY / halfMin, feather);
   ctx.save();
   ctx.translate(dx, dy);
   ctx.rotate(rot);
@@ -592,17 +655,24 @@ function drawFeatheredDisc(ctx, img, w, h, dx, dy, radiusFrac, opts = {}) {
   ctx.restore();
 }
 
-function flashOverlayDims(ctx, name, drawW, drawH, rot, flash) {
+function flashOverlayDims(ctx, name, drawW, drawH, rot, flash, opts = {}) {
   const flashGain = getSettings().flash;
   if (flash <= 0 || flashGain <= 0) return;
   const w = spriteWhite(name);
   if (!w) return;
+  // Bosses pass softEdge+inset: the full white silhouette at full size used
+  // to fill sector gaps and outline the feathered backing/inner disc rim in
+  // the hurt state. Feathering the silhouette, insetting it inside the body
+  // and lowering alpha keeps the hit read without revealing the disc edge.
+  const { softEdge = 0, inset = 1, alphaScale = 1 } = opts;
+  const img = softEdge ? (featheredSprite(w, softEdge, 0, 0, 0.55) || w) : w;
   ctx.save();
-  ctx.globalAlpha = clamp(flash * flashGain, 0, 1) * 0.62;
+  ctx.globalAlpha = clamp(flash * flashGain, 0, 1) * 0.62 * alphaScale;
   ctx.rotate(rot);
-  ctx.drawImage(w, -drawW * 0.5, -drawH * 0.5, drawW, drawH);
+  ctx.drawImage(img, -drawW * 0.5 * inset, -drawH * 0.5 * inset, drawW * inset, drawH * inset);
   ctx.restore();
 }
+const BOSS_FLASH = { softEdge: 1.12, inset: 0.985, alphaScale: 0.82 };
 
 function flashOverlay(ctx, name, size, rot, flash, customWhite = null) {
   const flashGain = getSettings().flash;
@@ -978,7 +1048,7 @@ export function drawRiggedPlayer(ctx, world, p, dt, opts = {}) {
   ctx.save();
   ctx.translate(p.x, p.y);
   if (opts.alpha !== undefined) ctx.globalAlpha = opts.alpha;
-  applyHitTransform(ctx, hit, rig.hitAngle, size);
+  applyHitTransform(ctx, hit, rig.hitAngle, size, rig.hitArcBoost);
 
   // Asymmetric recoil kickback along -aim + brief aim-axis compression.
   if (rig.recoilVal > 0.002) {
@@ -1069,14 +1139,7 @@ export function drawRiggedPlayer(ctx, world, p, dt, opts = {}) {
   // as a black hole when shards/petals contract during a dash.
   ctx.save();
   ctx.translate(lagX * 0.35, lagY * 0.35);
-  const coreFill = ctx.createRadialGradient(0, 0, 0, 0, 0, size * 0.17);
-  coreFill.addColorStop(0, 'rgba(165, 243, 252, 0.98)');
-  coreFill.addColorStop(0.55, 'rgba(45, 150, 190, 0.95)');
-  coreFill.addColorStop(1, 'rgba(18, 70, 110, 0)');
-  ctx.fillStyle = coreFill;
-  ctx.beginPath();
-  ctx.arc(0, 0, size * 0.17, 0, TAU);
-  ctx.fill();
+  fillUnitRadial(ctx, unitRadial(ctx, 'player-core', GRAD_STOPS.playerCore), size * 0.17);
   ctx.restore();
   circleCrop(ctx, img, size, 0.31, lagX * 0.35, lagY * 0.35, coreScale, rig.t * 0.65);
 
@@ -1276,7 +1339,7 @@ export function drawRiggedDrifter(ctx, world, e, dt, opts = {}) {
   const atlas = getDrifterAtlas(img);
   ctx.save();
   ctx.translate(e.x, e.y);
-  applyHitTransform(ctx, hit, rig.hitAngle, size);
+  applyHitTransform(ctx, hit, rig.hitAngle, size, rig.hitArcBoost);
   ctx.rotate(heading + Math.PI / 2);
 
   // Soft turn skew so bell feels gelatinous instead of rigidly rotating.
@@ -1320,14 +1383,7 @@ export function drawRiggedDrifter(ctx, world, e, dt, opts = {}) {
     ctx.save();
     ctx.translate(0, size * 0.13);
     ctx.scale(1, 0.38);
-    const skirt = ctx.createRadialGradient(0, 0, 0, 0, 0, size * 0.42);
-    skirt.addColorStop(0, 'rgba(88, 44, 160, 0.42)');
-    skirt.addColorStop(0.7, 'rgba(88, 44, 160, 0.20)');
-    skirt.addColorStop(1, 'rgba(88, 44, 160, 0)');
-    ctx.fillStyle = skirt;
-    ctx.beginPath();
-    ctx.arc(0, 0, size * 0.42, 0, TAU);
-    ctx.fill();
+    fillUnitRadial(ctx, unitRadial(ctx, 'drifter-skirt', GRAD_STOPS.drifterSkirt), size * 0.42);
     ctx.restore();
     ctx.drawImage(atlas.bell, -size * 0.54, -size * 0.48, size * 1.08, size * 0.74);
   } else {
@@ -1340,7 +1396,7 @@ export function drawRiggedDrifter(ctx, world, e, dt, opts = {}) {
 
   ctx.save();
   ctx.translate(e.x, e.y);
-  applyHitTransform(ctx, hit, rig.hitAngle, size);
+  applyHitTransform(ctx, hit, rig.hitAngle, size, rig.hitArcBoost);
   flashOverlay(ctx, 'drifter', size, heading + Math.PI / 2, opts.flash ?? 0);
   ctx.restore();
   return true;
@@ -1419,13 +1475,24 @@ export function drawRiggedDarter(ctx, world, e, dt, opts = {}) {
 
   let plate = rig.plate.step(plateTarget, dt);
   let platePush = rig.platePush.step(platePushTarget, dt);
-  const stretch = rig.stretch.step(stretchTarget, dt);
+  let stretch = clamp(rig.stretch.step(stretchTarget, dt), 0.65, 1.65);
   // Clamp brake overshoot + plate flare during brake/recover: spring
   // overshoot used to tear armor fragments off the body with ghosting.
-  const brakeOver = clamp(rig.brakeOver.step(0, dt), -0.5, 0.85);
+  // Early brake/recover gets a tighter budget (fragMul ramps 0.45->1 over
+  // the first half of brake, 0.6->1 over early recover): the plate spring
+  // is still swinging out of its dash tuck then, and full fragment offsets
+  // on top of it read as a ghost double-image against the cohesion underlay.
+  const atkU = atk ? atk.u : 1;
+  const fragMul = nextPhase === 'brake'
+    ? 0.45 + 0.55 * Math.min(1, atkU / 0.5)
+    : nextPhase === 'recover'
+      ? 0.6 + 0.4 * Math.min(1, atkU / 0.35)
+      : 1;
+  const brakeOver = clamp(rig.brakeOver.step(0, dt), -0.5, 0.85) * fragMul;
   if (nextPhase === 'brake' || nextPhase === 'recover') {
-    plate = clamp(plate, -0.30, 0.32);
-    platePush = clamp(platePush, -0.02, 0.030);
+    plate = clamp(plate, lerp(-0.18, -0.30, fragMul), lerp(0.22, 0.32, fragMul));
+    platePush = clamp(platePush, -0.02 * fragMul, 0.030 * fragMul);
+    stretch = clamp(stretch, 0.74, lerp(1.18, 1.30, fragMul));
   } else if (nextPhase === 'charge') {
     plate = clamp(plate, -0.40, 0.34);
     platePush = clamp(platePush, -0.042, 0.05);
@@ -1456,7 +1523,7 @@ export function drawRiggedDarter(ctx, world, e, dt, opts = {}) {
   }
   ctx.save();
   ctx.translate(e.x, e.y);
-  applyHitTransform(ctx, hit, rig.hitAngle, size);
+  applyHitTransform(ctx, hit, rig.hitAngle, size, rig.hitArcBoost);
   ctx.rotate(heading);
 
   // Axial pullback / overshoot + charge tremor.
@@ -1468,20 +1535,22 @@ export function drawRiggedDarter(ctx, world, e, dt, opts = {}) {
   if (atlas) {
     const S = size * 1.12;
     const half = S / 2;
-    const overShift = clamp((wingShiftX + brakeOver * 0.035) * size + localLagX * 0.45, -size * 0.07, size * 0.07);
+    const overShift = clamp(((wingShiftX + brakeOver * 0.035) * size + localLagX * 0.45) * fragMul, -size * 0.07, size * 0.07);
 
     // Cohesion underlay: dimmed full body under the hinged parts so armor
     // fragments can never visually detach (charge start / brake / recover).
     ctx.save();
-    ctx.globalAlpha = 0.82;
+    // Near-opaque while fragments are clamped early in brake/recover so any
+    // vacated area matches the body tone instead of showing a faint ghost.
+    ctx.globalAlpha = (nextPhase === 'brake' || nextPhase === 'recover') ? lerp(0.94, 0.82, fragMul) : 0.82;
     ctx.drawImage(atlas.base, -half, -half, S, S);
     ctx.restore();
 
     // 1. Rear crystal tail / thruster fins: whips opposite turns, compresses on brake overshoot.
-    const tailFlex = clamp(localLagY * 0.035 - turnShear * 0.9, -0.45, 0.45)
-      + Math.sin(rig.t * 3.4 + rig.phase) * 0.055;
+    const tailFlex = (clamp(localLagY * 0.035 - turnShear * 0.9, -0.45, 0.45)
+      + Math.sin(rig.t * 3.4 + rig.phase) * 0.055) * fragMul;
     ctx.save();
-    ctx.translate(clamp(tailSlide + brakeOver * 0.02, -0.09, 0.07) * size, 0);
+    ctx.translate(clamp(tailSlide + brakeOver * 0.02, -0.09, 0.07) * size * fragMul, 0);
     ctx.rotate(tailFlex);
     ctx.drawImage(atlas.tail, -half, -half, S, S);
     ctx.restore();
@@ -1491,11 +1560,11 @@ export function drawRiggedDarter(ctx, world, e, dt, opts = {}) {
       const shoulderX = size * 0.04;
       const shoulderY = side * size * 0.08;
       // Asymmetric crystal shear during turns (outer plate opens slightly, inner tucks).
-      const asymTurn = side * turnShear * 0.42;
-      const flutter = Math.sin(rig.t * 4.2 + side * 1.4 + rig.phase) * 0.035;
+      const asymTurn = side * turnShear * 0.42 * fragMul;
+      const flutter = Math.sin(rig.t * 4.2 + side * 1.4 + rig.phase) * 0.035 * fragMul;
       const wingAngle = side * (plate + brakeOver * 0.07) + asymTurn + flutter;
-      const pushY = side * clamp(platePush + brakeOver * 0.012, -0.05, 0.04) * size;
-      const shiftX = overShift - side * turnShear * size * 0.04;
+      const pushY = side * clamp(platePush + brakeOver * 0.012, -0.05, 0.04) * size * fragMul;
+      const shiftX = overShift - side * turnShear * size * 0.04 * fragMul;
 
       ctx.save();
       ctx.translate(shoulderX + shiftX, shoulderY + pushY);
@@ -1508,14 +1577,14 @@ export function drawRiggedDarter(ctx, world, e, dt, opts = {}) {
 
     // 3. Central crimson crystal core spine.
     ctx.save();
-    ctx.translate(localLagX * 0.18, localLagY * 0.14);
+    ctx.translate(localLagX * 0.18 * fragMul, localLagY * 0.14 * fragMul);
     ctx.drawImage(atlas.core, -half, -half, S, S);
     ctx.restore();
 
     // 4. Front crystal spearhead prow (retracts on charge, extends on dash, slings forward on brake).
     ctx.save();
-    const tipX = clamp(tipSlide + brakeOver * 0.028, -0.06, 0.12) * size;
-    const tipY = Math.sin(rig.t * 5.0 + rig.phase) * size * 0.012 - turnShear * size * 0.03;
+    const tipX = clamp(tipSlide + brakeOver * 0.028, -0.06, 0.12) * size * fragMul;
+    const tipY = (Math.sin(rig.t * 5.0 + rig.phase) * size * 0.012 - turnShear * size * 0.03) * fragMul;
     ctx.translate(tipX, tipY);
     ctx.rotate(turnShear * 0.25);
     ctx.drawImage(atlas.tip, -half, -half, S, S);
@@ -1532,7 +1601,7 @@ export function drawRiggedDarter(ctx, world, e, dt, opts = {}) {
 
   ctx.save();
   ctx.translate(e.x, e.y);
-  applyHitTransform(ctx, hit, rig.hitAngle, size);
+  applyHitTransform(ctx, hit, rig.hitAngle, size, rig.hitArcBoost);
   ctx.rotate(heading);
   ctx.translate(pullPx, tremorPx);
   ctx.scale(stretch, 1 / Math.sqrt(Math.max(0.45, stretch)));
@@ -1567,7 +1636,7 @@ export function drawRiggedSpitter(ctx, world, e, dt, opts = {}) {
 
   ctx.save();
   ctx.translate(e.x, e.y);
-  applyHitTransform(ctx, hit, rig.hitAngle, size);
+  applyHitTransform(ctx, hit, rig.hitAngle, size, rig.hitArcBoost);
   ctx.rotate(rot);
   // Backing body so gaps between sac/jaw/tendril slices never show background.
   ctx.save();
@@ -1622,7 +1691,7 @@ export function drawRiggedSpitter(ctx, world, e, dt, opts = {}) {
 
   ctx.save();
   ctx.translate(e.x, e.y);
-  applyHitTransform(ctx, hit, rig.hitAngle, size);
+  applyHitTransform(ctx, hit, rig.hitAngle, size, rig.hitArcBoost);
   flashOverlay(ctx, 'spitter', size, rot, opts.flash ?? 0);
   ctx.restore();
   return true;
@@ -1651,7 +1720,7 @@ export function drawRiggedWeaver(ctx, world, e, dt, opts = {}) {
 
   ctx.save();
   ctx.translate(e.x, e.y + bob * 0.4);
-  applyHitTransform(ctx, hit, rig.hitAngle, size);
+  applyHitTransform(ctx, hit, rig.hitAngle, size, rig.hitArcBoost);
   ctx.rotate(rot);
   ctx.rotate(clamp(rig.lagX * Math.sin(heading) - rig.lagY * Math.cos(heading), -8, 8) * 0.025);
 
@@ -1680,7 +1749,7 @@ export function drawRiggedWeaver(ctx, world, e, dt, opts = {}) {
 
   ctx.save();
   ctx.translate(e.x, e.y + bob * 0.4);
-  applyHitTransform(ctx, hit, rig.hitAngle, size);
+  applyHitTransform(ctx, hit, rig.hitAngle, size, rig.hitArcBoost);
   flashOverlay(ctx, 'weaver', size, rot, opts.flash ?? 0);
   ctx.restore();
   return true;
@@ -1703,7 +1772,7 @@ export function drawRiggedBrute(ctx, world, e, dt, opts = {}) {
 
   ctx.save();
   ctx.translate(e.x, e.y);
-  applyHitTransform(ctx, hit, rig.hitAngle, size);
+  applyHitTransform(ctx, hit, rig.hitAngle, size, rig.hitArcBoost);
   ctx.rotate(rot);
 
   // 1. Six articulated side legs (true left x=0..0.26 & right x=0.74..1.0 margins, tripod gait).
@@ -1750,7 +1819,7 @@ export function drawRiggedBrute(ctx, world, e, dt, opts = {}) {
 
   ctx.save();
   ctx.translate(e.x, e.y);
-  applyHitTransform(ctx, hit, rig.hitAngle, size);
+  applyHitTransform(ctx, hit, rig.hitAngle, size, rig.hitArcBoost);
   flashOverlay(ctx, 'brute', size, rot, opts.flash ?? 0);
   ctx.restore();
   return true;
@@ -1770,7 +1839,7 @@ export function drawRiggedRooter(ctx, world, e, dt, opts = {}) {
 
   ctx.save();
   ctx.translate(e.x, e.y);
-  applyHitTransform(ctx, hit, rig.hitAngle, size);
+  applyHitTransform(ctx, hit, rig.hitAngle, size, rig.hitArcBoost);
 
   // Anticipation: thorn volley (fireTimer, 0.8s window) swells the pods and
   // extends the vent toward the player; root-snare planting (_rootTimer,
@@ -1838,7 +1907,7 @@ export function drawRiggedPrism(ctx, world, e, dt, opts = {}) {
 
   ctx.save();
   ctx.translate(e.x, e.y);
-  applyHitTransform(ctx, hit, rig.hitAngle, size);
+  applyHitTransform(ctx, hit, rig.hitAngle, size, rig.hitArcBoost);
   ctx.rotate(rot);
 
   // 1. Four floating outer iridescent crystal shards bobbing & orbiting independently.
@@ -1911,7 +1980,7 @@ export function drawRiggedSiphon(ctx, world, e, dt, opts = {}) {
 
   ctx.save();
   ctx.translate(e.x, e.y);
-  applyHitTransform(ctx, hit, rig.hitAngle, size);
+  applyHitTransform(ctx, hit, rig.hitAngle, size, rig.hitArcBoost);
   ctx.rotate(rot);
 
   // 1. Articulated undulating worm tail & lower spine (2 chained slither bands).
@@ -1968,7 +2037,7 @@ export function drawRiggedSplitter(ctx, world, e, dt, opts = {}) {
 
   ctx.save();
   ctx.translate(e.x, e.y);
-  applyHitTransform(ctx, hit, rig.hitAngle, size);
+  applyHitTransform(ctx, hit, rig.hitAngle, size, rig.hitArcBoost);
   ctx.rotate(rig.t * 0.28 + rig.phase);
 
   // 1. Outer wobbling gelatinous cell membrane (stretches along mitosis axis).
@@ -2013,7 +2082,7 @@ export function drawRiggedShieldbearer(ctx, world, e, dt, opts = {}) {
 
   ctx.save();
   ctx.translate(e.x, e.y);
-  applyHitTransform(ctx, hit, rig.hitAngle, size);
+  applyHitTransform(ctx, hit, rig.hitAngle, size, rig.hitArcBoost);
   ctx.rotate(rot);
 
   // 1. Stepping left-side beetle legs.
@@ -2069,7 +2138,7 @@ export function drawRiggedHealer(ctx, world, e, dt, opts = {}) {
 
   ctx.save();
   ctx.translate(e.x, e.y + Math.sin(rig.t * 3.6 + rig.phase) * 1.1);
-  applyHitTransform(ctx, hit, rig.hitAngle, size);
+  applyHitTransform(ctx, hit, rig.hitAngle, size, rig.hitArcBoost);
   ctx.rotate(rot);
 
   // 1. Symmetrical top (y=0..0.48) and bottom (y=0.52..1.0) healing-cross wings flapping cleanly.
@@ -2119,7 +2188,7 @@ export function drawRiggedSniper(ctx, world, e, dt, opts = {}) {
 
   ctx.save();
   ctx.translate(e.x, e.y);
-  applyHitTransform(ctx, hit, rig.hitAngle, size);
+  applyHitTransform(ctx, hit, rig.hitAngle, size, rig.hitArcBoost);
   const flipX = Math.cos(aim) < 0 ? -1 : 1;
   ctx.scale(flipX, 1);
 
@@ -2251,11 +2320,11 @@ function drawBossVoidEye(ctx, world, e, rig, img, spriteName, size, dt, hit, opt
 
   ctx.save();
   ctx.translate(e.x, e.y);
-  applyHitTransform(ctx, hit, rig.hitAngle, size);
+  applyHitTransform(ctx, hit, rig.hitAngle, size, rig.hitArcBoost);
 
   // Feathered body underlay first: sector/brow edges blend into same-tone
   // body instead of a dark circular seam (idle/attack/hit all pass here).
-  drawFeatheredDisc(ctx, img, w, h, 0, 0, 1.06, { alpha: 0.95 });
+  drawFeatheredDisc(ctx, img, w, h, 0, 0, 1.10, { alpha: 0.92, feather: 0.52, overlap: true });
 
   // 1. 8 articulated painted outer tentacles (preserving exact aspect ratio).
   const tentacleFlare = rig.open.step(sweeping ? 0.85 : exposed ? 0.72 : 0.35 + (phase - 1) * 0.18, dt);
@@ -2356,7 +2425,7 @@ function drawBossVoidEye(ctx, world, e, rig, img, spriteName, size, dt, hit, opt
   ctx.drawImage(img, -w * 0.5, -h * 0.5, w, h);
   ctx.restore();
 
-  flashOverlayDims(ctx, spriteName, w, h, 0, opts.flash ?? 0);
+  flashOverlayDims(ctx, spriteName, w, h, 0, opts.flash ?? 0, BOSS_FLASH);
   ctx.restore();
   return true;
 }
@@ -2378,7 +2447,7 @@ function drawBossMagmaBeast(ctx, world, e, rig, img, spriteName, size, dt, hit, 
 
   ctx.save();
   ctx.translate(e.x, e.y);
-  applyHitTransform(ctx, hit, rig.hitAngle, size);
+  applyHitTransform(ctx, hit, rig.hitAngle, size, rig.hitArcBoost);
 
   // Subtle heavy-chassis vibration on charge windup or critical overheat.
   if (telegraphing || overheating) {
@@ -2393,19 +2462,11 @@ function drawBossMagmaBeast(ctx, world, e, rig, img, spriteName, size, dt, hit, 
     ? 0.92 + Math.sin(rig.t * 14) * 0.08
     : clamp(0.18 + heatFrac * 0.58 + (lobbing ? 0.25 : 0), 0, 0.95);
   const glowR = Math.max(w, h) * (0.44 + Math.max(0, plateOpen) * 0.9);
-  const coreGlow = ctx.createRadialGradient(0, 0, size * 0.06, 0, 0, glowR);
-  coreGlow.addColorStop(0, `rgba(255, 251, 235, ${clamp(glowIntensity, 0, 1).toFixed(3)})`);
-  coreGlow.addColorStop(0.32, `rgba(251, 191, 36, ${(glowIntensity * 0.82).toFixed(3)})`);
-  coreGlow.addColorStop(0.68, `rgba(249, 115, 22, ${(glowIntensity * 0.48).toFixed(3)})`);
-  coreGlow.addColorStop(1, 'rgba(234, 88, 12, 0)');
-  ctx.fillStyle = coreGlow;
-  ctx.beginPath();
-  ctx.arc(0, 0, glowR, 0, TAU);
-  ctx.fill();
+  fillUnitRadial(ctx, unitRadial(ctx, 'magma-core-glow', GRAD_STOPS.magmaCore, 0.13), glowR, clamp(glowIntensity, 0, 1));
 
   // Feathered body underlay over the glow: plate gaps show dimmed body over
   // magma light, and the disc rim fades instead of a dark circular seam.
-  drawFeatheredDisc(ctx, img, w, h, 0, 0, 1.02, { alpha: 0.88 });
+  drawFeatheredDisc(ctx, img, w, h, 0, 0, 1.08, { alpha: 0.86, feather: 0.5, overlap: true });
 
   // Radial molten seam rays shining through separating plates.
   if (plateOpen > 0.015 || overheating) {
@@ -2438,25 +2499,18 @@ function drawBossMagmaBeast(ctx, world, e, rig, img, spriteName, size, dt, hit, 
   const coreScale = overheating
     ? 1.16 + Math.sin(rig.t * 12) * 0.08
     : 1.0 + heatFrac * 0.09 + Math.sin(rig.t * 3.8 + rig.phase) * 0.03;
-  drawFeatheredDisc(ctx, img, w, h, 0, 0, 0.36, { rot: coreSpin, scale: coreScale });
+  drawFeatheredDisc(ctx, img, w, h, 0, 0, 0.42, { rot: coreSpin, scale: coreScale, alpha: 0.94, feather: 0.36, overlap: true });
 
   // Additive overheat incandescent bloom over core & vents.
   if ((overheating || heatFrac > 0.45) && !world?.fxOff) {
     ctx.save();
     ctx.globalCompositeOperation = 'lighter';
     const hot = overheating ? 0.55 + Math.sin(rig.t * 14) * 0.15 : (heatFrac - 0.45) * 0.5;
-    const hotGrad = ctx.createRadialGradient(0, 0, 0, 0, 0, Math.min(w, h) * 0.34);
-    hotGrad.addColorStop(0, `rgba(255, 255, 224, ${clamp(hot, 0, 0.85).toFixed(3)})`);
-    hotGrad.addColorStop(0.55, `rgba(251, 146, 60, ${(hot * 0.55).toFixed(3)})`);
-    hotGrad.addColorStop(1, 'rgba(234, 88, 12, 0)');
-    ctx.fillStyle = hotGrad;
-    ctx.beginPath();
-    ctx.arc(0, 0, Math.min(w, h) * 0.34, 0, TAU);
-    ctx.fill();
+    fillUnitRadial(ctx, unitRadial(ctx, 'magma-hot', GRAD_STOPS.magmaHot), Math.min(w, h) * 0.34, clamp(hot, 0, 0.85));
     ctx.restore();
   }
 
-  flashOverlayDims(ctx, spriteName, w, h, 0, opts.flash ?? 0);
+  flashOverlayDims(ctx, spriteName, w, h, 0, opts.flash ?? 0, BOSS_FLASH);
   ctx.restore();
   return true;
 }
@@ -2511,11 +2565,11 @@ function drawBossAbyssMother(ctx, world, e, rig, img, spriteName, size, dt, hit,
 
   ctx.save();
   ctx.translate(e.x, e.y);
-  applyHitTransform(ctx, hit, rig.hitAngle, size);
+  applyHitTransform(ctx, hit, rig.hitAngle, size, rig.hitArcBoost);
 
   // Feathered body underlay: sac crop edge and ribbon tops blend into
   // same-tone body instead of a hard seam/crescent in any action state.
-  drawFeatheredDisc(ctx, img, w, h, 0, -h * 0.06, 1.04, { alpha: 0.92 });
+  drawFeatheredDisc(ctx, img, w, h, 0, -h * 0.06, 1.09, { alpha: 0.9, feather: 0.52, overlap: true });
 
   // 1. Lower painted ribbon tentacles swaying beneath the sac (3 independent strips).
   for (let i = 0; i < 3; i++) {
@@ -2542,18 +2596,17 @@ function drawBossAbyssMother(ctx, world, e, rig, img, spriteName, size, dt, hit,
     const eggNodes = [
       [-0.17, 0.02], [0.16, 0.03], [-0.07, 0.12], [0.09, 0.11], [0.0, -0.02],
     ];
+    const eggStops = summoning
+      ? [[0, 'rgba(165, 243, 252, 0.55)'], [0.55, 'rgba(192, 132, 252, 0.34)'], [1, 'rgba(45, 212, 191, 0)']]
+      : [[0, 'rgba(165, 243, 252, 0.26)'], [0.55, 'rgba(192, 132, 252, 0.14)'], [1, 'rgba(45, 212, 191, 0)']];
     for (let i = 0; i < eggNodes.length; i++) {
       const [ex, ey] = eggNodes[i];
       const ep = 0.5 + 0.5 * Math.sin(rig.t * (summoning ? 8.5 : 3.2) + i * 1.35 + rig.phase);
       const er = size * (0.042 + ep * 0.022);
-      const eg = ctx.createRadialGradient(ex * w, ey * h, 0, ex * w, ey * h, er);
-      eg.addColorStop(0, `rgba(165, 243, 252, ${(summoning ? 0.55 : 0.26) * ep})`);
-      eg.addColorStop(0.55, `rgba(192, 132, 252, ${(summoning ? 0.34 : 0.14) * ep})`);
-      eg.addColorStop(1, 'rgba(45, 212, 191, 0)');
-      ctx.fillStyle = eg;
-      ctx.beginPath();
-      ctx.arc(ex * w, ey * h, er, 0, TAU);
-      ctx.fill();
+      ctx.save();
+      ctx.translate(ex * w, ey * h);
+      fillUnitRadial(ctx, unitRadial(ctx, summoning ? 'abyss-egg-summon' : 'abyss-egg', eggStops), er, ep);
+      ctx.restore();
     }
   }
   ctx.restore();
@@ -2563,19 +2616,15 @@ function drawBossAbyssMother(ctx, world, e, rig, img, spriteName, size, dt, hit,
   const oy = -0.185 * h;
   if (summoning || pushing || ringing) {
     const glowR = Math.min(w, h) * 0.20 * orificeScale;
-    const og = ctx.createRadialGradient(ox, oy, glowR * 0.12, ox, oy, glowR);
-    og.addColorStop(0, 'rgba(207, 250, 254, 0.85)');
-    og.addColorStop(0.45, 'rgba(45, 212, 191, 0.55)');
-    og.addColorStop(1, 'rgba(45, 212, 191, 0)');
-    ctx.fillStyle = og;
-    ctx.beginPath();
-    ctx.arc(ox, oy, glowR, 0, TAU);
-    ctx.fill();
+    ctx.save();
+    ctx.translate(ox, oy);
+    fillUnitRadial(ctx, unitRadial(ctx, 'abyss-orifice', GRAD_STOPS.abyssOrifice, 0.12), glowR);
+    ctx.restore();
   }
   const mawRot = Math.sin(rig.t * (summoning ? 5.2 : 1.9) + rig.phase) * (summoning ? 0.14 : 0.05);
-  drawFeatheredDisc(ctx, img, w, h, ox, oy, 0.32, { rot: mawRot, scale: orificeScale, srcOffX: ox, srcOffY: oy });
+  drawFeatheredDisc(ctx, img, w, h, ox, oy, 0.38, { rot: mawRot, scale: orificeScale, srcOffX: ox, srcOffY: oy, alpha: 0.94, feather: 0.36, overlap: true });
 
-  flashOverlayDims(ctx, spriteName, w, h, 0, opts.flash ?? 0);
+  flashOverlayDims(ctx, spriteName, w, h, 0, opts.flash ?? 0, BOSS_FLASH);
   ctx.restore();
   return true;
 }
@@ -2619,12 +2668,12 @@ function drawBossFinalBloom(ctx, world, e, rig, img, spriteName, size, dt, hit, 
 
   ctx.save();
   ctx.translate(e.x, e.y);
-  applyHitTransform(ctx, hit, rig.hitAngle, size);
+  applyHitTransform(ctx, hit, rig.hitAngle, size, rig.hitArcBoost);
 
   // Feathered backing disc under the petal sectors: gaps between slices
   // show body tone, and the disc rim fades into the petals instead of the
   // old hard dark circular seam / black crescent (all phases/actions).
-  drawFeatheredDisc(ctx, img, w, h, 0, 0, 0.98, { alpha: 0.95 });
+  drawFeatheredDisc(ctx, img, w, h, 0, 0, 1.05, { alpha: 0.92, feather: 0.5, overlap: true });
   const outerSpeed = barraging ? 0.52 : (phase === 3 ? 0.30 : 0.14);
   for (let i = 0; i < 10; i++) {
     const a = (i / 10) * TAU;
@@ -2644,10 +2693,13 @@ function drawBossFinalBloom(ctx, world, e, rig, img, spriteName, size, dt, hit, 
     || e.telegraph > 0
     || ['petal-warn', 'gravity-warn', 'rift-cast'].includes(e.action);
   const dilate = bossAttacking ? 1.22 : 1;
+  // Inner disc: radius pushed out under the inner petal sectors, most of it
+  // feather (0.34) at reduced alpha + overlap halo, so no circular seam
+  // rings the core in idle/attack/hurt (W10 final-bloom review note).
   drawFeatheredDisc(ctx, img, w, h,
     Math.cos(look) * size * 0.04, Math.sin(look) * size * 0.04,
-    0.34, { rot: rig.t * 0.1, scale: dilate });
-  flashOverlayDims(ctx, spriteName, w, h, 0, opts.flash ?? 0);
+    0.41, { rot: rig.t * 0.1, scale: dilate, alpha: 0.92, feather: 0.34, overlap: true });
+  flashOverlayDims(ctx, spriteName, w, h, 0, opts.flash ?? 0, BOSS_FLASH);
   ctx.restore();
   return true;
 }

@@ -1,7 +1,7 @@
 // Central zh->en dictionary. Data tables (builds/meta/upgrades/world) stay
 // Chinese in source; display code passes strings through L() so English
 // mode is complete without duplicating every data row.
-import { getSettings } from './settings.js?v=20261225w';
+import { getSettings } from './settings.js?v=20261225x';
 
 export function t(zh, en) { return getSettings().language === 'en' ? en : zh; }
 export function isEn() { return getSettings().language === 'en'; }
@@ -136,7 +136,7 @@ const DICT = {
   '棱镜体 折射回弹': 'Prism rebound', '折射!': 'Refracted!',
   '散热爆发!': 'Heat burst!', '电荷引爆!': 'Charge detonation!', '晶体齐射!': 'Crystal volley!',
   '花园爆裂': ' garden burst', '进化 · ': 'Evolved · ', '格挡反射!': 'Parry reflect!',
-  '死因：': 'Cause: ', '构筑总结：': 'Build: ', '虚空侵蚀': 'Void erosion', '无': 'None', '武器': 'Weapon', '通用': 'General',
+  '死因：': 'Cause: ', '构筑总结：': 'Build: ', '虚空侵蚀': 'Void erosion', '武器': 'Weapon', '通用': 'General',
   // screens
   '总局数': 'Runs', '通关次数': 'Wins', '累计击杀': 'Total kills', '击败 BOSS': 'BOSS kills',
   '最高分数': 'Best score', '最高波次': 'Best wave', '无尽最高波次': 'Best Endless wave',
@@ -157,6 +157,8 @@ const DICT = {
   '8 大流派与 12 种融合：雷霆/引力/晶体/棱镜/生命汲取/孢子/星环/熔核，进化改变外形与战力。': '8 schools, 12 fusions: Thunder/Gravity/Crystal/Prism/Drain/Spore/Ring/Core. Evolution reshapes you.',
   '12 种敌人各有机制：棱镜体正面折射子弹、狙击体红线预警、护盾体连线套盾、吸血体近身吸取。': '12 enemy kinds: Prism refracts, Sniper telegraphs, Shieldbearer links shields, Siphon drains.',
   '标准模式 10 波依次迎战四境 BOSS（W3/W5/W8/W10），另有无尽、挑战与练习模式。': 'Standard: 10 waves, four BOSSes (W3/W5/W8/W10), plus Endless, Challenge, Practice.',
+  '无尽': 'Endless', '无尽最高波次': 'Best endless wave', '撞击': 'impact',
+  '连杀': ' combo', '暴击!': 'CRIT!', '升级!': 'LEVEL UP!', '满血': 'FULL HP',
 };
 
 const KEYS = Object.keys(DICT).sort((a, b) => b.length - a.length);
@@ -164,6 +166,7 @@ const KEYS = Object.keys(DICT).sort((a, b) => b.length - a.length);
 // Translate a display string in English mode; Chinese mode is identity.
 export function L(s) {
   if (typeof s !== 'string' || !isEn()) return s;
+  if (s === '无') return 'None'; // exact-only: substring would corrupt 无尽
   if (DICT[s]) return DICT[s];
   let out = s;
   for (const k of KEYS) {

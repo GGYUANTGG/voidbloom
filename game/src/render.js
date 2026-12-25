@@ -2,12 +2,12 @@
 // hearts, lightning zaps, bullets, the brood, the Warden and the weather of
 // falling petals. Capped screen shake and damage number pop are applied here.
 
-import { sprites, PETAL_BY_BIOME } from './sprites.js?v=20261225w';
-import { drawPlayerBody, drawEnemyBody, drawBolt, drawDeathParts, drawHazards, drawBossTelegraphs } from './art.js?v=20261225w';
-import { drawBackdrop, drawForeground } from './backdrop.js?v=20261225w';
-import { biomeForWave } from './world.js?v=20261225w';
-import { rng } from './random.js?v=20261225w';
-import { getSettings } from './settings.js?v=20261225w';
+import { sprites, PETAL_BY_BIOME } from './sprites.js?v=20261225x';
+import { drawPlayerBody, drawEnemyBody, drawBolt, drawDeathParts, drawHazards, drawBossTelegraphs } from './art.js?v=20261225x';
+import { drawBackdrop, drawForeground } from './backdrop.js?v=20261225x';
+import { biomeForWave } from './world.js?v=20261225x';
+import { rng } from './random.js?v=20261225x';
+import { getSettings } from './settings.js?v=20261225x';
 
 const SHAKE_CAP = 14;
 
@@ -29,6 +29,22 @@ function getVignette(width, height) {
   vignette = canvas;
   vignetteKey = key;
   return vignette;
+}
+
+// Cached unit-radius gravity-well gradient (was recreated per well per
+// frame). Gradient coords are evaluated in user space at fill time, so
+// scaling the ctx to the well radius reproduces the original falloff.
+let wellGradient = null;
+let wellGradientCtx = null;
+function getWellGradient(ctx) {
+  if (wellGradient && wellGradientCtx === ctx) return wellGradient;
+  const grad = ctx.createRadialGradient(0, 0, 0.04, 0, 0, 1);
+  grad.addColorStop(0, 'rgba(10,4,24,0.95)');
+  grad.addColorStop(0.25, 'rgba(109,40,217,0.55)');
+  grad.addColorStop(1, 'rgba(109,40,217,0)');
+  wellGradient = grad;
+  wellGradientCtx = ctx;
+  return grad;
 }
 
 function drawSprite(ctx, sprite, x, y, size, alpha = 1, rotation = 0) {
@@ -128,12 +144,12 @@ export function drawWorld(ctx, world) {
   for (const well of world.wells || []) {
     ctx.save();
     const pulse = 1 + Math.sin(world.time * 5) * 0.06;
-    const grad = ctx.createRadialGradient(well.x, well.y, 4, well.x, well.y, well.radius * pulse);
-    grad.addColorStop(0, 'rgba(10,4,24,0.95)');
-    grad.addColorStop(0.25, 'rgba(109,40,217,0.55)');
-    grad.addColorStop(1, 'rgba(109,40,217,0)');
-    ctx.fillStyle = grad;
-    ctx.beginPath(); ctx.arc(well.x, well.y, well.radius * pulse, 0, Math.PI * 2); ctx.fill();
+    ctx.save();
+    ctx.translate(well.x, well.y);
+    ctx.scale(well.radius * pulse, well.radius * pulse);
+    ctx.fillStyle = getWellGradient(ctx);
+    ctx.beginPath(); ctx.arc(0, 0, 1, 0, Math.PI * 2); ctx.fill();
+    ctx.restore();
     ctx.strokeStyle = 'rgba(196,181,253,0.8)'; ctx.lineWidth = 2;
     ctx.beginPath(); ctx.arc(well.x, well.y, 26 * pulse, world.time * 3, world.time * 3 + 4.2); ctx.stroke();
     ctx.restore();
@@ -366,15 +382,23 @@ export function drawWorld(ctx, world) {
       if (alpha <= 0) continue;
       ctx.save();
       ctx.lineCap = 'round';
-      ctx.strokeStyle = `rgba(255, 92, 108, ${0.28 * alpha})`;
-      ctx.lineWidth = 11;
+      // Bigger/brighter with a dark under-stroke so the arc reads on the
+      // anim lab's mid-grey backdrop as well as in-game (review: small/dark).
+      const arcR = player.radius + 42;
+      ctx.strokeStyle = `rgba(24, 8, 18, ${0.42 * alpha})`;
+      ctx.lineWidth = 19;
       ctx.beginPath();
-      ctx.arc(player.x, player.y, player.radius + 32, arc.angle - 0.62, arc.angle + 0.62);
+      ctx.arc(player.x, player.y, arcR, arc.angle - 0.7, arc.angle + 0.7);
       ctx.stroke();
-      ctx.strokeStyle = `rgba(255, 120, 135, ${0.95 * alpha})`;
-      ctx.lineWidth = 5;
+      ctx.strokeStyle = `rgba(255, 92, 108, ${0.4 * alpha})`;
+      ctx.lineWidth = 15;
       ctx.beginPath();
-      ctx.arc(player.x, player.y, player.radius + 32, arc.angle - 0.62, arc.angle + 0.62);
+      ctx.arc(player.x, player.y, arcR, arc.angle - 0.7, arc.angle + 0.7);
+      ctx.stroke();
+      ctx.strokeStyle = `rgba(255, 140, 150, ${0.98 * alpha})`;
+      ctx.lineWidth = 7;
+      ctx.beginPath();
+      ctx.arc(player.x, player.y, arcR, arc.angle - 0.7, arc.angle + 0.7);
       ctx.stroke();
       ctx.restore();
     }
@@ -426,13 +450,16 @@ export function drawWorld(ctx, world) {
     ctx.translate(floater.x + driftX, floater.y);
     ctx.scale(popScale, popScale);
     ctx.globalAlpha = alpha;
-    ctx.font = isCrit ? '900 15px system-ui, sans-serif' : '700 13px system-ui, sans-serif';
+    const font = isCrit ? '900 15px system-ui, sans-serif' : '700 13px system-ui, sans-serif';
+    if (ctx.font !== font) ctx.font = font;
     ctx.lineJoin = 'round';
     ctx.strokeStyle = isCrit ? 'rgba(20,8,34,0.92)' : 'rgba(8,4,18,0.8)';
     ctx.lineWidth = isCrit ? 3.6 : 2.6;
     ctx.strokeText(floater.text, 0, 0);
 
-    if (isCrit && !world.fxOff) {
+    // shadowBlur is the priciest op in this loop; skip it when fx are off
+    // or the quality monitor has dropped the world to low.
+    if (isCrit && !world.fxOff && world.quality !== 'low') {
       ctx.shadowColor = '#f59e0b';
       ctx.shadowBlur = 10;
     }

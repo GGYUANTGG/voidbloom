@@ -3,10 +3,10 @@
 // with multi-phase state machines, entrance telegraphs, output windows, and
 // global cooldown gating so high-danger attacks never stack unfairly.
 
-import { rng } from './random.js?v=20261225w';
-import { sound } from './audio.js?v=20261225w';
-import { biomeIndexForWave, BOSS_BY_BIOME, BOSS_BY_WAVE } from './config.js?v=20261225w';
-import { damagePlayer } from './player.js?v=20261225w';
+import { rng } from './random.js?v=20261225x';
+import { sound } from './audio.js?v=20261225x';
+import { biomeIndexForWave, BOSS_BY_BIOME, BOSS_BY_WAVE } from './config.js?v=20261225x';
+import { damagePlayer } from './player.js?v=20261225x';
 
 export const BOSS_SPECS = {
   'void-eye': {
@@ -121,7 +121,7 @@ function bossHpForWave(bossKind, wave) {
 // Practice presets hand the player a late-run build, so a stock boss melts
 // in seconds. Practice-only HP multipliers stretch the fight to a meaningful
 // ~30-60s without touching standard-mode balance.
-export const PRACTICE_BOSS_HP_MUL = { 3: 1.4, 5: 3.2, 8: 3.0, 10: 4.5 };
+export const PRACTICE_BOSS_HP_MUL = { 3: 2.0, 5: 5.0, 8: 5.0, 10: 9.0 }; // v-review: AFK auto-fire won W10 in 24s full HP at 4.5x
 
 export function spawnBoss(world, forcedKind = null) {
   const biomeIdx = biomeIndexForWave(Math.max(1, world.wave || 1));
