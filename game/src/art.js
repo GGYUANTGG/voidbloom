@@ -7,14 +7,14 @@
 // violet-magenta-organic with one accent hue per kind. Backgrounds stay
 // darker and less saturated than anything that can hurt you.
 
-import { sprite, spriteWhite } from './painted.js?v=20261225u';
+import { sprite, spriteWhite } from './painted.js?v=20261225v';
 import {
   drawRiggedPlayer, drawRiggedDrifter, drawRiggedDarter, drawRiggedSpitter,
   drawRiggedWeaver, drawRiggedBrute, drawRiggedBoss,
   drawRiggedRooter, drawRiggedPrism, drawRiggedSiphon, drawRiggedSplitter,
   drawRiggedShieldbearer, drawRiggedHealer, drawRiggedSniper,
-} from './rigged.js?v=20261225u';
-import { getSettings } from './settings.js?v=20261225u';
+} from './rigged.js?v=20261225v';
+import { getSettings } from './settings.js?v=20261225v';
 
 let cachedFrameTime = -1;
 let cachedFrameDt = 1 / 60;
@@ -253,7 +253,7 @@ export function drawPlayerBody(ctx, world) {
   if (sprite('player')) {
     const t = world.time;
     const speed = Math.hypot(p.vx, p.vy);
-    const blink = p.invulnerable > 0 && p.dashTime <= 0 && Math.floor(t * 18) % 2 === 0;
+    const blink = p.invulnerable > 0 && p.dashTime <= 0;
     ctx.save();
     ctx.translate(p.x, p.y);
     // Comet trail opposite movement.
@@ -273,7 +273,9 @@ export function drawPlayerBody(ctx, world) {
     }
     ctx.restore();
     drawRiggedPlayer(ctx, world, p, frameDt(world),
-      { alpha: blink ? 0.45 : 1, firing: world.firing, fired: world.justFired });
+      { alpha: blink ? 0.78 : 1, firing: world.firing, fired: world.justFired,
+        hit: Boolean(p.hitPending), hitAngle: p.hitAngle });
+    p.hitPending = false;
     world.justFired = false;
     drawPetalMuzzleFx(ctx, world, p, 34);
     ctx.save();
@@ -287,11 +289,11 @@ export function drawPlayerBody(ctx, world) {
   const speed = Math.hypot(p.vx, p.vy);
   const hurt = 1 - Math.max(0, p.hp) / p.maxHp;
   const breathe = 1 + Math.sin(t * 3.2) * 0.045;
-  const blink = p.invulnerable > 0 && p.dashTime <= 0 && Math.floor(t * 18) % 2 === 0;
+  const blink = p.invulnerable > 0 && p.dashTime <= 0;
 
   ctx.save();
   ctx.translate(p.x, p.y);
-  if (blink) ctx.globalAlpha = 0.45;
+  if (blink) ctx.globalAlpha = 0.78;
 
   // Orbiting armor shards: three crystal plates circling on a tilted ring.
   for (let i = 0; i < 3; i++) {

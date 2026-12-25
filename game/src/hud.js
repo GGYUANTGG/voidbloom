@@ -2,13 +2,13 @@
 // the dash cooldown, carried weapons and the wave banner. Drawn on canvas so
 // screenshots show the full game, chrome and all.
 
-import { WEAPONS } from './weapons.js?v=20261225u';
-import { biomeForWave } from './config.js?v=20261225u';
-import { ICON_COLOR, drawIcon, traceCutRect, traceCutDiamond } from './icons.js?v=20261225u';
-import { SCHOOLS } from './builds.js?v=20261225u';
-import { TUTORIAL_STEPS, currentTutorialStep } from './tutorial.js?v=20261225u';
-import { getSettings } from './settings.js?v=20261225u';
-import { L } from './i18n.js?v=20261225u';
+import { WEAPONS } from './weapons.js?v=20261225v';
+import { biomeForWave } from './config.js?v=20261225v';
+import { ICON_COLOR, drawIcon, traceCutRect, traceCutDiamond } from './icons.js?v=20261225v';
+import { SCHOOLS } from './builds.js?v=20261225v';
+import { TUTORIAL_STEPS, currentTutorialStep } from './tutorial.js?v=20261225v';
+import { getSettings } from './settings.js?v=20261225v';
+import { L } from './i18n.js?v=20261225v';
 
 // Angled crystal-frame bar: slanted ends, dark glass track, gradient fill
 // with segment ticks, bright leading edge. No plain rectangles.
@@ -273,18 +273,28 @@ export function drawHud(ctx, world) {
     ctx.fillRect(0, 0, width, height);
   }
 
-  if (world.banner) {
-    const alpha = Math.min(1, world.banner.life);
+  // Announcement stack: queued banners render in fixed vertical slots below
+  // the wave/boss header, so Wave / boss intro / practice / overload notices
+  // can never overlap each other or the top-center HUD.
+  const banners = (world.banners && world.banners.length)
+    ? world.banners.slice(0, 3)
+    : (world.banner ? [world.banner] : []);
+  banners.forEach((banner, i) => {
+    const age = (banner.maxLife || banner.life) - banner.life;
+    const alpha = Math.max(0, Math.min(1, age / 0.18, banner.life / 0.45));
+    const slotY = (world.boss ? 158 : 138) + i * 66;
     ctx.globalAlpha = alpha;
     ctx.textAlign = 'center';
-    ctx.font = '900 44px system-ui, sans-serif';
+    ctx.font = `900 ${i === 0 ? 40 : 27}px system-ui, sans-serif`;
     ctx.fillStyle = ICON_COLOR;
-    ctx.fillText(world.banner.text, width / 2, world.boss ? height * 0.42 : height * 0.3);
-    ctx.font = '600 17px system-ui, sans-serif';
-    ctx.fillStyle = biome.petal;
-    ctx.fillText(world.banner.sub, width / 2, (world.boss ? height * 0.42 : height * 0.3) + 30);
-    ctx.globalAlpha = 1;
-  }
+    ctx.fillText(banner.text, width / 2, slotY, width - 48);
+    if (banner.sub) {
+      ctx.font = `600 ${i === 0 ? 16 : 13}px system-ui, sans-serif`;
+      ctx.fillStyle = biome.petal;
+      ctx.fillText(banner.sub, width / 2, slotY + (i === 0 ? 27 : 21), width - 48);
+    }
+  });
+  ctx.globalAlpha = 1;
 
   // First-run sequential tutorial hint bar (non-blocking, with Skip button).
   if (world.state === 'playing' && world.tutorial && world.tutorial.active) {

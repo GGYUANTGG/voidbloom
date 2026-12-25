@@ -3,10 +3,11 @@
 // bullet flight, bullet trails, directional hit sparks, crit feedback,
 // build ability hooks, and Prism enemy bullet reflection live here.
 
-import { rng } from './random.js?v=20261225u';
-import { damageEnemy } from './enemies.js?v=20261225u';
-import { sound } from './audio.js?v=20261225u';
-import { playerDamageMult, addCoreHeat, onHitEnemy } from './builds.js?v=20261225u';
+import { rng } from './random.js?v=20261225v';
+import { damageEnemy } from './enemies.js?v=20261225v';
+import { sound } from './audio.js?v=20261225v';
+import { playerDamageMult, addCoreHeat, onHitEnemy } from './builds.js?v=20261225v';
+import { getSettings } from './settings.js?v=20261225v';
 
 export const WEAPONS = {
   pulse: { name: 'Pulse Blaster', color: '#fde68a', maxLevel: 5 },
@@ -120,7 +121,7 @@ export function updateWeapons(world, input, dt) {
     weapon.cooldown -= dt * fireRateMul;
     if (weapon.id === 'pulse') {
       const interval = Math.max(0.06, 0.24 - weapon.level * 0.018);
-      const firing = input.isFiring ? input.isFiring() : input.mouseDown;
+      const firing = (input.isFiring ? input.isFiring() : input.mouseDown) || getSettings().autoFire;
       world.firing = firing;
 
       // Energy charge glow at petal tip ramps up as the next round cycles.

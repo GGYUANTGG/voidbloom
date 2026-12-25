@@ -3,22 +3,22 @@
 // pause, game over and victory. Simulation runs at a fixed 60 Hz step so a
 // run plays the same on every display.
 
-import { VIEW, RUN } from './config.js?v=20261225u';
-import { Input } from './input.js?v=20261225u';
-import { sound } from './audio.js?v=20261225u';
-import { createWorld, startRun, beginWave, updateWorld, updateAmbient, seedAmbient, updateCamera } from './world.js?v=20261225u';
-import { spawnEnemy } from './enemies.js?v=20261225u';
-import { drawWorld } from './render.js?v=20261225u';
-import { setQuality, getQuality, isQualityLocked, QualityMonitor } from './backdrop.js?v=20261225u';
-import { drawHud } from './hud.js?v=20261225u';
-import { toggleFullscreen, bindFullscreenSync } from './fullscreen.js?v=20261225u';
-import { drawTitle, drawPause, drawLevelUp, drawGameOver, drawVictory, drawSettings, drawCodex } from './screens.js?v=20261225u';
-import { loadSettings, getSettings, updateSettings } from './settings.js?v=20261225u';
+import { VIEW, RUN } from './config.js?v=20261225v';
+import { Input } from './input.js?v=20261225v';
+import { sound } from './audio.js?v=20261225v';
+import { createWorld, startRun, beginWave, updateWorld, updateAmbient, seedAmbient, updateCamera } from './world.js?v=20261225v';
+import { spawnEnemy } from './enemies.js?v=20261225v';
+import { drawWorld } from './render.js?v=20261225v';
+import { setQuality, getQuality, isQualityLocked, QualityMonitor } from './backdrop.js?v=20261225v';
+import { drawHud } from './hud.js?v=20261225v';
+import { toggleFullscreen, bindFullscreenSync } from './fullscreen.js?v=20261225v';
+import { drawTitle, drawPause, drawLevelUp, drawGameOver, drawVictory, drawSettings, drawCodex } from './screens.js?v=20261225v';
+import { loadSettings, getSettings, updateSettings } from './settings.js?v=20261225v';
 loadSettings();
-import { rollChoices, applyChoice } from './upgrades.js?v=20261225u';
-import { skipTutorial, updateTutorial } from './tutorial.js?v=20261225u';
-import { setupShot } from './shots.js?v=20261225u';
-import { rng } from './random.js?v=20261225u';
+import { rollChoices, applyChoice } from './upgrades.js?v=20261225v';
+import { skipTutorial, updateTutorial } from './tutorial.js?v=20261225v';
+import { setupShot } from './shots.js?v=20261225v';
+import { rng } from './random.js?v=20261225v';
 
 const canvas = document.getElementById('game');
 const ctx = canvas.getContext('2d');
@@ -28,6 +28,24 @@ const shotName = params.get('shot');
 const shotSeed = Number(params.get('seed') || 1);
 const qualityParam = params.get('quality');
 if (qualityParam) setQuality(qualityParam, { lock: true });
+// ?fps=1: small frame-time overlay (avg FPS, 1% low, avg ms). Absent = no
+// sampling, no drawing, zero impact.
+const fpsEnabled = params.get('fps') === '1';
+const fpsSamples = fpsEnabled ? [] : null;
+function drawFpsOverlay() {
+  if (!fpsEnabled || fpsSamples.length < 10) return;
+  const sorted = [...fpsSamples].sort((a, b) => a - b);
+  const avgMs = fpsSamples.reduce((s, v) => s + v, 0) / fpsSamples.length;
+  const p99Ms = sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * 0.99))];
+  ctx.save();
+  ctx.fillStyle = 'rgba(5,2,16,0.72)';
+  ctx.fillRect(10, VIEW.height - 58, 196, 24);
+  ctx.font = '700 12px ui-monospace, monospace';
+  ctx.fillStyle = '#a5f3fc';
+  ctx.textAlign = 'left';
+  ctx.fillText(`${(1000 / avgMs).toFixed(0)} fps · 1% ${(1000 / p99Ms).toFixed(0)} · ${avgMs.toFixed(1)}ms`, 16, VIEW.height - 42);
+  ctx.restore();
+}
 
 const world = createWorld(VIEW.width, VIEW.height);
 world.fxOff = params.get('fx') === 'off'; // ?fx=off strips particles/petals for art review
@@ -97,7 +115,7 @@ function resetTitleScene() {
   world.summons = [];
   world.laser = null;
   world.boss = null;
-  world.banner = null;
+  world.banner = null; world.banners = []; world.hurtArcs = [];
   world.camX = 0; world.camY = 0;
   world.spawnWarnings = []; world.voltTrails = []; world.fireTrails = [];
   world.spaceRifts = []; world.floaters = []; world.enemyBullets = [];
@@ -208,6 +226,8 @@ function handleAction(action) {
       flash: cycle(st.flash, [0, 0.5, 1, 1.5]),
       particles: cycle(st.particles, [0.3, 0.6, 1, 1.5]),
       vibration: !st.vibration,
+      autoFire: !st.autoFire,
+      aimAssist: !st.aimAssist,
       musicVolume: cycle(st.musicVolume, [0, 0.4, 0.7, 1]),
       sfxVolume: cycle(st.sfxVolume, [0, 0.4, 0.7, 1]),
       language: st.language === 'zh' ? 'en' : 'zh',
@@ -335,6 +355,7 @@ function draw() {
   else if (world.state === 'over') drawGameOver(ctx, world);
   else if (world.state === 'win') drawVictory(ctx, world);
   else if (world.state === 'settings') drawSettings(ctx, world);
+  drawFpsOverlay();
   ctx.restore();
 }
 
@@ -398,6 +419,10 @@ if (shotName) {
   function frame(now) {
     const frameMs = now - lastTime;
     lastTime = now;
+    if (fpsEnabled && frameMs > 0 && frameMs < 250) {
+      fpsSamples.push(frameMs);
+      if (fpsSamples.length > 180) fpsSamples.shift();
+    }
     if (!isQualityLocked() && !world.quality) {
       const nextQuality = qualityMonitor.sample(frameMs);
       if (nextQuality) setQuality(nextQuality);

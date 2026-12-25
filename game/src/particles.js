@@ -3,9 +3,9 @@
 // blooms. Particles are plain data in one array, recycled in place, and drawn
 // with cheap vector primitives or pre-rendered glow sprites.
 
-import { rng } from './random.js?v=20261225u';
-import { sprites } from './sprites.js?v=20261225u';
-import { getSettings } from './settings.js?v=20261225u';
+import { rng } from './random.js?v=20261225v';
+import { sprites } from './sprites.js?v=20261225v';
+import { getSettings } from './settings.js?v=20261225v';
 
 const MAX_PARTICLES = 900;
 const TAU = Math.PI * 2;

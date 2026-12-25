@@ -12,8 +12,8 @@ export const TUTORIAL_STEPS = [
   },
   {
     id: 'fire',
-    zh: '射击：鼠标瞄准按住左键 或 拖动右侧摇杆开火',
-    en: 'Fire: Aim with mouse & hold click, or drag right stick',
+    zh: '射击：鼠标瞄准按住左键 或 拖动右侧摇杆（设置可开自动开火/瞄准辅助）',
+    en: 'Fire: hold click / drag right stick (auto-fire & aim assist in Settings)',
   },
   {
     id: 'dash',

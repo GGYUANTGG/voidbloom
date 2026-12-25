@@ -6,12 +6,12 @@ import {
   drawRiggedPlayer, drawRiggedDrifter, drawRiggedDarter,
   drawRiggedSpitter, drawRiggedWeaver, drawRiggedBrute, drawRiggedBoss,
   DARTER_CYCLE, evalDarterAttack, lerp, angLerp,
-} from './rigged.js?v=20261225u';
+} from './rigged.js?v=20261225v';
 
 const canvas = document.getElementById('c');
 // Keep the loading overlay until painted sprites arrive (or 10s pass),
 // so reviewers never stare at an unexplained grey rectangle.
-import('./painted.js?v=20261225u').then((m) => {
+import('./painted.js?v=20261225v').then((m) => {
   const t0 = Date.now();
   const poll = setInterval(() => {
     if (m.assetsReady || Date.now() - t0 > 10000) {
@@ -263,7 +263,37 @@ function frame(now) {
     };
     if (name === 'player') drawRiggedPlayer(ctx, world, e, localDt, opts);
     else if (name === 'drifter') drawRiggedDrifter(ctx, world, e, localDt, opts);
-    else if (name === 'darter') drawRiggedDarter(ctx, world, e, localDt, opts);
+    else if (name === 'darter') {
+      // Direction-dash telegraph during charge (mirrors the in-game warning
+      // in art.js) so the lab shows where the lunge will go, fx on or off.
+      const atk = e._darterAttack;
+      if (atk && atk.phase === 'charge') {
+        const heading = e._heading ?? 0;
+        ctx.save();
+        ctx.translate(e.x, e.y);
+        ctx.rotate(heading);
+        ctx.strokeStyle = `rgba(255, 70, 90, ${0.45 + atk.u * 0.45})`;
+        ctx.lineWidth = 3 / localScale;
+        ctx.lineCap = 'round';
+        ctx.setLineDash([16 / localScale, 11 / localScale]);
+        ctx.lineDashOffset = -state.t * 90 / localScale;
+        ctx.beginPath();
+        ctx.moveTo(42, 0);
+        ctx.lineTo(42 + 150 * (0.35 + 0.65 * atk.u), 0);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        const tipX = 42 + 150 * (0.35 + 0.65 * atk.u);
+        ctx.fillStyle = `rgba(255, 70, 90, ${0.55 + atk.u * 0.4})`;
+        ctx.beginPath();
+        ctx.moveTo(tipX + 14, 0);
+        ctx.lineTo(tipX, -7);
+        ctx.lineTo(tipX, 7);
+        ctx.closePath();
+        ctx.fill();
+        ctx.restore();
+      }
+      drawRiggedDarter(ctx, world, e, localDt, opts);
+    }
     else if (name === 'spitter') {
       if (state.mode !== 'attack') e.fireTimer = 1.4 - (((localT % 1.4) + 1.4) % 1.4);
       drawRiggedSpitter(ctx, world, e, localDt, opts);

@@ -1,7 +1,7 @@
 // Central zh->en dictionary. Data tables (builds/meta/upgrades/world) stay
 // Chinese in source; display code passes strings through L() so English
 // mode is complete without duplicating every data row.
-import { getSettings } from './settings.js?v=20261225u';
+import { getSettings } from './settings.js?v=20261225v';
 
 export function t(zh, en) { return getSettings().language === 'en' ? en : zh; }
 export function isEn() { return getSettings().language === 'en'; }
@@ -95,6 +95,20 @@ const DICT = {
   '虚空之眼': 'Void Eye', '深渊母体': 'Abyss Mother', '熔核巨兽': 'Magma Beast', '终焉之花': 'Final Bloom',
   '迅捷': 'Swift ', '重甲': 'Armored ', '吸血': 'Vampiric ', '自爆': 'Explosive ', '护盾': 'Shielded ', '巨化': 'Giant ',
   '虚空敌人': 'Void enemy', '虚空 BOSS': 'Void BOSS', '精英': 'Elite ',
+  // card behavior lines (behavior-first upgrade cards)
+  '朝瞄准方向连射，升级后多重射击并穿透': 'Rapid fire toward aim; levels add shots + pierce',
+  '自动追踪敌人的导弹，不用瞄准': 'Homing missiles that hunt for you',
+  '晶刃绕身旋转，贴身敌人自动挨切': 'Blades orbit you and shred anything close',
+  '闪电自动跳向附近敌人，连锁一串': 'Lightning leaps between nearby enemies',
+  '暴击时天上劈下一道闪电补刀': 'Crits call down a lightning strike',
+  '多一门浮游炮帮你自动开火': 'Another funnel firing on its own',
+  '伤口自己慢慢长好，不用找治疗': 'Wounds close on their own, no hunting heals',
+  '多养一只共生体替你扑咬敌人': 'One more symbiont mauling enemies for you',
+  '身边多两把晶刃，贴身更安全': 'Two more orbiting blades guard your flanks',
+  '贴脸打最疼，鼓励近身走位': 'Point-blank hits hardest; rewards close play',
+  '越打越热，热起来后伤害暴涨': 'Shooting heats the core; hot means much harder hits',
+  '过载绽放变成大范围清屏爆发': 'Overload Bloom becomes a screen-clearing blast',
+  '新武器': 'New weapon', '等级': 'Level',
   // passives / weapons detail
   '跑得更快，拉开包围圈': 'Run faster, break the surround',
   '光晶隔老远就飞过来': 'Shards fly to you from afar',
@@ -133,11 +147,11 @@ const DICT = {
   '挑战模式 · 锁定流派：': 'Challenge · locked school: ',
   '练习模式 · 不计入生涯纪录': 'Practice · unrecorded',
   '↻  再来练习': '↻  Practice again',
-  'WASD/左摇杆移动，鼠标/右摇杆瞄准射击，Shift/Space 冲刺无敌。': 'WASD/left stick move, mouse/right stick aim & fire, Shift/Space dash (i-frames).',
+  'WASD/左摇杆移动，鼠标/右摇杆瞄准射击，Shift/Space 冲刺无敌。设置里可开自动开火与瞄准辅助。': 'WASD/left stick move, mouse/right stick aim & fire, Shift/Space dash (i-frames). Auto-fire & aim assist live in Settings.',
   '擦弹/完美冲刺/击杀积攒【绽放】，满能量按 Q 释放过载清弹并获增益。': 'Graze/perfect dash/kills charge BLOOM; at full, Q clears bullets and buffs you.',
   '连续击杀不同敌人触发【生态共鸣】回血吸取经验；升级构筑8流派与12融合。': 'Killing varied species triggers Resonance: heal + shard vacuum. Build 8 schools, 12 fusions.',
   '4种模式：标准10波四境BOSS · 无尽 · 挑战锁流派 · 练习自选波次。': '4 modes: Standard 10 waves · Endless · Challenge lock · Practice.',
-  '移动：WASD / 方向键 / 左摇杆 · 瞄准射击：鼠标 / 右摇杆 · 冲刺：Shift / Space（无敌帧）。': 'Move: WASD/arrows/left stick · Aim & fire: mouse/right stick · Dash: Shift/Space (i-frames).',
+  '移动：WASD / 方向键 / 左摇杆 · 瞄准射击：鼠标 / 右摇杆 · 冲刺：Shift / Space（无敌帧）。设置里可开自动开火与瞄准辅助。': 'Move: WASD/arrows/left stick · Aim & fire: mouse/right stick · Dash: Shift/Space (i-frames). Auto-fire & aim assist live in Settings.',
   '过载绽放：擦弹、完美冲刺与击杀积攒能量，满 100% 按 Q / LB 释放清弹并获得 3 秒强化。': 'Overload Bloom: graze, perfect dash and kills charge it; at 100% press Q/LB to clear bullets + 3s buff.',
   '生态共鸣：不断连击杀多种不同敌人触发共鸣，减速全场、回复生命并强力吸取经验。': 'Resonance: combo-kill varied species to slow the field, heal, and vacuum shards.',
   '8 大流派与 12 种融合：雷霆/引力/晶体/棱镜/生命汲取/孢子/星环/熔核，进化改变外形与战力。': '8 schools, 12 fusions: Thunder/Gravity/Crystal/Prism/Drain/Spore/Ring/Core. Evolution reshapes you.',

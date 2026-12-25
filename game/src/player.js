@@ -1,10 +1,10 @@
 // The Warden: movement, dashing with i-frames, taking damage through armour
 // and build shields, and the passive stats that upgrades grow.
 
-import { PLAYER } from './config.js?v=20261225u';
-import { sound } from './audio.js?v=20261225u';
-import { createBuild, evolutionStage, healPlayer, onPlayerDashStart, onPlayerShieldBreak } from './builds.js?v=20261225u';
-import { vibrate } from './settings.js?v=20261225u';
+import { PLAYER } from './config.js?v=20261225v';
+import { sound } from './audio.js?v=20261225v';
+import { createBuild, evolutionStage, healPlayer, onPlayerDashStart, onPlayerShieldBreak } from './builds.js?v=20261225v';
+import { vibrate, getSettings } from './settings.js?v=20261225v';
 
 export function createPlayer(x, y) {
   return {
@@ -77,9 +77,29 @@ export function updatePlayer(player, input, world, dt) {
   player.x = Math.max(player.radius, Math.min(world.arenaW - player.radius, player.x));
   player.y = Math.max(player.radius, Math.min(world.arenaH - player.radius, player.y));
 
-  player.aimAngle = Math.atan2(input.mouseY + (world.camY || 0) - player.y, input.mouseX + (world.camX || 0) - player.x);
   const aim = input.aimVector ? input.aimVector() : input.touchAimVector();
-  if (aim) player.aimAngle = Math.atan2(aim.y, aim.x);
+  if (aim) {
+    player.aimAngle = Math.atan2(aim.y, aim.x);
+  } else if (!input.touchUsed || input.mouseAimActive) {
+    // Mouse aim. On touch-only devices mouseX/Y is stale, so keep the last
+    // aim direction instead (auto-fire then shoots where you last aimed).
+    player.aimAngle = Math.atan2(input.mouseY + (world.camY || 0) - player.y, input.mouseX + (world.camX || 0) - player.x);
+  }
+  if (getSettings().aimAssist && world.enemies?.length) {
+    // Cone assist: bend aim most of the way toward the enemy closest to the
+    // aim line within ~20 degrees and 620px. Never picks a target behind you.
+    let best = null; let bestDiff = 0.35;
+    for (const e of world.enemies) {
+      if (e.hp <= 0) continue;
+      const dx = e.x - player.x; const dy = e.y - player.y;
+      if (dx * dx + dy * dy > 620 * 620) continue;
+      let diff = Math.atan2(dy, dx) - player.aimAngle;
+      while (diff > Math.PI) diff -= Math.PI * 2;
+      while (diff < -Math.PI) diff += Math.PI * 2;
+      if (Math.abs(diff) < bestDiff) { bestDiff = Math.abs(diff); best = diff; }
+    }
+    if (best !== null) player.aimAngle += best * 0.7;
+  }
   if (player.dashTime > 0) {
     player.dashElapsed = (player.dashElapsed || 0) + dt;
     player.dashTime = Math.max(0, player.dashTime - dt);
@@ -102,6 +122,20 @@ export function updatePlayer(player, input, world, dt) {
   if (dashing) world.particles.trail(player.x, player.y, 'player');
 }
 
+// Record a hit direction for the persistent arc (render.js) and queue the
+// directional squash for the rig (art.js consumes hitPending). fromAngle
+// points from the player toward the source; squash knockback is opposite.
+export function recordPlayerHit(player, world, fromAngle) {
+  if (fromAngle === null || fromAngle === undefined) return;
+  world.hurtAngle = fromAngle;
+  world.hurtTimer = 0.85;
+  world.hurtArcs = world.hurtArcs || [];
+  world.hurtArcs.push({ angle: fromAngle, at: world.time || 0, life: 0.85, maxLife: 0.85 });
+  if (world.hurtArcs.length > 4) world.hurtArcs.shift();
+  player.hitPending = true;
+  player.hitAngle = fromAngle + Math.PI;
+}
+
 export function damagePlayer(player, amount, world, fromAngle = null, source = null) {
   if (player.invulnerable > 0 || player.dead) return false;
   let incoming = amount;
@@ -118,13 +152,14 @@ export function damagePlayer(player, amount, world, fromAngle = null, source = n
     }
     if (dealt <= 0) {
       player.invulnerable = PLAYER.invulnerableTime;
+      recordPlayerHit(player, world, fromAngle);
       return true;
     }
   }
   player.hp -= dealt;
   player.invulnerable = PLAYER.invulnerableTime;
   world.shake = Math.min(14, world.shake + 6);
-  if (fromAngle !== null) { world.hurtAngle = fromAngle; world.hurtTimer = 0.6; }
+  recordPlayerHit(player, world, fromAngle);
   if (world.stats) {
     world.stats.damageTaken += dealt;
     if (source) world.stats.lastHitBy = source;

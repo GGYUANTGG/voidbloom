@@ -2,12 +2,12 @@
 // hearts, lightning zaps, bullets, the brood, the Warden and the weather of
 // falling petals. Capped screen shake and damage number pop are applied here.
 
-import { sprites, PETAL_BY_BIOME } from './sprites.js?v=20261225u';
-import { drawPlayerBody, drawEnemyBody, drawBolt, drawDeathParts, drawHazards, drawBossTelegraphs } from './art.js?v=20261225u';
-import { drawBackdrop, drawForeground } from './backdrop.js?v=20261225u';
-import { biomeForWave } from './world.js?v=20261225u';
-import { rng } from './random.js?v=20261225u';
-import { getSettings } from './settings.js?v=20261225u';
+import { sprites, PETAL_BY_BIOME } from './sprites.js?v=20261225v';
+import { drawPlayerBody, drawEnemyBody, drawBolt, drawDeathParts, drawHazards, drawBossTelegraphs } from './art.js?v=20261225v';
+import { drawBackdrop, drawForeground } from './backdrop.js?v=20261225v';
+import { biomeForWave } from './world.js?v=20261225v';
+import { rng } from './random.js?v=20261225v';
+import { getSettings } from './settings.js?v=20261225v';
 
 const SHAKE_CAP = 14;
 
@@ -123,17 +123,6 @@ export function drawWorld(ctx, world) {
   for (const bullet of world.bullets) drawBolt(ctx, bullet, true, world.time);
 
   drawBossTelegraphs(ctx, world);
-  // Hurt direction indicator: arc segment on the side damage came from
-  if (world.hurtTimer > 0 && !world.player.dead) {
-    const p = world.player;
-    ctx.save();
-    ctx.strokeStyle = `rgba(255, 92, 108, ${Math.min(1, world.hurtTimer * 2)})`;
-    ctx.lineWidth = 5;
-    ctx.beginPath();
-    ctx.arc(p.x, p.y, p.radius + 20, world.hurtAngle - 0.7, world.hurtAngle + 0.7);
-    ctx.stroke();
-    ctx.restore();
-  }
 
   // Build-system battlefield objects: gravity wells, volt/fire trails, space rifts, funnels, summons, laser.
   for (const well of world.wells || []) {
@@ -365,6 +354,29 @@ export function drawWorld(ctx, world) {
         const by = player.y + Math.sin(angle) * 76;
         drawSprite(ctx, hasMoltenRing ? sprites.brute : sprites.shardBig, bx, by, 32, 0.95, angle + Math.PI / 2);
       }
+    }
+    // Hurt direction arcs: one per recent hit, drawn over the body so petals
+    // cannot occlude them into flicker. Full strength for ~0.35s, then fade.
+    const arcs = (world.hurtArcs && world.hurtArcs.length)
+      ? world.hurtArcs
+      : (world.hurtTimer > 0 ? [{ angle: world.hurtAngle, life: world.hurtTimer, maxLife: 0.85 }] : []);
+    for (const arc of arcs) {
+      const age = (arc.maxLife || 0.85) - arc.life;
+      const alpha = age <= 0.35 ? 1 : Math.max(0, 1 - (age - 0.35) / 0.5);
+      if (alpha <= 0) continue;
+      ctx.save();
+      ctx.lineCap = 'round';
+      ctx.strokeStyle = `rgba(255, 92, 108, ${0.28 * alpha})`;
+      ctx.lineWidth = 11;
+      ctx.beginPath();
+      ctx.arc(player.x, player.y, player.radius + 32, arc.angle - 0.62, arc.angle + 0.62);
+      ctx.stroke();
+      ctx.strokeStyle = `rgba(255, 120, 135, ${0.95 * alpha})`;
+      ctx.lineWidth = 5;
+      ctx.beginPath();
+      ctx.arc(player.x, player.y, player.radius + 32, arc.angle - 0.62, arc.angle + 0.62);
+      ctx.stroke();
+      ctx.restore();
     }
     if ((player.build?.shield || 0) > 0) {
       ctx.save();

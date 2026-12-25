@@ -3,11 +3,12 @@
 // screenshots in screenshots/ are real renders of the real game — the title,
 // a dense mid-run fight, the level-up draft and the boss — never composites.
 
-import { rng } from './random.js?v=20261225u';
-import { createPlayer } from './player.js?v=20261225u';
-import { giveWeapon } from './weapons.js?v=20261225u';
-import { spawnEnemy, spawnBoss } from './enemies.js?v=20261225u';
-import { seedAmbient } from './world.js?v=20261225u';
+import { rng } from './random.js?v=20261225v';
+import { createPlayer } from './player.js?v=20261225v';
+import { giveWeapon } from './weapons.js?v=20261225v';
+import { spawnEnemy, spawnBoss } from './enemies.js?v=20261225v';
+import { seedAmbient, pushBanner } from './world.js?v=20261225v';
+import { rollChoices } from './upgrades.js?v=20261225v';
 
 function stagePlayer(world, x, y, { hp = 100, level = 1, weapons = [] } = {}) {
   const player = createPlayer(x, y);
@@ -112,11 +113,8 @@ export function setupShot(world, name, seed) {
     scatterEnemies(world, ['drifter', 'darter', 'spitter', 'weaver', 'drifter', 'darter', 'spitter'],
       640, 420, 260, 470);
     scatterShards(world, 10, 640, 420);
-    world.choices = [
-      { kind: 'weapon', id: 'arc', title: 'Arc Coil', text: 'New weapon', color: '#a5b4fc' },
-      { kind: 'weapon', id: 'pulse', title: 'Pulse Blaster', text: 'Level 2 → 3', color: '#fde68a' },
-      { kind: 'passive', id: 'power', title: 'Sun Concentration', text: '+12% all damage', color: '#86efac' },
-    ];
+    // Real draft cards (behavior-first copy included), not hand-written stubs.
+    world.choices = rollChoices(world.player);
     return;
   }
 
@@ -143,6 +141,26 @@ export function setupShot(world, name, seed) {
     scatterShards(world, 12, 560, 380);
     stageBullets(world, 6);
     world.particles.burst(700, 330, { count: 18, color: 'boss', speed: 260 });
+    return;
+  }
+
+  if (name === 'announce') {
+    // Announcement stack stress: wave + boss intro + practice + overload at once.
+    world.state = 'playing';
+    world.mode = 'practice';
+    world.wave = 10;
+    world.score = 15230;
+    world.kills = 268;
+    world.runTime = 402;
+    stagePlayer(world, 640, 520, { hp: 120, level: 12, weapons: [['pulse', 4], ['blades', 3]] });
+    const boss = spawnBoss(world);
+    boss.x = 640; boss.y = 300;
+    world.banners = [];
+    pushBanner(world, 'Wave 10 — Final Bloom', 'Eternal Garden · 练习模式', 2.4);
+    pushBanner(world, 'FINAL BLOOM', '练习模式 · 死亡不计纪录', 2.4);
+    pushBanner(world, '过载绽放', 'OVERLOAD BLOOM', 1.4);
+    for (const b of world.banners) b.life = b.maxLife - 0.3; // past fade-in for the still
+    scatterEnemies(world, ['drifter', 'darter', 'weaver'], 640, 420, 260, 420);
     return;
   }
 

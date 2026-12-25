@@ -15,6 +15,8 @@ export const DEFAULT_SETTINGS = {
   flash: 1,             // hit flash intensity 0..1.5
   particles: 1,         // particle budget multiplier 0.3..1.5
   vibration: true,
+  autoFire: false,      // pulse weapon fires continuously toward aim/last direction
+  aimAssist: false,     // slight cone snap toward nearest enemy while aiming
   musicVolume: 0.7,
   sfxVolume: 0.9,
   language: 'zh',
@@ -35,6 +37,8 @@ function clampSettings(s) {
     flash: num(s.flash, 0, 1.5, 1),
     particles: num(s.particles, 0.3, 1.5, 1),
     vibration: s.vibration !== false,
+    autoFire: Boolean(s.autoFire),
+    aimAssist: Boolean(s.aimAssist),
     musicVolume: num(s.musicVolume, 0, 1, 0.7),
     sfxVolume: num(s.sfxVolume, 0, 1, 0.9),
     language: s.language === 'en' ? 'en' : 'zh',

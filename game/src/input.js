@@ -2,7 +2,7 @@
 // router. Keys are stored by code (KeyW, ArrowUp, ...) so layout never matters,
 // and every press is also queued once so menus can react to a tap, not a hold.
 
-import { getSettings } from './settings.js?v=20261225u';
+import { getSettings } from './settings.js?v=20261225v';
 
 export const GAMEPAD_DEADZONE = 0.18;
 
@@ -119,6 +119,7 @@ export class Input {
     this.mouseY = 0;
     this.mouseDown = false;
     this.pointerDown = false;
+    this.mouseAimActive = false; // true once a real mouse has aimed (touch-only keeps last aim)
     this.clicks = [];
     this.activeTouchButtons = new Map();
     this.gamepadMove = null;
@@ -157,10 +158,12 @@ export class Input {
     canvas.addEventListener('mousemove', (event) => {
       const pos = toLogical(event.clientX, event.clientY);
       this.mouseX = pos.x; this.mouseY = pos.y;
+      this.mouseAimActive = true;
     });
     canvas.addEventListener('mousedown', (event) => {
       const pos = toLogical(event.clientX, event.clientY);
       this.mouseX = pos.x; this.mouseY = pos.y;
+      this.mouseAimActive = true;
       this.mouseDown = true;
       this.pointerDown = true;
       this.clicks.push(pos);

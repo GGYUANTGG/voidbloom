@@ -2,13 +2,13 @@
 // weapon the Warden already carries, a school ability, a fusion, or a capped
 // passive boon. The draft always offers three distinct cards.
 
-import { rng } from './random.js?v=20261225u';
-import { L } from './i18n.js?v=20261225u';
-import { WEAPONS, giveWeapon } from './weapons.js?v=20261225u';
+import { rng } from './random.js?v=20261225v';
+import { L } from './i18n.js?v=20261225v';
+import { WEAPONS, giveWeapon } from './weapons.js?v=20261225v';
 import {
   ABILITIES, FUSIONS, SCHOOLS,
   applyAbility, applyFusion, availableFusions, fusionHintForAbility, healPlayer,
-} from './builds.js?v=20261225u';
+} from './builds.js?v=20261225v';
 
 export const PASSIVE_CAPS = {
   speedBonus: 0.85,
@@ -81,6 +81,26 @@ const PASSIVE_DETAIL = {
   vitality: (p) => `生命上限 ${p.maxHp} → ${p.maxHp + 25}`,
 };
 
+// Behavior-first card copy: every card in the pool carries a plain-language
+// behavior line (what changes in play); numbers ride underneath as detail.
+// Pure-stat abilities get a behavior phrasing here instead of bare percentages.
+const WEAPON_BEHAVIOR = {
+  pulse: '朝瞄准方向连射，升级后多重射击并穿透',
+  nova: '自动追踪敌人的导弹，不用瞄准',
+  blades: '晶刃绕身旋转，贴身敌人自动挨切',
+  arc: '闪电自动跳向附近敌人，连锁一串',
+};
+const ABILITY_BEHAVIOR = {
+  thunder_heart: '暴击时天上劈下一道闪电补刀',
+  funnel_twin: '多一门浮游炮帮你自动开火',
+  regen_tissue: '伤口自己慢慢长好，不用找治疗',
+  symbiosis: '多养一只共生体替你扑咬敌人',
+  ring_blades: '身边多两把晶刃，贴身更安全',
+  melee_bloom: '贴脸打最疼，鼓励近身走位',
+  critical_heat: '越打越热，热起来后伤害暴涨',
+  supernova: '过载绽放变成大范围清屏爆发',
+};
+
 const ABILITY_PREREQS = {
   funnel_twin: 'funnel_one',
   orbit_array: 'funnel_one',
@@ -102,15 +122,15 @@ export function rollChoices(player, challengeSchool = null) {
     for (const [id, weapon] of Object.entries(WEAPONS)) {
       const owned = player.weapons.find((carried) => carried.id === id);
       if (!owned) {
-        pool.push({ kind: 'weapon', id, title: L(weapon.name), text: 'New weapon', detail: L(WEAPON_STATS[id](1)), color: weapon.color, tag: L('武器') });
+        pool.push({ kind: 'weapon', id, title: L(weapon.name), behavior: L(WEAPON_BEHAVIOR[id]), text: L('新武器'), detail: L(WEAPON_STATS[id](1)), color: weapon.color, tag: L('武器') });
       } else if (owned.level < weapon.maxLevel) {
-        pool.push({ kind: 'weapon', id, title: L(weapon.name), text: `Level ${owned.level} → ${owned.level + 1}`, detail: L(`${WEAPON_STATS[id](owned.level)}  →  ${WEAPON_STATS[id](owned.level + 1)}`), color: weapon.color, tag: L('武器') });
+        pool.push({ kind: 'weapon', id, title: L(weapon.name), behavior: L(WEAPON_BEHAVIOR[id]), text: L(`等级 ${owned.level} → ${owned.level + 1}`), detail: L(`${WEAPON_STATS[id](owned.level)}  →  ${WEAPON_STATS[id](owned.level + 1)}`), color: weapon.color, tag: L('武器') });
       }
     }
   }
   for (const [id, passive] of Object.entries(PASSIVES)) {
     if (passive.canPick && !passive.canPick(player)) continue;
-    pool.push({ kind: 'passive', id, title: L(passive.name), text: L(passive.describe()), detail: L(PASSIVE_DETAIL[id](player)), color: '#86efac', rarity: 'common', tag: L('通用') });
+    pool.push({ kind: 'passive', id, title: L(passive.name), behavior: L(passive.describe()), text: L(passive.describe()), detail: L(PASSIVE_DETAIL[id](player)), color: '#86efac', rarity: 'common', tag: L('通用') });
   }
   if (player.build) {
     for (const [id, ab] of Object.entries(ABILITIES)) {
@@ -121,7 +141,8 @@ export function rollChoices(player, challengeSchool = null) {
       const owned = player.build.schoolCount[ab.school] || 0;
       pool.push({
         kind: 'ability', id, title: L(ab.name),
-        text: L(`${ab.text}（代价：${ab.cost}）`),
+        behavior: L(ABILITY_BEHAVIOR[id] || ab.text),
+        text: L(`代价：${ab.cost}`),
         detail: L(`${SCHOOLS[ab.school].name} ${owned} → ${owned + 1} 件`),
         fusionHint: lockedSchool ? '' : L(fusionHintForAbility(player.build, id)),
         color: SCHOOLS[ab.school].color,
@@ -134,7 +155,7 @@ export function rollChoices(player, challengeSchool = null) {
       for (const id of availableFusions(player.build)) {
         const f = FUSIONS[id];
         pool.push({
-          kind: 'fusion', id, title: L(`融合·${f.name}`), text: L(f.text),
+          kind: 'fusion', id, title: L(`融合·${f.name}`), behavior: L(f.text), text: L(f.text),
           color: '#ffd166', rarity: 'legendary',
           tag: f.schools.map((s) => L(SCHOOLS[s].name)).join(' + '), weight: 2.2,
         });

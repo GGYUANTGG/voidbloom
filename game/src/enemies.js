@@ -3,10 +3,10 @@
 // with multi-phase state machines, entrance telegraphs, output windows, and
 // global cooldown gating so high-danger attacks never stack unfairly.
 
-import { rng } from './random.js?v=20261225u';
-import { sound } from './audio.js?v=20261225u';
-import { biomeIndexForWave, BOSS_BY_BIOME, BOSS_BY_WAVE } from './config.js?v=20261225u';
-import { damagePlayer } from './player.js?v=20261225u';
+import { rng } from './random.js?v=20261225v';
+import { sound } from './audio.js?v=20261225v';
+import { biomeIndexForWave, BOSS_BY_BIOME, BOSS_BY_WAVE } from './config.js?v=20261225v';
+import { damagePlayer } from './player.js?v=20261225v';
 
 export const BOSS_SPECS = {
   'void-eye': {
@@ -118,19 +118,24 @@ function bossHpForWave(bossKind, wave) {
   return Math.round(base * scale * 0.85);
 }
 
+// Practice presets hand the player a late-run build, so a stock boss melts
+// in seconds. Practice-only HP multipliers stretch the fight to a meaningful
+// ~30-60s without touching standard-mode balance.
+export const PRACTICE_BOSS_HP_MUL = { 3: 1.4, 5: 3.2, 8: 3.0, 10: 4.5 };
+
 export function spawnBoss(world, forcedKind = null) {
   const biomeIdx = biomeIndexForWave(Math.max(1, world.wave || 1));
   const bossKind = forcedKind && BOSS_SPECS[forcedKind]
     ? forcedKind
     : BOSS_BY_WAVE[world.wave] || BOSS_BY_BIOME[biomeIdx] || 'void-eye';
   const spec = BOSS_SPECS[bossKind];
-  const hp = bossHpForWave(bossKind, world.wave);
+  const practiceMul = world.mode === 'practice' ? (PRACTICE_BOSS_HP_MUL[world.wave] || 2.5) : 1;
+  const hp = Math.round(bossHpForWave(bossKind, world.wave) * practiceMul);
   const boss = {
     kind: 'boss',
     bossKind,
     bossName: spec.name,
-    x: Math.max(90, Math.min(world.arenaW - 90, world.player?.x ?? world.arenaW / 2)),
-    y: Math.max((world.camY || 0) + 190, Math.min((world.camY || 0) + (world.height || 720) - 130, (world.player?.y ?? world.arenaH / 2) - 300)),
+    x: 0, y: 0, // placed below, guaranteed clear of the player
     vx: 0, vy: 0,
     hp,
     maxHp: hp,
@@ -165,6 +170,29 @@ export function spawnBoss(world, forcedKind = null) {
     knockX: 0, knockY: 0,
     isBoss: true,
   };
+  // Spawn placement: prefer above the player on-screen, but never on/under
+  // them (the old clamp could land the boss exactly on a player near the top
+  // of the view). Try ring candidates and keep the best-separated in-view one.
+  {
+    const arenaW = world.arenaW || 1920; const arenaH = world.arenaH || 1080;
+    const px = world.player?.x ?? arenaW / 2; const py = world.player?.y ?? arenaH / 2;
+    const viewL = (world.camX || 0) + 90; const viewR = (world.camX || 0) + (world.width || 1280) - 90;
+    const viewT = (world.camY || 0) + 150; const viewB = (world.camY || 0) + (world.height || 720) - 110;
+    const clampX = (v) => Math.max(90, Math.min(arenaW - 90, Math.max(viewL, Math.min(viewR, v))));
+    const clampY = (v) => Math.max(90, Math.min(arenaH - 90, Math.max(viewT, Math.min(viewB, v))));
+    let best = null;
+    for (let i = 0; i < 16; i++) {
+      const a = -Math.PI / 2 + (i / 16) * Math.PI * 2;
+      for (const d of [340, 460]) {
+        const x = clampX(px + Math.cos(a) * d); const y = clampY(py + Math.sin(a) * d);
+        const dist = Math.hypot(x - px, y - py);
+        // Score: separation first (capped), then closeness to preferred spot above player.
+        const score = Math.min(dist, 380) - Math.hypot(x - px, y - (py - 340)) * 0.25;
+        if (!best || score > best.score) best = { x, y, dist, score };
+      }
+    }
+    boss.x = best.x; boss.y = best.y;
+  }
   world.enemies.push(boss);
   world.boss = boss;
   sound.bossRoar();

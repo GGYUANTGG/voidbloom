@@ -2,13 +2,13 @@
 // level-up draft, game over and victory. Each returns its clickable buttons
 // so main.js can route mouse clicks without knowing the layout.
 
-import { ICON_COLOR, drawIcon, traceCutDiamond } from './icons.js?v=20261225u';
-import { getSettings } from './settings.js?v=20261225u';
-import { MODES, ACHIEVEMENTS, CODEX_ENEMIES, getStats } from './meta.js?v=20261225u';
-import { SCHOOLS, EVOLUTION_NAMES, evolutionStage } from './builds.js?v=20261225u';
-import { sprite, spriteWhite } from './painted.js?v=20261225u';
-import { formatBuildSummary } from './world.js?v=20261225u';
-import { L } from './i18n.js?v=20261225u';
+import { ICON_COLOR, drawIcon, traceCutDiamond } from './icons.js?v=20261225v';
+import { getSettings } from './settings.js?v=20261225v';
+import { MODES, ACHIEVEMENTS, CODEX_ENEMIES, getStats } from './meta.js?v=20261225v';
+import { SCHOOLS, EVOLUTION_NAMES, evolutionStage } from './builds.js?v=20261225v';
+import { sprite, spriteWhite } from './painted.js?v=20261225v';
+import { formatBuildSummary } from './world.js?v=20261225v';
+import { L } from './i18n.js?v=20261225v';
 
 // UI language: settings.language switches main-menu/settings/codex chrome.
 // (Ability/enemy names stay bilingual by design.)
@@ -892,12 +892,12 @@ export function drawHelp(ctx, world) {
   ctx.font = `500 ${small ? 12 : 15}px system-ui, sans-serif`;
   ctx.fillStyle = '#cbd5e1';
   const lines = small ? [
-    'WASD/左摇杆移动，鼠标/右摇杆瞄准射击，Shift/Space 冲刺无敌。',
+    'WASD/左摇杆移动，鼠标/右摇杆瞄准射击，Shift/Space 冲刺无敌。设置里可开自动开火与瞄准辅助。',
     '擦弹/完美冲刺/击杀积攒【绽放】，满能量按 Q 释放过载清弹并获增益。',
     '连续击杀不同敌人触发【生态共鸣】回血吸取经验；升级构筑8流派与12融合。',
     '4种模式：标准10波四境BOSS · 无尽 · 挑战锁流派 · 练习自选波次。',
   ] : [
-    '移动：WASD / 方向键 / 左摇杆 · 瞄准射击：鼠标 / 右摇杆 · 冲刺：Shift / Space（无敌帧）。',
+    '移动：WASD / 方向键 / 左摇杆 · 瞄准射击：鼠标 / 右摇杆 · 冲刺：Shift / Space（无敌帧）。设置里可开自动开火与瞄准辅助。',
     '过载绽放：擦弹、完美冲刺与击杀积攒能量，满 100% 按 Q / LB 释放清弹并获得 3 秒强化。',
     '生态共鸣：不断连击杀多种不同敌人触发共鸣，减速全场、回复生命并强力吸取经验。',
     '8 大流派与 12 种融合：雷霆/引力/晶体/棱镜/生命汲取/孢子/星环/熔核，进化改变外形与战力。',
@@ -1189,13 +1189,23 @@ export function drawLevelUp(ctx, world) {
     ctx.lineTo(cardW * 0.78, divY);
     ctx.stroke();
 
-    ctx.font = `600 ${cardW < 185 ? 11 : 13}px system-ui, sans-serif`;
-    ctx.fillStyle = '#cbd5e1';
-    const descLines = drawWrappedCJK(ctx, choice.text, cardW * 0.5, divY + 18, cardW - 24, small ? 14 : 16, 3);
+    // Behavior first (what changes in play), numbers/cost underneath.
+    const lineH = small ? 14 : 16;
+    ctx.font = `600 ${cardW < 185 ? 11.5 : 13.5}px system-ui, sans-serif`;
+    ctx.fillStyle = '#e2e8f0';
+    const behavior = choice.behavior || choice.text || '';
+    const descLines = drawWrappedCJK(ctx, behavior, cardW * 0.5, divY + 18, cardW - 24, lineH, 2);
+    let cursorY = divY + 18 + Math.max(1, descLines) * lineH + 4;
+    if (choice.text && choice.text !== behavior) {
+      ctx.font = `600 ${cardW < 185 ? 10 : 11}px system-ui, sans-serif`;
+      ctx.fillStyle = 'rgba(148,163,184,0.95)';
+      ctx.fillText(choice.text, cardW * 0.5, cursorY, cardW - 20);
+      cursorY += lineH;
+    }
     if (choice.detail) {
       ctx.font = `700 ${cardW < 185 ? 10 : 11.5}px system-ui, sans-serif`;
-      ctx.fillStyle = 'rgba(165,243,252,0.92)';
-      ctx.fillText(choice.detail, cardW * 0.5, divY + 20 + Math.max(1, descLines) * (small ? 14 : 16) + 6, cardW - 20);
+      ctx.fillStyle = 'rgba(165,243,252,0.85)';
+      ctx.fillText(choice.detail, cardW * 0.5, cursorY, cardW - 20);
     }
 
     // 7. Fusion hint line (rendered cleanly whenever present in choice data).
@@ -1414,6 +1424,8 @@ export function drawSettings(ctx, world) {
     [t('闪光强度', 'Flash'), st.flash.toFixed(1), 'set-flash'],
     [t('粒子强度', 'Particles'), st.particles.toFixed(1), 'set-particles'],
     [t('震动', 'Vibration'), st.vibration ? t('开', 'On') : t('关', 'Off'), 'set-vibration'],
+    [t('自动开火', 'Auto-fire'), st.autoFire ? t('开', 'On') : t('关', 'Off'), 'set-autoFire'],
+    [t('瞄准辅助', 'Aim assist'), st.aimAssist ? t('开', 'On') : t('关', 'Off'), 'set-aimAssist'],
     [t('音乐音量', 'Music volume'), st.musicVolume.toFixed(1), 'set-musicVolume'],
     [t('音效音量', 'SFX volume'), st.sfxVolume.toFixed(1), 'set-sfxVolume'],
     [t('语言', 'Language'), st.language === 'zh' ? '中文' : 'English', 'set-language'],
@@ -1433,7 +1445,7 @@ export function drawSettings(ctx, world) {
     });
     button(ctx, world, cx - 85, world.height - 52, 170, 38, t('返回 Back', 'Back'), 'settings-close', '#7c3aed');
   } else {
-    const rowH = Math.min(42, Math.max(30, (world.height * 0.68) / rows.length));
+    const rowH = Math.min(42, Math.max(24, (world.height * 0.72) / rows.length));
     rows.forEach(([label, value, action], i) => {
       const bw = Math.min(380, world.width - 32);
       button(ctx, world, cx - bw / 2, world.height * 0.18 + i * rowH, bw, rowH - 6,

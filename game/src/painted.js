@@ -6,7 +6,7 @@
 // art covers until paintings arrive.
 let ASSET_DATA = {};
 export let assetsReady = false;
-import('./assets-data.js?v=20261225u').then((m) => {
+import('./assets-data.js?v=20261225v').then((m) => {
   ASSET_DATA = m.ASSET_DATA || {};
   assetsReady = true;
   cache.clear();

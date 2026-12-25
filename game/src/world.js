@@ -2,18 +2,18 @@
 // spawning, kills and their rewards, experience shards, hearts, collisions
 // and the win/lose edges of a run. Rendering and input live elsewhere.
 
-import { RUN, ARENA, STORAGE_KEY, isBossWave, enemyHpScale, biomeForWave, biomeIndexForWave } from './config.js?v=20261225u';
+import { RUN, ARENA, STORAGE_KEY, isBossWave, enemyHpScale, biomeForWave, biomeIndexForWave } from './config.js?v=20261225v';
 export { isBossWave, enemyHpScale, biomeForWave, biomeIndexForWave };
-import { ParticleField } from './particles.js?v=20261225u';
-import { createPlayer, updatePlayer, damagePlayer, playerMagnet } from './player.js?v=20261225u';
-import { spawnEnemy, spawnBoss, updateEnemies, damageEnemy } from './enemies.js?v=20261225u';
-import { updateWeapons, updateBullets, giveWeapon, COMBAT_FEEL } from './weapons.js?v=20261225u';
-import { rng } from './random.js?v=20261225u';
-import { sound } from './audio.js?v=20261225u';
-import { updateBuild, SCHOOLS, FUSIONS, evolutionStage, EVOLUTION_NAMES, healPlayer } from './builds.js?v=20261225u';
-import { recordRun, CODEX_ENEMIES } from './meta.js?v=20261225u';
-import { createTutorialState, updateTutorial } from './tutorial.js?v=20261225u';
-import { L } from './i18n.js?v=20261225u';
+import { ParticleField } from './particles.js?v=20261225v';
+import { createPlayer, updatePlayer, damagePlayer, playerMagnet } from './player.js?v=20261225v';
+import { spawnEnemy, spawnBoss, updateEnemies, damageEnemy } from './enemies.js?v=20261225v';
+import { updateWeapons, updateBullets, giveWeapon, COMBAT_FEEL } from './weapons.js?v=20261225v';
+import { rng } from './random.js?v=20261225v';
+import { sound } from './audio.js?v=20261225v';
+import { updateBuild, SCHOOLS, FUSIONS, evolutionStage, EVOLUTION_NAMES, healPlayer } from './builds.js?v=20261225v';
+import { recordRun, CODEX_ENEMIES } from './meta.js?v=20261225v';
+import { createTutorialState, updateTutorial } from './tutorial.js?v=20261225v';
+import { L } from './i18n.js?v=20261225v';
 
 const ENEMY_NAMES = Object.fromEntries(CODEX_ENEMIES.map(([id, name]) => [id, name]));
 const BOSS_NAMES = {
@@ -94,6 +94,8 @@ export function createWorld(width, height) {
     shake: 0,
     hitStop: 0,
     banner: null,
+    banners: [],
+    hurtArcs: [],
     boss: null,
     spawnQueue: [],
     spawnTimer: 0,
@@ -282,7 +284,7 @@ export function createWorld(width, height) {
         if (!this.endless && this.wave >= RUN.finalWave) this.finishRun(true);
         else {
           const sub = this.enemies.length > 0 ? '清除剩余敌人以进入下一波' : 'Wave cleared';
-          this.banner = { text: 'The Bloom recoils…', sub: L(sub), life: 2.2 };
+          pushBanner(this, 'The Bloom recoils…', L(sub), 2.2);
         }
       }
     },
@@ -321,11 +323,7 @@ export function createWorld(width, height) {
         });
       }
       this.shake = Math.min(COMBAT_FEEL.shakeCap, (this.shake || 0) + 10);
-      this.banner = {
-        text: L(hasSupernova ? '超新星过载' : '过载绽放'),
-        sub: L(hasSupernova ? 'SUPERNOVA BLOOM' : 'OVERLOAD BLOOM'),
-        life: 1.4,
-      };
+      pushBanner(this, L(hasSupernova ? '超新星过载' : '过载绽放'), L(hasSupernova ? 'SUPERNOVA BLOOM' : 'OVERLOAD BLOOM'), 1.4);
       updateTutorial(this, 0, 'overload');
       sound.explode();
       return true;
@@ -399,6 +397,18 @@ function saveBest(best) {
   }
 }
 
+// Announcement queue: up to 3 banners stack vertically (hud.js), extras wait
+// their turn instead of overwriting/overlapping the current one. Identical
+// text refreshes in place rather than stacking a duplicate.
+export function pushBanner(world, text, sub = '', life = 2.4) {
+  world.banners = world.banners || [];
+  const existing = world.banners.find((b) => b.text === text);
+  if (existing) { existing.sub = sub; existing.life = Math.max(existing.life, life); existing.maxLife = Math.max(existing.maxLife || life, life); }
+  else world.banners.push({ text, sub, life, maxLife: life });
+  world.banner = world.banners[0] || null;
+  return world.banner;
+}
+
 export function startRun(world, options = {}) {
   const mode = options.mode || world.selectedMode || 'standard';
   world.mode = mode;
@@ -439,7 +449,8 @@ export function startRun(world, options = {}) {
   world.combo = 0; world.comboTimer = 0; world.bestCombo = 0;
   world.overload = 0; world.overloadActive = 0; world.grazes = 0; world.perfectDashes = 0;
   world.resonanceKinds = []; world.resonanceBlooms = 0; world.enemySlowTimer = 0;
-  world.hurtAngle = 0; world.hurtTimer = 0; world.hitStop = 0; world.shake = 0;
+  world.hurtAngle = 0; world.hurtTimer = 0; world.hurtArcs = []; world.banner = null; world.banners = [];
+  world.hitStop = 0; world.shake = 0;
   world._endlessContinuation = false;
   world.muzzleFlash = null; world.petalCharge = 0; world.firing = false; world.justFired = false;
   world.stats = { damageDealt: 0, damageTaken: 0, shotsFired: 0, killsByKind: {}, deathCause: null, levelUps: 0 };
@@ -521,20 +532,14 @@ export function beginWave(world, wave) {
   }
   if (bossWave) {
     const boss = spawnBoss(world);
-    world.banner = {
-      text: `Wave ${wave} — ${boss.bossName || 'The Hollow Bloom'}`,
-      sub,
-      life: 2.4,
-    };
+    pushBanner(world, `Wave ${wave} — ${boss.bossName || 'The Hollow Bloom'}`, L(sub), 2.4);
     for (let i = 0; i < 4 + wave / 2; i++) world.spawnQueue.push(rng.pick(['drifter', 'darter']));
   } else {
-    world.banner = {
-      text: `Wave ${wave}`,
-      sub,
-      life: 2.4,
-    };
+    pushBanner(world, `Wave ${wave}`, L(sub), 2.4);
     const count = 7 + wave * 3;
-    const kinds = ['drifter', 'drifter', 'darter'];
+    // Wave 1 teaches movement/shooting first: slow drifters up front, the
+    // first darter only deep in the queue (and time-gated in updateWorld).
+    const kinds = wave === 1 ? ['drifter'] : ['drifter', 'drifter', 'darter'];
     if (wave >= 2) kinds.push('spitter', 'darter');
     if (wave >= 3) kinds.push('weaver');
     if (wave >= 4) kinds.push('brute', 'spitter', 'rooter');
@@ -542,9 +547,14 @@ export function beginWave(world, wave) {
     if (wave >= 6) kinds.push('prism', 'shieldbearer');
     if (wave >= 7) kinds.push('brute', 'weaver', 'healer');
     if (wave >= 8) kinds.push('sniper', 'prism');
-    for (let i = 0; i < count; i++) world.spawnQueue.push(rng.pick(kinds));
+    for (let i = 0; i < count; i++) {
+      if (wave === 1 && i >= count - 3) world.spawnQueue.push('darter');
+      else world.spawnQueue.push(rng.pick(kinds));
+    }
   }
-  world.spawnTimer = 0.5;
+  // First contact is delayed on wave 1 so a new player can read the tutorial
+  // hint and find the sticks before anything reaches them.
+  world.spawnTimer = wave === 1 && world.mode !== 'practice' ? 2.2 : 0.5;
   world.breather = 0;
 }
 
@@ -590,8 +600,15 @@ export function updateWorld(world, input, dt) {
   if (world.spawnQueue.length > 0) {
     world.spawnTimer -= dt;
     if (world.spawnTimer <= 0) {
-      world.spawnTimer = Math.max(0.34, 1.05 - world.wave * 0.06);
-      spawnFromEdge(world, world.spawnQueue.shift());
+      // Early ramp: wave 1 trickles (first upgrade lands ~30s for a human),
+      // wave 2 still gentle, then the normal cadence.
+      world.spawnTimer = world.wave === 1 ? 2.3
+        : world.wave === 2 ? 1.55
+        : Math.max(0.34, 1.05 - world.wave * 0.06);
+      let kind = world.spawnQueue.shift();
+      // No darter before ~25s of run time, whatever the queue says.
+      if (kind === 'darter' && world.runTime < 25 && world.mode !== 'practice') kind = 'drifter';
+      spawnFromEdge(world, kind);
     }
   } else if (world.enemies.length === 0 && (!world.spawnWarnings || world.spawnWarnings.length === 0) && world.state === 'playing') {
     world.breather += dt;
@@ -626,7 +643,13 @@ export function updateWorld(world, input, dt) {
     if (enemy.isBoss && enemy.entranceTimer > 0) continue;
     const distance = Math.hypot(enemy.x - player.x, enemy.y - player.y);
     if (distance < enemy.radius + player.radius - 2) {
-      if (damagePlayer(player, enemy.damage, world, Math.atan2(enemy.y - player.y, enemy.x - player.x), `${enemyDisplayName(enemy)} 撞击`)) {
+      // Early contact hits are softened (wave 1 half, wave 2 three-quarter)
+      // so a surround in the first minute cannot melt a new player.
+      const contactMul = world.wave <= 1 ? 0.5 : world.wave === 2 ? 0.75 : 1;
+      if (damagePlayer(player, Math.max(1, Math.round(enemy.damage * contactMul)), world, Math.atan2(enemy.y - player.y, enemy.x - player.x), `${enemyDisplayName(enemy)} 撞击`)) {
+        // Contact i-frames: a pack cannot re-hit the instant the generic
+        // 0.45s window expires; you always get a beat to dash out.
+        if (world.wave <= 2) player.invulnerable = Math.max(player.invulnerable, 0.7);
         enemy.knockX -= (player.x - enemy.x) * 4;
         enemy.knockY -= (player.y - enemy.y) * 4;
         if (enemy.elite === 'vampiric' && enemy.hp > 0) {
@@ -731,9 +754,21 @@ export function updateWorld(world, input, dt) {
     floater.y -= 34 * dt;
     if (floater.life <= 0) world.floaters.splice(i, 1);
   }
-  if (world.banner) {
+  if (world.banners?.length) {
+    for (let i = Math.min(3, world.banners.length) - 1; i >= 0; i--) {
+      world.banners[i].life -= dt;
+      if (world.banners[i].life <= 0) world.banners.splice(i, 1);
+    }
+    world.banner = world.banners[0] || null;
+  } else if (world.banner) {
     world.banner.life -= dt;
     if (world.banner.life <= 0) world.banner = null;
+  }
+  if (world.hurtArcs?.length) {
+    for (let i = world.hurtArcs.length - 1; i >= 0; i--) {
+      world.hurtArcs[i].life -= dt;
+      if (world.hurtArcs[i].life <= 0) world.hurtArcs.splice(i, 1);
+    }
   }
   world.shake = Math.max(0, world.shake - dt * 30);
   if (world.comboTimer > 0) {
