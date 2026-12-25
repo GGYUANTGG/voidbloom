@@ -2,12 +2,12 @@
 // weapon the Warden already carries, a school ability, a fusion, or a capped
 // passive boon. The draft always offers three distinct cards.
 
-import { rng } from './random.js?v=20261225p';
-import { WEAPONS, giveWeapon } from './weapons.js?v=20261225p';
+import { rng } from './random.js?v=20261225q';
+import { WEAPONS, giveWeapon } from './weapons.js?v=20261225q';
 import {
   ABILITIES, FUSIONS, SCHOOLS,
   applyAbility, applyFusion, availableFusions, fusionHintForAbility, healPlayer,
-} from './builds.js?v=20261225p';
+} from './builds.js?v=20261225q';
 
 export const PASSIVE_CAPS = {
   speedBonus: 0.85,

@@ -17,8 +17,8 @@
 // All static layers are pre-rendered into offscreen canvases keyed by
 // dimensions + biome + quality tier so per-frame cost stays minimal.
 
-import { Random } from './random.js?v=20261225p';
-import { backgroundImage } from './painted.js?v=20261225p';
+import { Random } from './random.js?v=20261225q';
+import { backgroundImage } from './painted.js?v=20261225q';
 
 const QUALITY_LEVELS = ['low', 'medium', 'high'];
 let currentQuality = 'high';
@@ -1648,15 +1648,45 @@ const RIFT_SHIMMER_SLOTS = [
   { x0: 0.19, y0: 0.74, angle: 0.64, period: 14.8, window: 2.6, phaseOffset: 6.2, scale: 0.92, depth: 0.60 },
 ];
 
-function getParallaxShift(world, width, height) {
-  const p = world && world.player;
-  if (!p || !Number.isFinite(p.x) || !Number.isFinite(p.y)) return { nx: 0, ny: 0 };
-  const nx = Math.max(-0.5, Math.min(0.5, p.x / width - 0.5));
-  const ny = Math.max(-0.5, Math.min(0.5, p.y / height - 0.5));
-  return { nx: -nx, ny: -ny };
+export function getParallaxShift(world, width, height) {
+  if (!world) return { nx: 0, ny: 0 };
+  if (world.state === 'title' || world.state === 'codex') {
+    return { nx: 0, ny: 0 };
+  }
+  const viewW = Math.max(1, width || world.width || 1280);
+  const viewH = Math.max(1, height || world.height || 720);
+  const arenaW = Math.max(viewW, Number(world.arenaW) || viewW);
+  const arenaH = Math.max(viewH, Number(world.arenaH) || viewH);
+  const maxCamX = Math.max(0, arenaW - viewW);
+  const maxCamY = Math.max(0, arenaH - viewH);
+  const p = world.player;
+  const hasPlayer = Boolean(p && Number.isFinite(p.x) && Number.isFinite(p.y));
+  const hasCam = Number.isFinite(world.camX) && Number.isFinite(world.camY);
+
+  const clampHalf = (v) => Math.max(-0.5, Math.min(0.5, v));
+
+  let nx = 0;
+  let ny = 0;
+  if (maxCamX > 0 && hasCam) {
+    const camNx = clampHalf(world.camX / maxCamX - 0.5);
+    const pViewNx = hasPlayer ? clampHalf((p.x - world.camX) / viewW - 0.5) : 0;
+    nx = camNx * 0.75 + pViewNx * 0.25;
+  } else if (hasPlayer) {
+    nx = clampHalf(p.x / arenaW - 0.5);
+  }
+
+  if (maxCamY > 0 && hasCam) {
+    const camNy = clampHalf(world.camY / maxCamY - 0.5);
+    const pViewNy = hasPlayer ? clampHalf((p.y - world.camY) / viewH - 0.5) : 0;
+    ny = camNy * 0.75 + pViewNy * 0.25;
+  } else if (hasPlayer) {
+    ny = clampHalf(p.y / arenaH - 0.5);
+  }
+
+  return { nx: -clampHalf(nx), ny: -clampHalf(ny) };
 }
 
-function drawNebulaWisps(ctx, width, height, time, parallax, sprites, quality) {
+function drawNebulaWisps(ctx, width, height, time, parallax, sprites, quality, pScale = 1) {
   if (!sprites.wisps.length) return;
   const count = quality === 'high' ? PARALLAX_WISPS.length : 3;
   const pad = 190;
@@ -1667,8 +1697,8 @@ function drawNebulaWisps(ctx, width, height, time, parallax, sprites, quality) {
     const w = PARALLAX_WISPS[i];
     const img = sprites.wisps[w.idx % sprites.wisps.length];
     if (!img) continue;
-    const rawX = w.x0 * width + time * w.vx + parallax.nx * 28 * w.depth;
-    const rawY = w.y0 * height + time * w.vy + parallax.ny * 22 * w.depth;
+    const rawX = w.x0 * width + time * w.vx + parallax.nx * 32 * pScale * w.depth;
+    const rawY = w.y0 * height + time * w.vy + parallax.ny * 24 * pScale * w.depth;
     const x = (((rawX + pad) % spanW) + spanW) % spanW - pad;
     const y = (((rawY + pad) % spanH) + spanH) % spanH - pad;
     const breathe = 0.78 + 0.22 * Math.sin(time * 0.45 + w.phase);
@@ -1682,7 +1712,7 @@ function drawNebulaWisps(ctx, width, height, time, parallax, sprites, quality) {
   }
 }
 
-function drawDriftingAsteroids(ctx, width, height, time, parallax, sprites, quality) {
+function drawDriftingAsteroids(ctx, width, height, time, parallax, sprites, quality, pScale = 1) {
   if (!sprites.asteroids.length) return;
   const count = quality === 'high' ? PARALLAX_ASTEROIDS.length : 4;
   const pad = 64;
@@ -1693,8 +1723,8 @@ function drawDriftingAsteroids(ctx, width, height, time, parallax, sprites, qual
     const a = PARALLAX_ASTEROIDS[i];
     const img = sprites.asteroids[a.idx % sprites.asteroids.length];
     if (!img) continue;
-    const rawX = a.x0 * width + time * a.vx + parallax.nx * 32 * a.depth;
-    const rawY = a.y0 * height + time * a.vy + parallax.ny * 24 * a.depth;
+    const rawX = a.x0 * width + time * a.vx + parallax.nx * 40 * pScale * a.depth;
+    const rawY = a.y0 * height + time * a.vy + parallax.ny * 28 * pScale * a.depth;
     const x = (((rawX + pad) % spanW) + spanW) % spanW - pad;
     const y = (((rawY + pad) % spanH) + spanH) % spanH - pad;
 
@@ -1707,7 +1737,7 @@ function drawDriftingAsteroids(ctx, width, height, time, parallax, sprites, qual
   }
 }
 
-function drawRiftShimmers(ctx, width, height, time, parallax, palette, sprites, quality) {
+function drawRiftShimmers(ctx, width, height, time, parallax, palette, sprites, quality, pScale = 1) {
   if (!sprites.rift) return;
   const count = quality === 'high' ? RIFT_SHIMMER_SLOTS.length : 1;
   const flip = (palette.seed & 1) === 1;
@@ -1723,8 +1753,8 @@ function drawRiftShimmers(ctx, width, height, time, parallax, palette, sprites, 
 
     const shimmer = 0.78 + 0.22 * Math.sin(time * 22 + i * 3.1);
     const xNorm = flip ? 1 - slot.x0 : slot.x0;
-    const x = xNorm * width + parallax.nx * 24 * slot.depth;
-    const y = slot.y0 * height + parallax.ny * 18 * slot.depth;
+    const x = xNorm * width + parallax.nx * 28 * pScale * slot.depth;
+    const y = slot.y0 * height + parallax.ny * 20 * pScale * slot.depth;
     const angle = flip ? -slot.angle : slot.angle;
     const w = 192 * slot.scale * (0.85 + 0.22 * env);
     const h = 64 * slot.scale * (0.7 + 0.45 * env);
@@ -1762,26 +1792,32 @@ export function drawBackdrop(ctx, world, biome) {
   const quality = resolveQuality(world);
   const palette = buildPalette(biome);
   const parallax = fxOff ? { nx: 0, ny: 0 } : getParallaxShift(world, width, height);
+  const pScale = Math.min(width / 1280, height / 720);
 
   // Overscan fill so screen shake never reveals unrendered edges
   ctx.fillStyle = rgba(palette.abyss, 1);
-  ctx.fillRect(-24, -24, width + 48, height + 48);
+  ctx.fillRect(-32, -32, width + 64, height + 64);
 
   const painting = backgroundImage(biome);
   const cached = painting ? null : getStaticLayer(width, height, biome, palette, quality);
   if (painting) {
-    // Painted nebula/planet backdrop, cover-fit with slow parallax drift,
-    // tinted toward the biome so each region keeps its identity.
-    const scale = Math.max((width + 64) / painting.naturalWidth, (height + 64) / painting.naturalHeight);
+    // Painted nebula/planet backdrop, cover-fit with normalized overscan so
+    // max shake + drift + arena parallax never expose a letterbox seam.
+    const overscan = Math.ceil(128 * Math.max(1, pScale));
+    const scale = Math.max((width + overscan) / painting.naturalWidth, (height + overscan) / painting.naturalHeight);
     const dw = painting.naturalWidth * scale;
     const dh = painting.naturalHeight * scale;
-    const dx = (width - dw) / 2 + (fxOff ? 0 : Math.sin(time * 0.03) * 10 + parallax.nx * 10);
-    const dy = (height - dh) / 2 + (fxOff ? 0 : Math.cos(time * 0.024) * 7 + parallax.ny * 8);
+    const dx = (width - dw) / 2 + (fxOff ? 0 : Math.sin(time * 0.03) * 10 * pScale + parallax.nx * 24 * pScale);
+    const dy = (height - dh) / 2 + (fxOff ? 0 : Math.cos(time * 0.024) * 7 * pScale + parallax.ny * 18 * pScale);
     ctx.drawImage(painting, dx, dy, dw, dh);
     ctx.fillStyle = 'rgba(4,2,14,0.30)';
-    ctx.fillRect(-24, -24, width + 48, height + 48);
+    ctx.fillRect(-32, -32, width + 64, height + 64);
   } else if (cached && cached.canvas) {
-    ctx.drawImage(cached.canvas, 0, 0);
+    const padX = Math.ceil(28 * Math.max(1, pScale));
+    const padY = Math.ceil(22 * Math.max(1, pScale));
+    const dx = parallax.nx * 14 * pScale;
+    const dy = parallax.ny * 10 * pScale;
+    ctx.drawImage(cached.canvas, -padX + dx, -padY + dy, width + padX * 2, height + padY * 2);
   }
 
   // Dynamic parallax ambiance: nebula wisps, asteroids, and occasional rift shimmer
@@ -1789,18 +1825,18 @@ export function drawBackdrop(ctx, world, biome) {
   if (!fxOff && quality !== 'low') {
     const neb = getDriftingNebula(width, height, biome, palette);
     if (neb) {
-      const dx = Math.sin(time * 0.08) * 22 + parallax.nx * 14;
-      const dy = Math.cos(time * 0.065) * 16 + parallax.ny * 10;
+      const dx = Math.sin(time * 0.08) * 20 * pScale + parallax.nx * 20 * pScale;
+      const dy = Math.cos(time * 0.065) * 14 * pScale + parallax.ny * 14 * pScale;
       ctx.save();
       ctx.globalAlpha = quality === 'high' ? 0.34 : 0.22;
-      ctx.drawImage(neb, dx - 24, dy - 18, width + 48, height + 36);
+      ctx.drawImage(neb, dx - 36, dy - 28, width + 72, height + 56);
       ctx.restore();
     }
 
     const ambientSprites = getAmbientBackdropSprites(biome, palette);
-    drawNebulaWisps(ctx, width, height, time, parallax, ambientSprites, quality);
-    drawRiftShimmers(ctx, width, height, time, parallax, palette, ambientSprites, quality);
-    drawDriftingAsteroids(ctx, width, height, time, parallax, ambientSprites, quality);
+    drawNebulaWisps(ctx, width, height, time, parallax, ambientSprites, quality, pScale);
+    drawRiftShimmers(ctx, width, height, time, parallax, palette, ambientSprites, quality, pScale);
+    drawDriftingAsteroids(ctx, width, height, time, parallax, ambientSprites, quality, pScale);
   }
 
   // Dynamic midground layers
@@ -1834,6 +1870,8 @@ export function drawForeground(ctx, world, biome) {
   const sprites = getForegroundSprites(biome, palette);
   if (!sprites.petal && !sprites.dust) return;
 
+  const parallax = getParallaxShift(world, width, height);
+  const pScale = Math.min(width / 1280, height / 720);
   const count = quality === 'high' ? FOREGROUND_MOTES.length : 4;
   const cx = width * 0.5;
   const cy = height * 0.5;
@@ -1844,8 +1882,10 @@ export function drawForeground(ctx, world, biome) {
     const m = FOREGROUND_MOTES[i];
     const spanW = width + pad * 2;
     const spanH = height + pad * 2;
-    const x = ((((m.x0 * width + time * m.vx + Math.sin(time * 0.4 + i) * 18) + pad) % spanW) + spanW) % spanW - pad;
-    const y = ((((m.y0 * height + time * m.vy + Math.cos(time * 0.35 + i) * 14) + pad) % spanH) + spanH) % spanH - pad;
+    const px = parallax.nx * 46 * pScale;
+    const py = parallax.ny * 34 * pScale;
+    const x = ((((m.x0 * width + time * m.vx + Math.sin(time * 0.4 + i) * 18 + px) + pad) % spanW) + spanW) % spanW - pad;
+    const y = ((((m.y0 * height + time * m.vy + Math.cos(time * 0.35 + i) * 14 + py) + pad) % spanH) + spanH) % spanH - pad;
 
     // Attenuate opacity near center of arena so foreground never obscures combat
     const distRatio = Math.min(1, Math.hypot(x - cx, y - cy) / (maxDist * 0.72));

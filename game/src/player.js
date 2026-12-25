@@ -1,10 +1,10 @@
 // The Warden: movement, dashing with i-frames, taking damage through armour
 // and build shields, and the passive stats that upgrades grow.
 
-import { PLAYER } from './config.js?v=20261225p';
-import { sound } from './audio.js?v=20261225p';
-import { createBuild, evolutionStage, healPlayer, onPlayerDashStart, onPlayerShieldBreak } from './builds.js?v=20261225p';
-import { vibrate } from './settings.js?v=20261225p';
+import { PLAYER } from './config.js?v=20261225q';
+import { sound } from './audio.js?v=20261225q';
+import { createBuild, evolutionStage, healPlayer, onPlayerDashStart, onPlayerShieldBreak } from './builds.js?v=20261225q';
+import { vibrate } from './settings.js?v=20261225q';
 
 export function createPlayer(x, y) {
   return {
@@ -89,6 +89,14 @@ export function updatePlayer(player, input, world, dt) {
   if (player.rootSlowTimer > 0) player.rootSlowTimer = Math.max(0, player.rootSlowTimer - dt);
   if (player.lowHpAudioCd > 0) player.lowHpAudioCd = Math.max(0, player.lowHpAudioCd - dt);
 
+  // Continuous low-HP cardiac heartbeat (lub-dub) accelerating as HP approaches 0.
+  const hpRatio = player.hp / Math.max(1, player.maxHp);
+  if (!player.dead && player.hp > 0 && hpRatio < 0.28 && world.state === 'playing' && player.lowHpAudioCd <= 0) {
+    const urgency = Math.max(0, Math.min(1, hpRatio / 0.28));
+    player.lowHpAudioCd = 0.64 + urgency * 0.52;
+    sound.lowHp?.(hpRatio);
+  }
+
   const regen = PLAYER.regenBase + player.regenBonus;
   if (regen > 0 && player.hp > 0) healPlayer(player, regen * dt);
   if (dashing) world.particles.trail(player.x, player.y, 'player');
@@ -124,9 +132,10 @@ export function damagePlayer(player, amount, world, fromAngle = null, source = n
   world.addFloater(player.x, player.y - 22, `-${dealt}`, '#fda4af');
   sound.hurt();
   vibrate(40);
-  if (player.hp > 0 && player.hp / Math.max(1, player.maxHp) < 0.28 && (player.lowHpAudioCd || 0) <= 0) {
-    player.lowHpAudioCd = 2.6;
-    sound.lowHp?.();
+  const nextHpRatio = player.hp / Math.max(1, player.maxHp);
+  if (player.hp > 0 && nextHpRatio < 0.28 && (player.lowHpAudioCd || 0) <= 0) {
+    player.lowHpAudioCd = 0.78;
+    sound.lowHp?.(nextHpRatio);
   }
   if (player.hp <= 0) {
     player.hp = 0;

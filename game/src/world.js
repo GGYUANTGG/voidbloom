@@ -2,17 +2,17 @@
 // spawning, kills and their rewards, experience shards, hearts, collisions
 // and the win/lose edges of a run. Rendering and input live elsewhere.
 
-import { RUN, ARENA, STORAGE_KEY, isBossWave, enemyHpScale, biomeForWave, biomeIndexForWave } from './config.js?v=20261225p';
+import { RUN, ARENA, STORAGE_KEY, isBossWave, enemyHpScale, biomeForWave, biomeIndexForWave } from './config.js?v=20261225q';
 export { isBossWave, enemyHpScale, biomeForWave, biomeIndexForWave };
-import { ParticleField } from './particles.js?v=20261225p';
-import { createPlayer, updatePlayer, damagePlayer, playerMagnet } from './player.js?v=20261225p';
-import { spawnEnemy, spawnBoss, updateEnemies, damageEnemy } from './enemies.js?v=20261225p';
-import { updateWeapons, updateBullets, giveWeapon, COMBAT_FEEL } from './weapons.js?v=20261225p';
-import { rng } from './random.js?v=20261225p';
-import { sound } from './audio.js?v=20261225p';
-import { updateBuild, SCHOOLS, FUSIONS, evolutionStage, EVOLUTION_NAMES, healPlayer } from './builds.js?v=20261225p';
-import { recordRun, CODEX_ENEMIES } from './meta.js?v=20261225p';
-import { createTutorialState, updateTutorial } from './tutorial.js?v=20261225p';
+import { ParticleField } from './particles.js?v=20261225q';
+import { createPlayer, updatePlayer, damagePlayer, playerMagnet } from './player.js?v=20261225q';
+import { spawnEnemy, spawnBoss, updateEnemies, damageEnemy } from './enemies.js?v=20261225q';
+import { updateWeapons, updateBullets, giveWeapon, COMBAT_FEEL } from './weapons.js?v=20261225q';
+import { rng } from './random.js?v=20261225q';
+import { sound } from './audio.js?v=20261225q';
+import { updateBuild, SCHOOLS, FUSIONS, evolutionStage, EVOLUTION_NAMES, healPlayer } from './builds.js?v=20261225q';
+import { recordRun, CODEX_ENEMIES } from './meta.js?v=20261225q';
+import { createTutorialState, updateTutorial } from './tutorial.js?v=20261225q';
 
 const ENEMY_NAMES = Object.fromEntries(CODEX_ENEMIES.map(([id, name]) => [id, name]));
 const BOSS_NAMES = {

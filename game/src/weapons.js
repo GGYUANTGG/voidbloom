@@ -3,10 +3,10 @@
 // bullet flight, bullet trails, directional hit sparks, crit feedback,
 // build ability hooks, and Prism enemy bullet reflection live here.
 
-import { rng } from './random.js?v=20261225p';
-import { damageEnemy } from './enemies.js?v=20261225p';
-import { sound } from './audio.js?v=20261225p';
-import { playerDamageMult, addCoreHeat, onHitEnemy } from './builds.js?v=20261225p';
+import { rng } from './random.js?v=20261225q';
+import { damageEnemy } from './enemies.js?v=20261225q';
+import { sound } from './audio.js?v=20261225q';
+import { playerDamageMult, addCoreHeat, onHitEnemy } from './builds.js?v=20261225q';
 
 export const WEAPONS = {
   pulse: { name: 'Pulse Blaster', color: '#fde68a', maxLevel: 5 },
@@ -167,7 +167,7 @@ export function updateWeapons(world, input, dt) {
         if (!world.fxOff && world.particles && typeof world.particles.muzzleBurst === 'function') {
           world.particles.muzzleBurst(tipX, tipY, player.aimAngle, { level: weapon.level, color: '#fde68a' });
         }
-        sound.shoot();
+        sound.shoot({ level: weapon.level });
       }
     } else if (weapon.id === 'nova') {
       if (weapon.cooldown <= 0) {
@@ -191,7 +191,7 @@ export function updateWeapons(world, input, dt) {
           }
           addCoreHeat(world, 10);
           addShake(world, COMBAT_FEEL.shakeNovaLaunch, COMBAT_FEEL.shakeNovaLaunchCap);
-          sound.missile();
+          sound.missile({ level: weapon.level });
         }
       }
     } else if (weapon.id === 'blades') {
@@ -220,7 +220,8 @@ export function updateWeapons(world, input, dt) {
             const killed = damageEnemy(world, enemy, amount, angle, 90);
             onHitEnemy(world, enemy, slashAngle, { crit });
             if (killed) world.killEnemy(enemy, slashAngle);
-            sound.hit();
+            if (typeof sound.blade === 'function') sound.blade({ level: weapon.level, crit });
+            else sound.hit();
           }
         }
       }
@@ -367,7 +368,7 @@ export function updateBullets(world, dt) {
         onHitEnemy(world, enemy, angle, { crit, isBullet: true });
         if (killed) world.killEnemy(enemy, angle);
         (bullet.hit ??= new Set()).add(enemy);
-        sound.hit();
+        sound.hit({ crit, weapon: isNova ? 'nova' : 'pulse' });
         if (bullet.pierce > 0) bullet.pierce -= 1;
         else { bullets.splice(i, 1); }
         break;

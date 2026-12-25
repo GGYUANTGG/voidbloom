@@ -7,14 +7,14 @@
 // violet-magenta-organic with one accent hue per kind. Backgrounds stay
 // darker and less saturated than anything that can hurt you.
 
-import { sprite, spriteWhite } from './painted.js?v=20261225p';
+import { sprite, spriteWhite } from './painted.js?v=20261225q';
 import {
   drawRiggedPlayer, drawRiggedDrifter, drawRiggedDarter, drawRiggedSpitter,
   drawRiggedWeaver, drawRiggedBrute, drawRiggedBoss,
   drawRiggedRooter, drawRiggedPrism, drawRiggedSiphon, drawRiggedSplitter,
   drawRiggedShieldbearer, drawRiggedHealer, drawRiggedSniper,
-} from './rigged.js?v=20261225p';
-import { getSettings } from './settings.js?v=20261225p';
+} from './rigged.js?v=20261225q';
+import { getSettings } from './settings.js?v=20261225q';
 
 let cachedFrameTime = -1;
 let cachedFrameDt = 1 / 60;
@@ -1111,7 +1111,11 @@ export function drawDeathParts(ctx, world) {
     }
     ctx.closePath();
     ctx.clip();
-    ctx.drawImage(img, -half, -half, half * 2, half * 2);
+    const ar = (img.naturalWidth || 1) / (img.naturalHeight || 1);
+    const s = Math.sqrt(ar);
+    const dw = half * 2 * s;
+    const dh = (half * 2) / s;
+    ctx.drawImage(img, -dw * 0.5, -dh * 0.5, dw, dh);
     if (isCrystal && frac > 0.35) {
       ctx.strokeStyle = kind === 'brute' ? 'rgba(254,215,170,0.65)' : 'rgba(255,228,230,0.75)';
       ctx.lineWidth = 1.4;
@@ -1164,32 +1168,12 @@ function drawBossVariantOverlay(ctx, world, boss) {
   if (!kind) return;
   const t = world.time || 0;
   const r = boss.radius;
-  const p = world.player;
-  const look = p ? Math.atan2(p.y - boss.y, p.x - boss.x) : 0;
 
   ctx.save();
   ctx.translate(boss.x, boss.y);
 
   if (kind === 'void-eye') {
-    // Structural tracking iris rim + vertical slit pupil.
-    ctx.strokeStyle = boss.action === 'exposed' ? '#67e8f9' : '#c4b5fd';
-    ctx.lineWidth = 2.6;
-    ctx.beginPath();
-    ctx.arc(0, 0, r * 0.44, 0, TAU);
-    ctx.stroke();
-
-    ctx.save();
-    ctx.translate(Math.cos(look) * r * 0.14, Math.sin(look) * r * 0.14);
-    ctx.rotate(look);
-    ctx.fillStyle = boss.action === 'pupil-lock' ? '#fb7185' : '#090414';
-    ctx.strokeStyle = '#f5f3ff';
-    ctx.lineWidth = 1.6;
-    ctx.beginPath();
-    ctx.ellipse(0, 0, r * 0.11, r * 0.27, 0, 0, TAU);
-    ctx.fill();
-    ctx.stroke();
-    ctx.restore();
-
+    // Tactical shield hex barrier & exposed reticle (eye/pupil/lid are driven by the Void Eye rig).
     if (boss.action === 'shield') {
       ctx.save();
       ctx.rotate(t * 1.4);
@@ -1205,69 +1189,35 @@ function drawBossVariantOverlay(ctx, world, boss) {
         ctx.stroke();
       }
       ctx.restore();
+    } else if (boss.action === 'exposed') {
+      drawWeakReticle(ctx, 0, 0, r + 14, t, '#67e8f9');
     }
   } else if (kind === 'magma-beast') {
-    // Four heavy angular armor plates that vent outward during overheat.
-    const vent = boss.action === 'overheat' ? 14 : 0;
-    ctx.strokeStyle = boss.action === 'overheat' ? '#fef08a' : '#fb923c';
-    ctx.fillStyle = boss.action === 'overheat' ? 'rgba(251,146,60,0.34)' : 'rgba(67,20,7,0.72)';
-    ctx.lineWidth = 2.5;
-    for (let i = 0; i < 4; i++) {
-      const a = (i / 4) * TAU + Math.PI / 4 + Math.sin(t * 1.5) * 0.05;
-      ctx.save();
-      ctx.rotate(a);
-      ctx.beginPath();
-      ctx.moveTo(r * 0.62 + vent, -14);
-      ctx.lineTo(r * 0.98 + vent, -8);
-      ctx.lineTo(r * 0.98 + vent, 8);
-      ctx.lineTo(r * 0.62 + vent, 14);
-      ctx.closePath();
-      ctx.fill();
-      ctx.stroke();
-      ctx.restore();
-    }
-    // Heat gauge arc around carapace.
+    // Tactical heat gauge arc & overheat weak-window reticle (armor plates & molten glow live in rig).
     const heatFrac = Math.max(0, Math.min(1, (boss.heat || 0) / 100));
     if (heatFrac > 0.05) {
-      ctx.strokeStyle = '#fcd34d';
+      ctx.strokeStyle = boss.action === 'overheat' ? '#fef08a' : '#fcd34d';
       ctx.lineWidth = 3;
       ctx.beginPath();
-      ctx.arc(0, 0, r + 9, -Math.PI / 2, -Math.PI / 2 + heatFrac * TAU);
+      ctx.arc(0, 0, r + 12, -Math.PI / 2, -Math.PI / 2 + heatFrac * TAU);
       ctx.stroke();
+    }
+    if (boss.action === 'overheat') {
+      drawWeakReticle(ctx, 0, 0, r + 16, t, '#fde047');
     }
   } else if (kind === 'abyss-mother') {
-    // Undulating aquatic crest arcs + brood rings.
-    ctx.strokeStyle = '#5eead4';
-    ctx.lineWidth = 2.2;
-    for (let i = 0; i < 3; i++) {
-      const a = t * 0.6 + (i / 3) * TAU;
-      ctx.beginPath();
-      ctx.arc(Math.cos(a) * r * 0.56, Math.sin(a) * r * 0.56, 8 + Math.sin(t * 4 + i) * 2, 0, TAU);
-      ctx.stroke();
+    // Subtle bioluminescent orbital tide ring & recovery window indicator.
+    ringSegments(ctx, r + 10, 4, 0.38, -t * 0.85, 2.0, '#99f6e4', 0.65);
+    if (boss.action === 'recover') {
+      drawWeakReticle(ctx, 0, 0, r + 15, t, '#5eead4');
     }
-    ringSegments(ctx, r + 8, 4, 0.35, -t * 0.9, 2.2, '#99f6e4', 0.78);
   } else if (kind === 'final-bloom') {
-    // Multi-tier crimson-gold crown + phase sigil diamonds (1..3).
+    // Phase sigil diamonds (1..3) above the crown.
     const phase = boss.phase || 1;
-    const crownCount = 4 + phase * 2;
-    ctx.strokeStyle = '#fda4af';
-    ctx.lineWidth = 2;
-    for (let i = 0; i < crownCount; i++) {
-      const a = (i / crownCount) * TAU + t * (0.35 + phase * 0.15);
-      ctx.save();
-      ctx.rotate(a);
-      ctx.beginPath();
-      ctx.moveTo(r * 0.72, -6);
-      ctx.lineTo(r * 1.12, 0);
-      ctx.lineTo(r * 0.72, 6);
-      ctx.closePath();
-      ctx.stroke();
-      ctx.restore();
-    }
     for (let i = 0; i < 3; i++) {
       const a = -Math.PI / 2 + (i - 1) * 0.45;
-      const sx = Math.cos(a) * (r + 14);
-      const sy = Math.sin(a) * (r + 14);
+      const sx = Math.cos(a) * (r + 16);
+      const sy = Math.sin(a) * (r + 16);
       ctx.fillStyle = i < phase ? '#fde047' : 'rgba(255,255,255,0.18)';
       ctx.strokeStyle = '#fda4af';
       ctx.lineWidth = 1.4;

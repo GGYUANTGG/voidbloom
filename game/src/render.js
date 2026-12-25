@@ -2,12 +2,12 @@
 // hearts, lightning zaps, bullets, the brood, the Warden and the weather of
 // falling petals. Capped screen shake and damage number pop are applied here.
 
-import { sprites, PETAL_BY_BIOME } from './sprites.js?v=20261225p';
-import { drawPlayerBody, drawEnemyBody, drawBolt, drawDeathParts, drawHazards, drawBossTelegraphs } from './art.js?v=20261225p';
-import { drawBackdrop, drawForeground } from './backdrop.js?v=20261225p';
-import { biomeForWave } from './world.js?v=20261225p';
-import { rng } from './random.js?v=20261225p';
-import { getSettings } from './settings.js?v=20261225p';
+import { sprites, PETAL_BY_BIOME } from './sprites.js?v=20261225q';
+import { drawPlayerBody, drawEnemyBody, drawBolt, drawDeathParts, drawHazards, drawBossTelegraphs } from './art.js?v=20261225q';
+import { drawBackdrop, drawForeground } from './backdrop.js?v=20261225q';
+import { biomeForWave } from './world.js?v=20261225q';
+import { rng } from './random.js?v=20261225q';
+import { getSettings } from './settings.js?v=20261225q';
 
 const SHAKE_CAP = 14;
 

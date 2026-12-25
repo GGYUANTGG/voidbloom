@@ -3,9 +3,9 @@
 // and counter-rotate on their own pivots, jellyfish tentacles are smooth tapered
 // verlet splines tucked under a feathered bell, armor plates hinge and breathe.
 // Whole-image translation/rotation only places the rig; it is not the motion.
-import { sprite, spriteWhite } from './painted.js?v=20261225p';
-import { getSettings } from './settings.js?v=20261225p';
-import { evolutionStage, dominantSchool, SCHOOLS } from './builds.js?v=20261225p';
+import { sprite, spriteWhite } from './painted.js?v=20261225q';
+import { getSettings } from './settings.js?v=20261225q';
+import { evolutionStage, dominantSchool, SCHOOLS } from './builds.js?v=20261225q';
 
 const TAU = Math.PI * 2;
 export const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -479,6 +479,55 @@ function crop(ctx, img, sx, sy, sw, sh, dx, dy, dw, dh, rot = 0) {
   ctx.rotate(rot);
   ctx.drawImage(img, img.naturalWidth * sx, img.naturalHeight * sy,
     img.naturalWidth * sw, img.naturalHeight * sh, -dw / 2, -dh / 2, dw, dh);
+  ctx.restore();
+}
+
+function aspectDims(img, size) {
+  const nw = img?.naturalWidth || img?.width || 1;
+  const nh = img?.naturalHeight || img?.height || 1;
+  const ar = nw / nh;
+  const s = Math.sqrt(ar);
+  return { w: size * s, h: size / s, ar };
+}
+
+function sectorAspect(ctx, img, w, h, a0, a1, r0, r1, rot, push = 0) {
+  const maxR = Math.max(w, h) * 0.55;
+  ctx.save();
+  ctx.rotate(rot);
+  const mid = (a0 + a1) * 0.5;
+  ctx.translate(Math.cos(mid) * push, Math.sin(mid) * push);
+  ctx.beginPath();
+  ctx.arc(0, 0, maxR * r1, a0, a1);
+  ctx.arc(0, 0, maxR * r0, a1, a0, true);
+  ctx.closePath();
+  ctx.clip();
+  ctx.drawImage(img, -w * 0.5, -h * 0.5, w, h);
+  ctx.restore();
+}
+
+function circleCropAspect(ctx, img, w, h, clipRadiusFrac, dx, dy, scale, rot = 0, srcOffX = 0, srcOffY = 0) {
+  const baseR = Math.min(w, h) * 0.5;
+  ctx.save();
+  ctx.translate(dx, dy);
+  ctx.rotate(rot);
+  ctx.scale(scale, scale);
+  ctx.beginPath();
+  ctx.arc(0, 0, baseR * clipRadiusFrac, 0, TAU);
+  ctx.closePath();
+  ctx.clip();
+  ctx.drawImage(img, -w * 0.5 - srcOffX, -h * 0.5 - srcOffY, w, h);
+  ctx.restore();
+}
+
+function flashOverlayDims(ctx, name, drawW, drawH, rot, flash) {
+  const flashGain = getSettings().flash;
+  if (flash <= 0 || flashGain <= 0) return;
+  const w = spriteWhite(name);
+  if (!w) return;
+  ctx.save();
+  ctx.globalAlpha = clamp(flash * flashGain, 0, 1) * 0.62;
+  ctx.rotate(rot);
+  ctx.drawImage(w, -drawW * 0.5, -drawH * 0.5, drawW, drawH);
   ctx.restore();
 }
 
@@ -1778,22 +1827,409 @@ export function drawRiggedSniper(ctx, world, e, dt, opts = {}) {
   return true;
 }
 
-// ---------- Boss: Hollow Bloom ----------
-export function drawRiggedBoss(ctx, world, e, dt, opts = {}) {
-  const BOSS_SPRITES = { 'void-eye': 'boss-eye', 'magma-beast': 'boss-magma', 'abyss-mother': 'boss-mother', 'final-bloom': 'boss' };
-  const img = sprite(BOSS_SPRITES[e.bossKind] || 'boss') || sprite('boss');
-  if (!img) return false;
-  const rig = rigState(e);
-  rig.t += dt * rig.freqMul;
-  trackVelocity(rig, e, dt);
-  const hit = stepHit(rig, e, dt, opts);
-  const size = e.radius * 2 * 2.7;
-  const hpFrac = e.maxHp ? e.hp / e.maxHp : 1;
-  const phase = hpFrac > 0.66 ? 0 : hpFrac > 0.33 ? 1 : 2;
-  const open = rig.open.step(0.35 + phase * 0.3 + Math.sin(rig.t * 1.15 + rig.phase) * 0.07, dt);
+// ---------- Bosses: per-boss aspect-preserving rigs ----------
+const BOSS_SPRITES = {
+  'void-eye': 'boss-eye',
+  'magma-beast': 'boss-magma',
+  'abyss-mother': 'boss-mother',
+  'final-bloom': 'boss',
+};
 
-  // Tendril chains in world space so they trail organically behind the boss.
-  if (!rig.chains) {
+function drawBossVoidEye(ctx, world, e, rig, img, spriteName, size, dt, hit, opts) {
+  const { w, h } = aspectDims(img, size);
+  const hpFrac = e.maxHp ? e.hp / e.maxHp : 1;
+  const phase = e.phase || (hpFrac > 0.5 ? 1 : 2);
+  const sweeping = e.action === 'tentacle-sweep' || e.action === 'tentacle-sweep-warn';
+  const locking = e.action === 'pupil-lock';
+  const exposed = e.action === 'exposed';
+  const shielded = e.action === 'shield';
+
+  // Smooth pupil tracking toward player (or locked aim during pupil-lock).
+  const targetLook = (locking && e.actionData?.angle !== undefined)
+    ? e.actionData.angle
+    : (world?.player ? Math.atan2(world.player.y - e.y, world.player.x - e.x) : 0);
+  const lookBlend = dt > 0 ? 1 - Math.exp(-dt * (locking ? 14 : 7)) : 1;
+  const targetLX = Math.cos(targetLook);
+  const targetLY = Math.sin(targetLook);
+  rig.eyeLookX = rig.eyeLookX === undefined ? targetLX : lerp(rig.eyeLookX, targetLX, lookBlend);
+  rig.eyeLookY = rig.eyeLookY === undefined ? targetLY : lerp(rig.eyeLookY, targetLY, lookBlend);
+
+  // Periodic natural eyelid blink + tactical squint/flare.
+  if (rig.blinkCd === undefined) rig.blinkCd = 2.4 + (rig.phase % 2.2);
+  if (rig.blinkProg === undefined) rig.blinkProg = -1;
+  if (dt > 0) {
+    if (exposed) {
+      rig.blinkProg = -1;
+    } else if (rig.blinkProg >= 0) {
+      rig.blinkProg += dt / 0.22;
+      if (rig.blinkProg >= 1) {
+        rig.blinkProg = -1;
+        rig.blinkCd = 3.1 + ((rig.t * 1.7 + rig.phase) % 2.4);
+      }
+    } else {
+      rig.blinkCd -= dt;
+      if (rig.blinkCd <= 0 && !locking) {
+        rig.blinkProg = 0;
+      }
+    }
+  }
+  const blinkAmt = rig.blinkProg >= 0 ? Math.sin(rig.blinkProg * Math.PI) : 0;
+  const lidClose = exposed ? 0 : Math.max(blinkAmt, locking ? 0.26 : shielded ? 0.16 : 0);
+
+  // World-space verlet tentacles tucked beneath the 8 painted tentacle arms.
+  if (!rig.chains || rig.chainsKind !== 'void-eye') {
+    rig.chainsKind = 'void-eye';
+    rig.chains = Array.from({ length: 8 }, (_, i) => {
+      const a = ((i + 0.5) / 8) * TAU;
+      const ax = e.x + Math.cos(a) * w * 0.30;
+      const ay = e.y + Math.sin(a) * h * 0.30;
+      const c = new Chain(ax, ay, 8, size * 0.082);
+      c.reset(ax, ay, Math.cos(a), Math.sin(a));
+      return c;
+    });
+  }
+  const tendrilLayers = [
+    [1.0, 'rgba(62, 20, 108, 0.58)'],
+    [0.52, 'rgba(139, 70, 226, 0.78)'],
+    [0.20, 'rgba(216, 180, 254, 0.75)'],
+  ];
+  const sweepBoost = sweeping ? 2.4 : (phase >= 2 ? 1.35 : 1.0);
+  rig.chains.forEach((chain, i) => {
+    const baseA = ((i + 0.5) / 8) * TAU + Math.sin(rig.t * 1.4 + i) * 0.14;
+    const sweepAng = (sweeping && e.actionData?.curAngle !== undefined)
+      ? angLerp(baseA, e.actionData.curAngle, 0.35)
+      : baseA;
+    const ax = e.x + Math.cos(sweepAng) * w * 0.29;
+    const ay = e.y + Math.sin(sweepAng) * h * 0.29;
+    chain.step(ax, ay, dt, 0.83, 19 * sweepBoost, rig.t, i * 1.9 + rig.phase,
+      (3.0 + (i % 3) * 0.8) * sweepBoost, Math.cos(sweepAng) * 18, Math.sin(sweepAng) * 18);
+    drawTaperedTentacle(ctx, chain.nodes, size * 0.030, tendrilLayers);
+  });
+
+  ctx.save();
+  ctx.translate(e.x, e.y);
+  applyHitTransform(ctx, hit, rig.hitAngle, size);
+
+  // 1. 8 articulated painted outer tentacles (preserving exact aspect ratio).
+  const tentacleFlare = rig.open.step(sweeping ? 0.85 : exposed ? 0.72 : 0.35 + (phase - 1) * 0.18, dt);
+  for (let i = 0; i < 8; i++) {
+    const a0 = (i / 8) * TAU;
+    const a1 = ((i + 1) / 8) * TAU;
+    const writhe = Math.sin(rig.t * (sweeping ? 5.2 : 2.1) + i * 1.4 + rig.phase) * (sweeping ? 0.12 : 0.055);
+    const push = (tentacleFlare - 0.35) * size * 0.075 + Math.sin(rig.t * 2.8 + i * 2.1) * size * 0.015;
+    sectorAspect(ctx, img, w, h, a0 - 0.03, a1 + 0.03, 0.44, 1.06, writhe, push);
+  }
+
+  // 2. Eye socket background + tracked cosmic iris & slit pupil inside eye oval.
+  const eyeRx = w * 0.235;
+  const eyeRy = h * 0.225;
+  ctx.save();
+  ctx.beginPath();
+  ctx.ellipse(0, 0, eyeRx, eyeRy, 0, 0, TAU);
+  ctx.clip();
+
+  ctx.fillStyle = '#090314';
+  ctx.fillRect(-eyeRx - 2, -eyeRy - 2, eyeRx * 2 + 4, eyeRy * 2 + 4);
+
+  const trackX = rig.eyeLookX * w * 0.068;
+  const trackY = rig.eyeLookY * h * 0.062;
+  const irisScale = locking ? 1.12 : exposed ? 1.18 : 1.02 + Math.sin(rig.t * 3.1 + rig.phase) * 0.03;
+  ctx.save();
+  ctx.translate(trackX, trackY);
+  ctx.scale(locking ? irisScale * 0.92 : irisScale, irisScale);
+  ctx.drawImage(img, -w * 0.5, -h * 0.5, w, h);
+
+  // Crisp glowing slit-pupil emphasis so lock-on/tracking reads cleanly in combat.
+  if (locking || exposed) {
+    ctx.strokeStyle = locking ? 'rgba(251, 113, 133, 0.85)' : 'rgba(103, 232, 249, 0.85)';
+    ctx.lineWidth = Math.max(1.8, size * 0.014);
+    ctx.beginPath();
+    ctx.ellipse(0, 0, w * (locking ? 0.035 : 0.058), h * 0.145, 0, 0, TAU);
+    ctx.stroke();
+  }
+  ctx.restore();
+
+  // 3. Upper & lower crystalline eyelids closing smoothly during blink / squint.
+  if (lidClose > 0.01) {
+    const lidH = eyeRy * clamp(lidClose, 0, 1) * 1.08;
+    const upperGrad = ctx.createLinearGradient(0, -eyeRy, 0, -eyeRy + lidH);
+    upperGrad.addColorStop(0, '#120824');
+    upperGrad.addColorStop(0.75, '#241042');
+    upperGrad.addColorStop(1, '#581c87');
+    ctx.fillStyle = upperGrad;
+    ctx.beginPath();
+    ctx.moveTo(-eyeRx - 4, -eyeRy - 4);
+    ctx.lineTo(eyeRx + 4, -eyeRy - 4);
+    ctx.lineTo(eyeRx + 4, -eyeRy + lidH * 0.82);
+    ctx.quadraticCurveTo(0, -eyeRy + lidH * 1.22, -eyeRx - 4, -eyeRy + lidH * 0.82);
+    ctx.closePath();
+    ctx.fill();
+    ctx.strokeStyle = locking ? '#fb7185' : '#c084fc';
+    ctx.lineWidth = Math.max(1.6, size * 0.012);
+    ctx.stroke();
+
+    const lowerGrad = ctx.createLinearGradient(0, eyeRy, 0, eyeRy - lidH);
+    lowerGrad.addColorStop(0, '#120824');
+    lowerGrad.addColorStop(0.75, '#241042');
+    lowerGrad.addColorStop(1, '#581c87');
+    ctx.fillStyle = lowerGrad;
+    ctx.beginPath();
+    ctx.moveTo(-eyeRx - 4, eyeRy + 4);
+    ctx.lineTo(eyeRx + 4, eyeRy + 4);
+    ctx.lineTo(eyeRx + 4, eyeRy - lidH * 0.82);
+    ctx.quadraticCurveTo(0, eyeRy - lidH * 1.22, -eyeRx - 4, eyeRy - lidH * 0.82);
+    ctx.closePath();
+    ctx.fill();
+    ctx.strokeStyle = locking ? '#fb7185' : '#c084fc';
+    ctx.lineWidth = Math.max(1.6, size * 0.012);
+    ctx.stroke();
+  }
+  ctx.restore();
+
+  // 4. Surrounding crystalline obsidian brow/eyelid rim (annulus outside the eye aperture).
+  ctx.save();
+  ctx.beginPath();
+  ctx.arc(0, 0, Math.max(w, h) * 0.49, 0, TAU);
+  ctx.ellipse(0, 0, eyeRx * 0.96, eyeRy * 0.96, 0, 0, TAU, true);
+  ctx.clip('evenodd');
+  const browPulse = 1 + Math.sin(rig.t * 2.2 + rig.phase) * 0.018;
+  ctx.scale(browPulse, browPulse);
+  ctx.drawImage(img, -w * 0.5, -h * 0.5, w, h);
+  ctx.restore();
+
+  flashOverlayDims(ctx, spriteName, w, h, 0, opts.flash ?? 0);
+  ctx.restore();
+  return true;
+}
+
+function drawBossMagmaBeast(ctx, world, e, rig, img, spriteName, size, dt, hit, opts) {
+  const { w, h } = aspectDims(img, size);
+  const heatFrac = clamp((e.heat || 0) / 100, 0, 1);
+  const overheating = e.action === 'overheat';
+  const lobbing = e.action === 'lava-lob';
+  const charging = e.action === 'charge';
+  const telegraphing = e.action === 'charge-telegraph';
+
+  const plateTarget = overheating ? 0.145
+    : lobbing ? 0.095
+    : telegraphing ? -0.025
+    : charging ? -0.015
+    : 0.018 + heatFrac * 0.048 + Math.sin(rig.t * 2.4 + rig.phase) * 0.014;
+  const plateOpen = rig.plate.step(plateTarget, dt);
+
+  ctx.save();
+  ctx.translate(e.x, e.y);
+  applyHitTransform(ctx, hit, rig.hitAngle, size);
+
+  // Subtle heavy-chassis vibration on charge windup or critical overheat.
+  if (telegraphing || overheating) {
+    const amp = telegraphing ? size * 0.016 : size * 0.008;
+    ctx.translate(Math.sin(rig.t * 58) * amp, Math.cos(rig.t * 47) * amp * 0.7);
+  }
+  const slowSpin = Math.sin(rig.t * 0.7 + rig.phase) * 0.04;
+  ctx.rotate(slowSpin);
+
+  // 1. Underlying incandescent overheat glow & radial magma fissures (revealed as armor plates open).
+  const glowIntensity = overheating
+    ? 0.92 + Math.sin(rig.t * 14) * 0.08
+    : clamp(0.18 + heatFrac * 0.58 + (lobbing ? 0.25 : 0), 0, 0.95);
+  const glowR = Math.max(w, h) * (0.44 + Math.max(0, plateOpen) * 0.9);
+  const coreGlow = ctx.createRadialGradient(0, 0, size * 0.06, 0, 0, glowR);
+  coreGlow.addColorStop(0, `rgba(255, 251, 235, ${clamp(glowIntensity, 0, 1).toFixed(3)})`);
+  coreGlow.addColorStop(0.32, `rgba(251, 191, 36, ${(glowIntensity * 0.82).toFixed(3)})`);
+  coreGlow.addColorStop(0.68, `rgba(249, 115, 22, ${(glowIntensity * 0.48).toFixed(3)})`);
+  coreGlow.addColorStop(1, 'rgba(234, 88, 12, 0)');
+  ctx.fillStyle = coreGlow;
+  ctx.beginPath();
+  ctx.arc(0, 0, glowR, 0, TAU);
+  ctx.fill();
+
+  // Radial molten seam rays shining through separating plates.
+  if (plateOpen > 0.015 || overheating) {
+    ctx.save();
+    ctx.strokeStyle = overheating ? 'rgba(254, 240, 138, 0.85)' : `rgba(251, 146, 60, ${(glowIntensity * 0.72).toFixed(3)})`;
+    ctx.lineWidth = Math.max(2.5, size * (0.025 + Math.max(0, plateOpen) * 0.28));
+    for (let i = 0; i < 6; i++) {
+      const seamA = (i / 6) * TAU;
+      ctx.beginPath();
+      ctx.moveTo(Math.cos(seamA) * size * 0.14, Math.sin(seamA) * size * 0.14);
+      ctx.lineTo(Math.cos(seamA) * Math.max(w, h) * (0.44 + Math.max(0, plateOpen) * 0.5),
+        Math.sin(seamA) * Math.max(w, h) * (0.44 + Math.max(0, plateOpen) * 0.5));
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  // 2. Six heavy hexagonal volcanic armor plates sliding & hinging outward along seams.
+  for (let i = 0; i < 6; i++) {
+    const a0 = (i / 6) * TAU;
+    const a1 = ((i + 1) / 6) * TAU;
+    const plateJitter = overheating ? Math.sin(rig.t * 16 + i * 1.7) * 0.022 : 0;
+    const plateTilt = Math.sin(rig.t * 1.9 + i * 1.1 + rig.phase) * 0.016 + plateJitter;
+    const push = plateOpen * size + (overheating ? Math.sin(rig.t * 10 + i) * size * 0.012 : 0);
+    sectorAspect(ctx, img, w, h, a0 - 0.012, a1 + 0.012, 0.22, 1.08, plateTilt, push);
+  }
+
+  // 3. Central molten reactor core (spins faster as heat climbs, flares on overheat).
+  const coreSpin = rig.t * (overheating ? 2.2 : 0.35 + heatFrac * 0.9);
+  const coreScale = overheating
+    ? 1.16 + Math.sin(rig.t * 12) * 0.08
+    : 1.0 + heatFrac * 0.09 + Math.sin(rig.t * 3.8 + rig.phase) * 0.03;
+  circleCropAspect(ctx, img, w, h, 0.265, 0, 0, coreScale, coreSpin);
+
+  // Additive overheat incandescent bloom over core & vents.
+  if ((overheating || heatFrac > 0.45) && !world?.fxOff) {
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    const hot = overheating ? 0.55 + Math.sin(rig.t * 14) * 0.15 : (heatFrac - 0.45) * 0.5;
+    const hotGrad = ctx.createRadialGradient(0, 0, 0, 0, 0, Math.min(w, h) * 0.34);
+    hotGrad.addColorStop(0, `rgba(255, 255, 224, ${clamp(hot, 0, 0.85).toFixed(3)})`);
+    hotGrad.addColorStop(0.55, `rgba(251, 146, 60, ${(hot * 0.55).toFixed(3)})`);
+    hotGrad.addColorStop(1, 'rgba(234, 88, 12, 0)');
+    ctx.fillStyle = hotGrad;
+    ctx.beginPath();
+    ctx.arc(0, 0, Math.min(w, h) * 0.34, 0, TAU);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  flashOverlayDims(ctx, spriteName, w, h, 0, opts.flash ?? 0);
+  ctx.restore();
+  return true;
+}
+
+function drawBossAbyssMother(ctx, world, e, rig, img, spriteName, size, dt, hit, opts) {
+  const { w, h } = aspectDims(img, size);
+  const summoning = e.action === 'summon';
+  const pushing = e.action === 'push-wave';
+  const ringing = e.action === 'tentacle-ring' || e.action === 'tentacle-ring-warn';
+  const recovering = e.action === 'recover';
+
+  // Peristaltic brood-sac contraction cycle.
+  const pulseRate = summoning ? 5.0 : pushing ? 4.2 : ringing ? 3.2 : 1.85;
+  const bellTarget = Math.sin(rig.t * pulseRate + rig.phase) * (summoning || pushing ? 1.0 : 0.55)
+    + (summoning ? 0.35 : 0);
+  const bell = rig.bell.step(bellTarget, dt);
+
+  // Spawn orifice dilation spring (widens markedly on summon / push-wave).
+  const orificeTarget = summoning ? 1.38
+    : pushing ? 1.28
+    : ringing ? 1.18
+    : recovering ? 0.90
+    : 1.0 + Math.sin(rig.t * 2.4 + rig.phase) * 0.05;
+  const orificeScale = rig.open.step(orificeTarget, dt);
+
+  // World-space bioluminescent trailing abyssal tendrils.
+  if (!rig.chains || rig.chainsKind !== 'abyss-mother') {
+    rig.chainsKind = 'abyss-mother';
+    rig.chains = Array.from({ length: 6 }, (_, i) => {
+      const off = (i - 2.5) / 2.5;
+      const ax = e.x + off * w * 0.28;
+      const ay = e.y + h * 0.14;
+      const c = new Chain(ax, ay, 8, size * 0.088);
+      c.reset(ax, ay, off * 0.35, 1);
+      return c;
+    });
+  }
+  const abyssLayers = [
+    [1.0, 'rgba(13, 94, 118, 0.50)'],
+    [0.54, 'rgba(45, 212, 191, 0.72)'],
+    [0.22, 'rgba(165, 243, 252, 0.85)'],
+  ];
+  rig.chains.forEach((chain, i) => {
+    const off = (i - 2.5) / 2.5;
+    const ax = e.x + off * w * (0.28 + bell * 0.04);
+    const ay = e.y + h * 0.14;
+    const flare = (pushing || ringing) ? 34 : 14;
+    chain.step(ax, ay, dt, 0.85, 22, rig.t, i * 1.6 + rig.phase, 2.4 + (i % 3) * 0.6,
+      off * flare, 18 + (pushing ? 20 : 0));
+    drawTaperedTentacle(ctx, chain.nodes, size * 0.026, abyssLayers);
+  });
+
+  ctx.save();
+  ctx.translate(e.x, e.y);
+  applyHitTransform(ctx, hit, rig.hitAngle, size);
+
+  // 1. Lower painted ribbon tentacles swaying beneath the sac (3 independent strips).
+  for (let i = 0; i < 3; i++) {
+    const sx = i * 0.33;
+    const sw = i === 2 ? 0.34 : 0.33;
+    const off = i - 1;
+    const sway = Math.sin(rig.t * (pushing ? 4.8 : 2.3) + i * 1.7 + rig.phase) * (pushing ? 0.14 : 0.075);
+    ctx.save();
+    ctx.translate(off * w * 0.28, h * 0.16);
+    ctx.rotate(sway + off * bell * 0.05);
+    crop(ctx, img, sx, 0.56, sw, 0.44, 0, h * 0.12, w * sw * 1.04, h * 0.44);
+    ctx.restore();
+  }
+
+  // 2. Translucent pulsing brood sac (volume-conserving jelly breathing, exact aspect ratio).
+  const sacScaleX = 1 + bell * 0.10;
+  const sacScaleY = 1 - bell * 0.085;
+  ctx.save();
+  ctx.scale(sacScaleX, sacScaleY);
+  crop(ctx, img, 0.0, 0.0, 1.0, 0.72, 0, -h * 0.14, w, h * 0.72);
+
+  // Internal bioluminescent brood-egg pulses inside the sac.
+  if (!world?.fxOff) {
+    const eggNodes = [
+      [-0.17, 0.02], [0.16, 0.03], [-0.07, 0.12], [0.09, 0.11], [0.0, -0.02],
+    ];
+    for (let i = 0; i < eggNodes.length; i++) {
+      const [ex, ey] = eggNodes[i];
+      const ep = 0.5 + 0.5 * Math.sin(rig.t * (summoning ? 8.5 : 3.2) + i * 1.35 + rig.phase);
+      const er = size * (0.042 + ep * 0.022);
+      const eg = ctx.createRadialGradient(ex * w, ey * h, 0, ex * w, ey * h, er);
+      eg.addColorStop(0, `rgba(165, 243, 252, ${(summoning ? 0.55 : 0.26) * ep})`);
+      eg.addColorStop(0.55, `rgba(192, 132, 252, ${(summoning ? 0.34 : 0.14) * ep})`);
+      eg.addColorStop(1, 'rgba(45, 212, 191, 0)');
+      ctx.fillStyle = eg;
+      ctx.beginPath();
+      ctx.arc(ex * w, ey * h, er, 0, TAU);
+      ctx.fill();
+    }
+  }
+  ctx.restore();
+
+  // 3. Spawn orifice / brood maw (at ~0.44, 0.31 in source sprite): dilates & glows when spawning.
+  const ox = -0.055 * w;
+  const oy = -0.185 * h;
+  if (summoning || pushing || ringing) {
+    const glowR = Math.min(w, h) * 0.20 * orificeScale;
+    const og = ctx.createRadialGradient(ox, oy, glowR * 0.12, ox, oy, glowR);
+    og.addColorStop(0, 'rgba(207, 250, 254, 0.85)');
+    og.addColorStop(0.45, 'rgba(45, 212, 191, 0.55)');
+    og.addColorStop(1, 'rgba(45, 212, 191, 0)');
+    ctx.fillStyle = og;
+    ctx.beginPath();
+    ctx.arc(ox, oy, glowR, 0, TAU);
+    ctx.fill();
+  }
+  const mawRot = Math.sin(rig.t * (summoning ? 5.2 : 1.9) + rig.phase) * (summoning ? 0.14 : 0.05);
+  circleCropAspect(ctx, img, w, h, 0.22, ox, oy, orificeScale, mawRot, ox, oy);
+
+  flashOverlayDims(ctx, spriteName, w, h, 0, opts.flash ?? 0);
+  ctx.restore();
+  return true;
+}
+
+function drawBossFinalBloom(ctx, world, e, rig, img, spriteName, size, dt, hit, opts) {
+  const { w, h } = aspectDims(img, size);
+  const hpFrac = e.maxHp ? e.hp / e.maxHp : 1;
+  const phase = e.phase || (hpFrac > 0.66 ? 1 : hpFrac > 0.33 ? 2 : 3);
+  const pulling = e.action === 'gravity-pull';
+  const barraging = e.action === 'petal-barrage';
+  const breathing = e.action === 'bloom-breath';
+
+  const openTarget = pulling ? 0.18
+    : breathing ? 0.92
+    : barraging ? 0.78
+    : 0.35 + (phase - 1) * 0.26 + Math.sin(rig.t * 1.15 + rig.phase) * 0.07;
+  const open = rig.open.step(openTarget, dt);
+
+  // Tendril chains in world space so they trail organically behind the bloom.
+  if (!rig.chains || rig.chainsKind !== 'final-bloom') {
+    rig.chainsKind = 'final-bloom';
     rig.chains = Array.from({ length: 8 }, (_, i) => {
       const a = (i / 8) * TAU;
       const c = new Chain(e.x + Math.cos(a) * size * 0.3, e.y + Math.sin(a) * size * 0.3, 7, size * 0.085);
@@ -1817,27 +2253,48 @@ export function drawRiggedBoss(ctx, world, e, dt, opts = {}) {
   ctx.save();
   ctx.translate(e.x, e.y);
   applyHitTransform(ctx, hit, rig.hitAngle, size);
+
+  const outerSpeed = barraging ? 0.52 : (phase === 3 ? 0.30 : 0.14);
   for (let i = 0; i < 10; i++) {
     const a = (i / 10) * TAU;
     const wave = Math.sin(rig.t * 1.6 + i * 0.8 + rig.phase) * 0.045;
-    sector(ctx, img, size, a - TAU / 20 - 0.02, a + TAU / 20 + 0.02, 0.48, 1.02,
-      rig.t * (phase === 2 ? 0.3 : 0.14) + rig.phase + wave, (open - 0.35) * size * 0.12);
+    sectorAspect(ctx, img, w, h, a - TAU / 20 - 0.02, a + TAU / 20 + 0.02, 0.48, 1.03,
+      rig.t * outerSpeed + rig.phase + wave, (open - 0.35) * size * 0.12);
   }
   for (let i = 0; i < 7; i++) {
     const a = (i / 7) * TAU;
-    sector(ctx, img, size * 0.92, a - TAU / 14 - 0.02, a + TAU / 14 + 0.02, 0.24, 0.58,
-      -rig.t * 0.42 - rig.phase + Math.sin(rig.t * 2.2 + i + rig.phase) * 0.055, (open - 0.35) * size * 0.06);
+    sectorAspect(ctx, img, w * 0.92, h * 0.92, a - TAU / 14 - 0.02, a + TAU / 14 + 0.02, 0.24, 0.58,
+      -rig.t * (barraging ? 0.65 : 0.42) - rig.phase + Math.sin(rig.t * 2.2 + i + rig.phase) * 0.055,
+      (open - 0.35) * size * 0.06);
   }
   const look = world && world.player
     ? Math.atan2(world.player.y - e.y, world.player.x - e.x) : 0;
   const bossAttacking = (e.fireTimer !== undefined && e.fireTimer < 0.5)
     || e.telegraph > 0
-    || ['pupil-lock', 'charge-telegraph', 'petal-warn', 'gravity-warn', 'tentacle-sweep-warn', 'rift-cast'].includes(e.action);
+    || ['petal-warn', 'gravity-warn', 'rift-cast'].includes(e.action);
   const dilate = bossAttacking ? 1.22 : 1;
-  circleCrop(ctx, img, size, 0.25,
+  circleCropAspect(ctx, img, w, h, 0.25,
     Math.cos(look) * size * 0.04, Math.sin(look) * size * 0.04,
     dilate, rig.t * 0.1);
-  flashOverlay(ctx, BOSS_SPRITES[e.bossKind] || 'boss', size, 0, opts.flash ?? 0);
+  flashOverlayDims(ctx, spriteName, w, h, 0, opts.flash ?? 0);
   ctx.restore();
   return true;
+}
+
+export function drawRiggedBoss(ctx, world, e, dt, opts = {}) {
+  const kind = e.bossKind || 'final-bloom';
+  const spriteName = BOSS_SPRITES[kind] || 'boss';
+  const img = sprite(spriteName) || sprite('boss');
+  if (!img) return false;
+  const resolvedName = sprite(spriteName) ? spriteName : 'boss';
+  const rig = rigState(e);
+  rig.t += dt * rig.freqMul;
+  trackVelocity(rig, e, dt);
+  const hit = stepHit(rig, e, dt, opts);
+  const size = e.radius * 2 * 2.7;
+
+  if (kind === 'void-eye') return drawBossVoidEye(ctx, world, e, rig, img, resolvedName, size, dt, hit, opts);
+  if (kind === 'magma-beast') return drawBossMagmaBeast(ctx, world, e, rig, img, resolvedName, size, dt, hit, opts);
+  if (kind === 'abyss-mother') return drawBossAbyssMother(ctx, world, e, rig, img, resolvedName, size, dt, hit, opts);
+  return drawBossFinalBloom(ctx, world, e, rig, img, resolvedName, size, dt, hit, opts);
 }

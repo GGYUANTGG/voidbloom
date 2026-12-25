@@ -3,10 +3,10 @@
 // with multi-phase state machines, entrance telegraphs, output windows, and
 // global cooldown gating so high-danger attacks never stack unfairly.
 
-import { rng } from './random.js?v=20261225p';
-import { sound } from './audio.js?v=20261225p';
-import { biomeIndexForWave, BOSS_BY_BIOME, BOSS_BY_WAVE } from './config.js?v=20261225p';
-import { damagePlayer } from './player.js?v=20261225p';
+import { rng } from './random.js?v=20261225q';
+import { sound } from './audio.js?v=20261225q';
+import { biomeIndexForWave, BOSS_BY_BIOME, BOSS_BY_WAVE } from './config.js?v=20261225q';
+import { damagePlayer } from './player.js?v=20261225q';
 
 export const BOSS_SPECS = {
   'void-eye': {
@@ -1108,7 +1108,8 @@ function updateBoss(world, boss, dt) {
 
   if (nextPhase > (boss.phase || 1)) {
     boss.phase = nextPhase;
-    sound.bossRoar();
+    if (typeof sound.bossPhase === 'function') sound.bossPhase(nextPhase, boss.bossKind);
+    else sound.bossRoar(boss.bossKind);
     world.shake = Math.min(14, (world.shake || 0) + 6);
     world.addFloater?.(boss.x, boss.y - boss.radius - 24, `PHASE ${nextPhase}!`, '#f0abfc');
     // Reset active high-danger action cleanly on phase shift so transitions feel fair.
@@ -1161,7 +1162,7 @@ export function damageEnemy(world, enemy, amount, angle, knockback = 130) {
   if (world?.stats) world.stats.damageDealt += dealt;
   enemy.flash = 1;
   enemy.hitAngle = angle;
-  sound.hitMaterial?.(enemy.isBoss ? 'boss' : enemy.kind);
+  sound.hitMaterial?.(enemy.isBoss ? (enemy.bossKind || 'boss') : enemy.kind);
   if (!enemy.isBoss) {
     enemy.knockX += Math.cos(angle) * knockback;
     enemy.knockY += Math.sin(angle) * knockback;

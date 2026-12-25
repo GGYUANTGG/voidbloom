@@ -2,9 +2,75 @@
 // router. Keys are stored by code (KeyW, ArrowUp, ...) so layout never matters,
 // and every press is also queued once so menus can react to a tap, not a hold.
 
-import { getSettings } from './settings.js?v=20261225p';
+import { getSettings } from './settings.js?v=20261225q';
 
 export const GAMEPAD_DEADZONE = 0.18;
+
+const LOGICAL_W = 1280;
+const LOGICAL_H = 720;
+
+/**
+ * Compute non-overlapping logical-space coordinates for fixed twin sticks
+ * and touch action buttons (Dash, Bloom/Overload) across all stickRadius
+ * settings (45..90) and both handedness modes.
+ */
+export function computeTouchLayout(settings = {}) {
+  const stickR = Math.max(40, Math.min(100, Number(settings.stickRadius) || 60));
+  const leftHanded = Boolean(settings.leftHanded);
+  const anchorInsetX = Math.max(114, stickR + 30);
+  const anchorInsetY = Math.max(118, stickR + 30);
+
+  const leftStick = { x: anchorInsetX, y: LOGICAL_H - anchorInsetY, r: stickR };
+  const rightStick = { x: LOGICAL_W - anchorInsetX, y: LOGICAL_H - anchorInsetY, r: stickR };
+  const aimAnchor = leftHanded ? leftStick : rightStick;
+  const moveAnchor = leftHanded ? rightStick : leftStick;
+  const dir = leftHanded ? -1 : 1; // +1 when aim stick is on the right
+
+  const dashR = 38;
+  const dashHitR = 44;
+  const overloadR = 34;
+  const overloadHitR = 40;
+
+  const clampX = (v) => Math.max(56, Math.min(LOGICAL_W - 56, v));
+  const clampY = (v) => Math.max(132, Math.min(LOGICAL_H - 80, v));
+
+  // Place Dash inward along the natural thumb arc, clear of stick rim + weapon slots.
+  const dashX = clampX(aimAnchor.x - dir * (stickR + dashHitR + 34));
+  const dashY = clampY(aimAnchor.y - 24);
+
+  // Place Bloom (Overload) cleanly above the aim stick, clear of stick rim + HUD top-right buttons.
+  const overloadX = clampX(aimAnchor.x + dir * 24);
+  const overloadY = clampY(aimAnchor.y - (stickR + overloadHitR + 36));
+
+  return {
+    leftStick,
+    rightStick,
+    aimAnchor,
+    moveAnchor,
+    dashX,
+    dashY,
+    dashR,
+    dashHitR,
+    overloadX,
+    overloadY,
+    overloadR,
+    overloadHitR,
+  };
+}
+
+function traceOctagon(ctx, cx, cy, r) {
+  const cut = r * 0.42;
+  ctx.beginPath();
+  ctx.moveTo(cx - cut, cy - r);
+  ctx.lineTo(cx + cut, cy - r);
+  ctx.lineTo(cx + r, cy - cut);
+  ctx.lineTo(cx + r, cy + cut);
+  ctx.lineTo(cx + cut, cy + r);
+  ctx.lineTo(cx - cut, cy + r);
+  ctx.lineTo(cx - r, cy + cut);
+  ctx.lineTo(cx - r, cy - cut);
+  ctx.closePath();
+}
 
 /** Read standard-mapped gamepad state with radial deadzone applied. */
 export function readGamepadState(pad, deadzone = GAMEPAD_DEADZONE) {
@@ -52,7 +118,9 @@ export class Input {
     this.mouseX = 0;
     this.mouseY = 0;
     this.mouseDown = false;
+    this.pointerDown = false;
     this.clicks = [];
+    this.activeTouchButtons = new Map();
     this.gamepadMove = null;
     this.gamepadAim = null;
     this.gamepadFire = false;
@@ -69,7 +137,9 @@ export class Input {
     const resetAll = () => {
       this.keys.clear();
       this.mouseDown = false;
+      this.pointerDown = false;
       this.gamepadFire = false;
+      this.activeTouchButtons.clear();
       for (const stick of [this.touchMove, this.touchAim]) {
         if (stick) { stick.id = null; stick.dx = 0; stick.dy = 0; }
       }
@@ -89,11 +159,15 @@ export class Input {
       this.mouseX = pos.x; this.mouseY = pos.y;
     });
     canvas.addEventListener('mousedown', (event) => {
+      const pos = toLogical(event.clientX, event.clientY);
+      this.mouseX = pos.x; this.mouseY = pos.y;
       this.mouseDown = true;
-      this.clicks.push(toLogical(event.clientX, event.clientY));
+      this.pointerDown = true;
+      this.clicks.push(pos);
     });
     window.addEventListener('mouseup', () => {
       this.mouseDown = false;
+      this.pointerDown = false;
     });
 
     // Touch: twin virtual sticks. The left half of the screen is the move
@@ -105,34 +179,55 @@ export class Input {
     this.lastLeftTap = 0;
     const touchPos = (touch) => {
       const pos = this._toLogical(touch.clientX, touch.clientY);
-      return { x: pos.x, y: pos.y, w: 1280 };
+      return { x: pos.x, y: pos.y, w: LOGICAL_W };
     };
-    const touchBtnLayout = (rect, s) => {
-      const dashX = s.leftHanded ? 66 : 1280 - 66;
-      const dashY = 720 - 196;
-      const overloadX = dashX;
-      const overloadY = 720 - 296;
-      return { dashX, dashY, overloadX, overloadY };
-    };
+    const touchBtnLayout = (_rect, s) => computeTouchLayout(s);
     this._touchBtnLayout = touchBtnLayout;
 
     canvas.addEventListener('touchstart', (event) => {
       event.preventDefault();
+      const s = getSettings();
+      const rect = canvas.getBoundingClientRect();
+      const layout = touchBtnLayout(rect, s);
       for (const touch of event.changedTouches) {
         const { x, y, w } = touchPos(touch);
         this.touchUsed = true;
-        const s = getSettings();
-        const rect = canvas.getBoundingClientRect();
-        const { dashX, dashY, overloadX, overloadY } = touchBtnLayout(rect, s);
-        if (this.playing && Math.hypot(x - overloadX, y - overloadY) < 42) {
-          this.pressed.add('KeyQ');
-          continue;
+
+        // Non-playing states (menus, upgrade draft, settings): track pointer for
+        // touch press/focus feedback and synthesize taps cleanly on release.
+        if (!this.playing) {
+          this.mouseX = x;
+          this.mouseY = y;
+          this.pointerDown = true;
         }
-        if (this.playing && Math.hypot(x - dashX, y - dashY) < 46) {
-          this.pressed.add('Space');
-          continue;
+
+        // Priority 1: dedicated gameplay action buttons (disjoint from fixed sticks).
+        if (this.playing) {
+          const dOverload = Math.hypot(x - layout.overloadX, y - layout.overloadY);
+          const dDash = Math.hypot(x - layout.dashX, y - layout.dashY);
+          if (dOverload <= layout.overloadHitR && dOverload <= dDash) {
+            this.activeTouchButtons.set(touch.identifier, 'overload');
+            this.pressed.add('KeyQ');
+            continue;
+          }
+          if (dDash <= layout.dashHitR) {
+            this.activeTouchButtons.set(touch.identifier, 'dash');
+            this.pressed.add('Space');
+            continue;
+          }
         }
-        const moveSide = s.leftHanded ? x >= w / 2 : x < w / 2;
+
+        // Priority 2: fixed-stick anchor hit-test takes precedence inside anchor zone,
+        // otherwise route by screen half.
+        let moveSide = s.leftHanded ? x >= w / 2 : x < w / 2;
+        if (s.fixedSticks && this.playing) {
+          const dMove = Math.hypot(x - layout.moveAnchor.x, y - layout.moveAnchor.y);
+          const dAim = Math.hypot(x - layout.aimAnchor.x, y - layout.aimAnchor.y);
+          const captureR = layout.moveAnchor.r + 24;
+          if (dMove <= captureR && dMove <= dAim) moveSide = true;
+          else if (dAim <= captureR) moveSide = false;
+        }
+
         const stick = moveSide
           ? (this.touchMove.id === null ? this.touchMove : null)
           : (this.touchAim.id === null ? this.touchAim : null);
@@ -144,9 +239,9 @@ export class Input {
         }
         stick.id = touch.identifier;
         if (s.fixedSticks) {
-          const left = (stick === this.touchMove) !== s.leftHanded;
-          stick.ox = left ? 105 : 1280 - 105;
-          stick.oy = 720 - 105;
+          const anchor = stick === this.touchMove ? layout.moveAnchor : layout.aimAnchor;
+          stick.ox = anchor.x;
+          stick.oy = anchor.y;
           // Relative capture: deflection starts at zero and follows the
           // drag from the touch point, so grabbing a fixed stick never
           // jumps the character.
@@ -162,6 +257,11 @@ export class Input {
       event.preventDefault();
       for (const touch of event.changedTouches) {
         const { x, y } = touchPos(touch);
+        if (!this.playing) {
+          this.mouseX = x;
+          this.mouseY = y;
+        }
+        if (this.activeTouchButtons.has(touch.identifier)) continue;
         for (const stick of [this.touchMove, this.touchAim]) {
           if (stick.id === touch.identifier) {
             stick.dx = x - (stick.gx ?? stick.ox);
@@ -175,17 +275,22 @@ export class Input {
     const releaseTouch = (event) => {
       event.preventDefault();
       for (const touch of event.changedTouches) {
+        if (this.activeTouchButtons.has(touch.identifier)) {
+          this.activeTouchButtons.delete(touch.identifier);
+          continue;
+        }
         const { x, y } = touchPos(touch);
         for (const stick of [this.touchMove, this.touchAim]) {
           if (stick.id === touch.identifier) {
-            const quick = performance.now() - stick.t0 < 260;
-            const still = Math.hypot(x - stick.sx, y - stick.sy) < 14;
+            const quick = performance.now() - stick.t0 < 280;
+            const still = Math.hypot(x - stick.sx, y - stick.sy) < 18;
             if (quick && still) this.clicks.push({ x, y });
             stick.id = null; stick.dx = 0; stick.dy = 0;
           }
         }
       }
       if (this.touchAim.id === null) this.mouseDown = false;
+      if (event.touches.length === 0) this.pointerDown = false;
     };
     canvas.addEventListener('touchend', releaseTouch, { passive: false });
     canvas.addEventListener('touchcancel', releaseTouch, { passive: false });
@@ -252,27 +357,65 @@ export class Input {
     const s = getSettings();
     const rect = this.canvas.getBoundingClientRect();
     if (this.touchUsed) {
-      const { dashX, dashY, overloadX, overloadY } = this._touchBtnLayout(rect, s);
+      const layout = this._touchBtnLayout(rect, s);
+      const { dashX, dashY, dashR, overloadX, overloadY, overloadR, leftStick, rightStick } = layout;
+      let dashHeld = false;
+      let overloadHeld = false;
+      for (const kind of this.activeTouchButtons.values()) {
+        if (kind === 'dash') dashHeld = true;
+        if (kind === 'overload') overloadHeld = true;
+      }
       ctx.save();
-      ctx.beginPath(); ctx.arc(dashX, dashY, 40, 0, Math.PI * 2);
-      ctx.fillStyle = `rgba(125, 211, 252, ${s.stickOpacity * 0.7})`; ctx.fill();
-      ctx.strokeStyle = 'rgba(186, 230, 253, 0.8)'; ctx.lineWidth = 2; ctx.stroke();
-      ctx.fillStyle = '#e0f2fe'; ctx.font = '700 14px system-ui';
+
+      // Chamfered crystal Dash button
+      const dr = dashHeld ? dashR * 0.93 : dashR;
+      traceOctagon(ctx, dashX, dashY, dr);
+      ctx.fillStyle = dashHeld
+        ? `rgba(125, 211, 252, ${Math.min(0.95, s.stickOpacity * 0.95)})`
+        : `rgba(14, 34, 58, ${Math.min(0.88, s.stickOpacity * 0.85)})`;
+      ctx.fill();
+      ctx.strokeStyle = dashHeld ? '#ffffff' : 'rgba(125, 211, 252, 0.88)';
+      ctx.lineWidth = dashHeld ? 2.6 : 1.8;
+      ctx.stroke();
+      traceOctagon(ctx, dashX, dashY, dr - 5);
+      ctx.strokeStyle = 'rgba(186, 230, 253, 0.32)';
+      ctx.lineWidth = 1;
+      ctx.stroke();
+      ctx.fillStyle = dashHeld ? '#071525' : '#e0f2fe';
+      ctx.font = '800 13px system-ui, sans-serif';
       ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-      ctx.fillText(s.language === 'en' ? 'Dash' : '冲刺', dashX, dashY);
-      ctx.beginPath(); ctx.arc(overloadX, overloadY, 36, 0, Math.PI * 2);
-      ctx.fillStyle = `rgba(192, 132, 252, ${s.stickOpacity * 0.7})`; ctx.fill();
-      ctx.strokeStyle = 'rgba(233, 213, 255, 0.8)'; ctx.stroke();
-      ctx.fillStyle = '#faf5ff';
-      ctx.fillText(s.language === 'en' ? 'Bloom' : '绽放', overloadX, overloadY);
+      ctx.fillText(s.language === 'en' ? 'DASH' : '冲刺', dashX, dashY);
+
+      // Chamfered crystal Bloom (Overload) button
+      const or = overloadHeld ? overloadR * 0.93 : overloadR;
+      traceOctagon(ctx, overloadX, overloadY, or);
+      ctx.fillStyle = overloadHeld
+        ? `rgba(216, 180, 254, ${Math.min(0.95, s.stickOpacity * 0.95)})`
+        : `rgba(34, 16, 58, ${Math.min(0.88, s.stickOpacity * 0.85)})`;
+      ctx.fill();
+      ctx.strokeStyle = overloadHeld ? '#fef08a' : 'rgba(216, 180, 254, 0.88)';
+      ctx.lineWidth = overloadHeld ? 2.6 : 1.8;
+      ctx.stroke();
+      traceOctagon(ctx, overloadX, overloadY, or - 5);
+      ctx.strokeStyle = 'rgba(233, 213, 255, 0.32)';
+      ctx.lineWidth = 1;
+      ctx.stroke();
+      ctx.fillStyle = overloadHeld ? '#140826' : '#faf5ff';
+      ctx.font = '800 12.5px system-ui, sans-serif';
+      ctx.fillText(s.language === 'en' ? 'BLOOM' : '绽放', overloadX, overloadY);
+
       if (s.fixedSticks) {
-        // Always show faint fixed-stick anchors so players know where to rest thumbs.
-        for (const anchorX of [105, 1280 - 105]) {
+        // Always show faint fixed-stick anchors at exact layout positions so players know where to rest thumbs.
+        for (const anchor of [leftStick, rightStick]) {
           ctx.beginPath();
-          ctx.arc(anchorX, 720 - 105, s.stickRadius, 0, Math.PI * 2);
-          ctx.strokeStyle = `rgba(167, 139, 250, ${s.stickOpacity * 0.35})`;
-          ctx.lineWidth = 1.5;
+          ctx.arc(anchor.x, anchor.y, anchor.r, 0, Math.PI * 2);
+          ctx.strokeStyle = `rgba(167, 139, 250, ${s.stickOpacity * 0.38})`;
+          ctx.lineWidth = 1.6;
           ctx.stroke();
+          ctx.beginPath();
+          ctx.arc(anchor.x, anchor.y, 5, 0, Math.PI * 2);
+          ctx.fillStyle = `rgba(196, 181, 253, ${s.stickOpacity * 0.3})`;
+          ctx.fill();
         }
       }
       ctx.restore();

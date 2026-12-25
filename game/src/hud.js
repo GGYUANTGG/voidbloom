@@ -2,12 +2,12 @@
 // the dash cooldown, carried weapons and the wave banner. Drawn on canvas so
 // screenshots show the full game, chrome and all.
 
-import { WEAPONS } from './weapons.js?v=20261225p';
-import { biomeForWave } from './config.js?v=20261225p';
-import { ICON_COLOR, drawIcon, traceCutRect, traceCutDiamond } from './icons.js?v=20261225p';
-import { SCHOOLS } from './builds.js?v=20261225p';
-import { TUTORIAL_STEPS, currentTutorialStep } from './tutorial.js?v=20261225p';
-import { getSettings } from './settings.js?v=20261225p';
+import { WEAPONS } from './weapons.js?v=20261225q';
+import { biomeForWave } from './config.js?v=20261225q';
+import { ICON_COLOR, drawIcon, traceCutRect, traceCutDiamond } from './icons.js?v=20261225q';
+import { SCHOOLS } from './builds.js?v=20261225q';
+import { TUTORIAL_STEPS, currentTutorialStep } from './tutorial.js?v=20261225q';
+import { getSettings } from './settings.js?v=20261225q';
 
 // Angled crystal-frame bar: slanted ends, dark glass track, gradient fill
 // with segment ticks, bright leading edge. No plain rectangles.
