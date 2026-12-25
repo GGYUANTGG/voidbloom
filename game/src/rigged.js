@@ -3,9 +3,9 @@
 // and counter-rotate on their own pivots, jellyfish tentacles are smooth tapered
 // verlet splines tucked under a feathered bell, armor plates hinge and breathe.
 // Whole-image translation/rotation only places the rig; it is not the motion.
-import { sprite, spriteWhite } from './painted.js?v=20261225x';
-import { getSettings } from './settings.js?v=20261225x';
-import { evolutionStage, dominantSchool, SCHOOLS } from './builds.js?v=20261225x';
+import { sprite, spriteWhite } from './painted.js?v=20261225y';
+import { getSettings } from './settings.js?v=20261225y';
+import { evolutionStage, dominantSchool, SCHOOLS } from './builds.js?v=20261225y';
 
 const TAU = Math.PI * 2;
 export const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -516,6 +516,25 @@ function fillUnitRadial(ctx, grad, r, alpha = 1) {
 }
 
 // ---------- Drawing primitives ----------
+// Wedge bounding box in local coords: sample both arcs so the box fully
+// contains the annulus sector (pad 2px). Drawing only this sub-rect of the
+// sprite cuts sector fill-rate ~4-8x vs rasterising the full square under
+// a clip; the clip path itself is unchanged, so seams cannot open.
+function wedgeBox(a0, a1, rIn, rOut) {
+  let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+  const steps = 16;
+  for (let i = 0; i <= steps; i++) {
+    const a = a0 + (a1 - a0) * (i / steps);
+    const c = Math.cos(a), s = Math.sin(a);
+    for (const r of [rIn, rOut]) {
+      const x = c * r, y = s * r;
+      if (x < minX) minX = x; if (x > maxX) maxX = x;
+      if (y < minY) minY = y; if (y > maxY) maxY = y;
+    }
+  }
+  return { x: minX - 2, y: minY - 2, w: maxX - minX + 4, h: maxY - minY + 4 };
+}
+
 function sector(ctx, img, size, a0, a1, r0, r1, rot, push = 0) {
   const half = size / 2;
   ctx.save();
@@ -526,7 +545,20 @@ function sector(ctx, img, size, a0, a1, r0, r1, rot, push = 0) {
   ctx.arc(0, 0, half * r0, a1, a0, true);
   ctx.closePath();
   ctx.clip();
-  ctx.drawImage(img, -half, -half, size, size);
+  const nw = img.naturalWidth || img.width, nh = img.naturalHeight || img.height;
+  if (nw && nh) {
+    const b = wedgeBox(a0, a1, half * r0, half * r1);
+    const sx = Math.max(0, (b.x + half) / size * nw);
+    const sy = Math.max(0, (b.y + half) / size * nh);
+    const sw = Math.min(nw - sx, b.w / size * nw);
+    const sh = Math.min(nh - sy, b.h / size * nh);
+    if (sw > 0 && sh > 0) {
+      ctx.drawImage(img, sx, sy, sw, sh,
+        -half + sx / nw * size, -half + sy / nh * size, sw / nw * size, sh / nh * size);
+    }
+  } else {
+    ctx.drawImage(img, -half, -half, size, size);
+  }
   ctx.restore();
 }
 
@@ -572,7 +604,20 @@ function sectorAspect(ctx, img, w, h, a0, a1, r0, r1, rot, push = 0) {
   ctx.arc(0, 0, maxR * r0, a1, a0, true);
   ctx.closePath();
   ctx.clip();
-  ctx.drawImage(img, -w * 0.5, -h * 0.5, w, h);
+  const nw = img.naturalWidth || img.width, nh = img.naturalHeight || img.height;
+  if (nw && nh) {
+    const b = wedgeBox(a0, a1, maxR * r0, maxR * r1);
+    const sx = Math.max(0, (b.x + w * 0.5) / w * nw);
+    const sy = Math.max(0, (b.y + h * 0.5) / h * nh);
+    const sw = Math.min(nw - sx, b.w / w * nw);
+    const sh = Math.min(nh - sy, b.h / h * nh);
+    if (sw > 0 && sh > 0) {
+      ctx.drawImage(img, sx, sy, sw, sh,
+        -w * 0.5 + sx / nw * w, -h * 0.5 + sy / nh * h, sw / nw * w, sh / nh * h);
+    }
+  } else {
+    ctx.drawImage(img, -w * 0.5, -h * 0.5, w, h);
+  }
   ctx.restore();
 }
 
@@ -807,7 +852,7 @@ export function rigState(entity) {
       lagX: 0, lagY: 0,
       lagSpringX: new Spring(0, 46, 4.9),
       lagSpringY: new Spring(0, 46, 4.9),
-      heading: 0, angVel: 0,
+      heading: 0, angVel: 0, accelStretch: 0,
       open: new Spring(0.5, 72, 8.5),
       corePulse: new Spring(1, 125, 11),
       petalRecoil: Array.from({ length: 8 }, () => ({ val: 0, snap: 0, dir: 1 })),
@@ -867,6 +912,13 @@ function trackVelocity(rig, e, dt) {
     rig.heading = angLerp(rig.heading, Math.atan2(rig.vy, rig.vx), 1 - Math.exp(-sdt * 7.5));
   }
   rig.angVel = lerp(rig.angVel, angDiff(prevHeading, rig.heading) / sdt, 0.35);
+  // Acceleration stretch: body elongates along heading when speeding up,
+  // compresses when braking. Smoothed + clamped so it reads as flesh
+  // inertia, not rubber. Pure geometry: visible fx-off on grey.
+  const accel = (speed - rig.prevSpeed) / sdt;
+  const stretchTarget = clamp(accel / 2600, -0.10, 0.13);
+  rig.accelStretch = lerp(rig.accelStretch || 0, stretchTarget, 1 - Math.exp(-sdt * 14));
+  if (Math.abs(rig.accelStretch) < 0.0015) rig.accelStretch = 0;
   return speed;
 }
 
@@ -964,6 +1016,7 @@ export function drawRiggedPlayer(ctx, world, p, dt, opts = {}) {
   // Asymmetric recoil (fast-out ~45ms, slow-return ~280ms) on shot.
   if (opts.fired) {
     rig.recoilSnap = 0.048;
+    rig.recoilGain = Math.min(1.3, 0.85 + 0.15 * (opts.firedCount || 1));
     rig.recoilDirX = Math.cos(aim);
     rig.recoilDirY = Math.sin(aim);
     rig.corePulse.kick(-2.4);
@@ -987,7 +1040,7 @@ export function drawRiggedPlayer(ctx, world, p, dt, opts = {}) {
   if (dt > 0) {
     if (rig.recoilSnap > 0) {
       rig.recoilSnap = Math.max(0, rig.recoilSnap - dt);
-      rig.recoilVal = lerp(rig.recoilVal, 1.0, 1 - Math.exp(-dt * 58));
+      rig.recoilVal = lerp(rig.recoilVal, rig.recoilGain || 1.0, 1 - Math.exp(-dt * 58));
     } else {
       rig.recoilVal *= Math.exp(-dt * 6.8);
       if (rig.recoilVal < 0.002) rig.recoilVal = 0;
@@ -1059,10 +1112,15 @@ export function drawRiggedPlayer(ctx, world, p, dt, opts = {}) {
     ctx.rotate(-aim);
   }
 
-  // Movement lean.
+  // Movement lean + acceleration stretch along heading axis.
   const tilt = clamp(speed / 850, 0, 0.22);
   ctx.rotate(Math.sin(rig.heading) * tilt * 0.38);
   ctx.scale(1 + Math.cos(rig.heading) * tilt * 0.22, 1 - Math.cos(rig.heading) * tilt * 0.12);
+  if (rig.accelStretch) {
+    ctx.rotate(rig.heading);
+    ctx.scale(1 + rig.accelStretch, 1 - rig.accelStretch * 0.55);
+    ctx.rotate(-rig.heading);
+  }
 
   // Clamped shared lag: inner flower, ring and core ride nearly the same
   // offset as the outer petals so a hard stop cannot slide the inner flower

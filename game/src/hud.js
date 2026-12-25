@@ -2,13 +2,14 @@
 // the dash cooldown, carried weapons and the wave banner. Drawn on canvas so
 // screenshots show the full game, chrome and all.
 
-import { WEAPONS } from './weapons.js?v=20261225x';
-import { biomeForWave } from './config.js?v=20261225x';
-import { ICON_COLOR, drawIcon, traceCutRect, traceCutDiamond } from './icons.js?v=20261225x';
-import { SCHOOLS } from './builds.js?v=20261225x';
-import { TUTORIAL_STEPS, currentTutorialStep, wrapTutorialText } from './tutorial.js?v=20261225x';
-import { getSettings } from './settings.js?v=20261225x';
-import { L } from './i18n.js?v=20261225x';
+import { WEAPONS } from './weapons.js?v=20261225y';
+import { biomeForWave } from './config.js?v=20261225y';
+import { ICON_COLOR, drawIcon, traceCutRect, traceCutDiamond } from './icons.js?v=20261225y';
+import { SCHOOLS } from './builds.js?v=20261225y';
+import { TUTORIAL_STEPS, currentTutorialStep, wrapTutorialText } from './tutorial.js?v=20261225y';
+import { getSettings } from './settings.js?v=20261225y';
+import { computeTouchLayout } from './input.js?v=20261225y';
+import { L } from './i18n.js?v=20261225y';
 
 // Angled crystal-frame bar: slanted ends, dark glass track, gradient fill
 // with segment ticks, bright leading edge. No plain rectangles.
@@ -234,10 +235,17 @@ export function drawHud(ctx, world) {
   const weapons = [...player.weapons].reverse();
   const slotStep = 50;
   const slotY = height - 52;
+  // Touch: fixed right stick (r up to 90) sits over the bottom-right corner;
+  // slide the weapon row left so slot 0 clears the stick rim at any radius.
+  let slotRight = width - pad - 22;
+  if (world.touchUsed) {
+    const layout = computeTouchLayout(getSettings());
+    slotRight = Math.min(slotRight, layout.rightStick.x - layout.rightStick.r - 36);
+  }
   weapons.forEach((weapon, i) => {
     const spec = WEAPONS[weapon.id];
     const color = spec ? spec.color : ICON_COLOR;
-    const cx = width - pad - 22 - i * slotStep;
+    const cx = slotRight - i * slotStep;
 
     traceCutDiamond(ctx, cx, slotY, 22, 4.5);
     ctx.fillStyle = 'rgba(10,6,26,0.78)';

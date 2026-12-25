@@ -3,10 +3,10 @@
 // with multi-phase state machines, entrance telegraphs, output windows, and
 // global cooldown gating so high-danger attacks never stack unfairly.
 
-import { rng } from './random.js?v=20261225x';
-import { sound } from './audio.js?v=20261225x';
-import { biomeIndexForWave, BOSS_BY_BIOME, BOSS_BY_WAVE } from './config.js?v=20261225x';
-import { damagePlayer } from './player.js?v=20261225x';
+import { rng } from './random.js?v=20261225y';
+import { sound } from './audio.js?v=20261225y';
+import { biomeIndexForWave, BOSS_BY_BIOME, BOSS_BY_WAVE } from './config.js?v=20261225y';
+import { damagePlayer } from './player.js?v=20261225y';
 
 export const BOSS_SPECS = {
   'void-eye': {
@@ -19,7 +19,7 @@ export const BOSS_SPECS = {
   },
   'magma-beast': {
     name: 'Magma Beast',
-    hp: 1600, radius: 56, speed: 44, damage: 24, score: 1300, xp: 34, maxPhases: 2,
+    hp: 1400, radius: 56, speed: 44, damage: 24, score: 1300, xp: 34, maxPhases: 2,
   },
   'final-bloom': {
     name: 'Final Bloom',
@@ -160,7 +160,7 @@ export function spawnBoss(world, forcedKind = null) {
     cd3: 6.2,
     heat: 0,
     sweepDir: 1,
-    damageMult: bossKind === 'magma-beast' ? 0.85 : 1,
+    damageMult: bossKind === 'magma-beast' ? 0.90 : 1, // W8 eff. HP ~1797, below W10 2210
     shieldHp: 0,
     fireTimer: 1.4,
     charging: 0,
@@ -240,7 +240,11 @@ export function updateEnemies(world, dt) {
       const dx = player.x - enemy.x;
       const dy = player.y - enemy.y;
       const distance = Math.hypot(dx, dy) || 1;
-      if (distance < 340) {
+      // Mid-lunge range exit: a dash/brake already committed finishes its
+      // arc even if it carries the darter past the 340px ring; snapping to
+      // idle mid-dash read as a teleport-stop. Charge/recover still reset.
+      const committed = cyc >= 0.5 && cyc < 1.05 && enemy._darterPhase !== 'idle';
+      if (distance < 340 || committed) {
         enemy._darterCycle += dt;
         if (cyc < 0.5) {
           // Charge: aim at player and coil back slightly

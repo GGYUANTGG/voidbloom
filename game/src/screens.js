@@ -2,13 +2,13 @@
 // level-up draft, game over and victory. Each returns its clickable buttons
 // so main.js can route mouse clicks without knowing the layout.
 
-import { ICON_COLOR, drawIcon, traceCutDiamond } from './icons.js?v=20261225x';
-import { getSettings } from './settings.js?v=20261225x';
-import { MODES, ACHIEVEMENTS, CODEX_ENEMIES, getStats } from './meta.js?v=20261225x';
-import { SCHOOLS, EVOLUTION_NAMES, evolutionStage } from './builds.js?v=20261225x';
-import { sprite, spriteWhite } from './painted.js?v=20261225x';
-import { formatBuildSummary } from './world.js?v=20261225x';
-import { L } from './i18n.js?v=20261225x';
+import { ICON_COLOR, drawIcon, traceCutDiamond } from './icons.js?v=20261225y';
+import { getSettings } from './settings.js?v=20261225y';
+import { MODES, ACHIEVEMENTS, CODEX_ENEMIES, getStats } from './meta.js?v=20261225y';
+import { SCHOOLS, EVOLUTION_NAMES, evolutionStage } from './builds.js?v=20261225y';
+import { sprite, spriteWhite } from './painted.js?v=20261225y';
+import { formatBuildSummary } from './world.js?v=20261225y';
+import { L } from './i18n.js?v=20261225y';
 
 // UI language: settings.language switches main-menu/settings/codex chrome.
 // (Ability/enemy names stay bilingual by design.)

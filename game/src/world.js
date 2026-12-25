@@ -2,18 +2,18 @@
 // spawning, kills and their rewards, experience shards, hearts, collisions
 // and the win/lose edges of a run. Rendering and input live elsewhere.
 
-import { RUN, ARENA, STORAGE_KEY, isBossWave, enemyHpScale, biomeForWave, biomeIndexForWave } from './config.js?v=20261225x';
+import { RUN, ARENA, STORAGE_KEY, isBossWave, enemyHpScale, biomeForWave, biomeIndexForWave } from './config.js?v=20261225y';
 export { isBossWave, enemyHpScale, biomeForWave, biomeIndexForWave };
-import { ParticleField } from './particles.js?v=20261225x';
-import { createPlayer, updatePlayer, damagePlayer, playerMagnet } from './player.js?v=20261225x';
-import { spawnEnemy, spawnBoss, updateEnemies, damageEnemy } from './enemies.js?v=20261225x';
-import { updateWeapons, updateBullets, giveWeapon, COMBAT_FEEL } from './weapons.js?v=20261225x';
-import { rng } from './random.js?v=20261225x';
-import { sound } from './audio.js?v=20261225x';
-import { updateBuild, SCHOOLS, FUSIONS, evolutionStage, EVOLUTION_NAMES, healPlayer } from './builds.js?v=20261225x';
-import { recordRun, CODEX_ENEMIES } from './meta.js?v=20261225x';
-import { createTutorialState, updateTutorial } from './tutorial.js?v=20261225x';
-import { L } from './i18n.js?v=20261225x';
+import { ParticleField } from './particles.js?v=20261225y';
+import { createPlayer, updatePlayer, damagePlayer, playerMagnet } from './player.js?v=20261225y';
+import { spawnEnemy, spawnBoss, updateEnemies, damageEnemy } from './enemies.js?v=20261225y';
+import { updateWeapons, updateBullets, giveWeapon, COMBAT_FEEL } from './weapons.js?v=20261225y';
+import { rng } from './random.js?v=20261225y';
+import { sound } from './audio.js?v=20261225y';
+import { updateBuild, SCHOOLS, FUSIONS, evolutionStage, EVOLUTION_NAMES, healPlayer } from './builds.js?v=20261225y';
+import { recordRun, CODEX_ENEMIES } from './meta.js?v=20261225y';
+import { createTutorialState, updateTutorial } from './tutorial.js?v=20261225y';
+import { L } from './i18n.js?v=20261225y';
 
 const ENEMY_NAMES = Object.fromEntries(CODEX_ENEMIES.map(([id, name]) => [id, name]));
 const BOSS_NAMES = {
@@ -714,7 +714,9 @@ export function updateWorld(world, input, dt) {
     }
   }
 
-  world.justFired = false;
+  // justFired is NOT cleared per sim step: at <60fps several steps run
+  // before one draw, and clearing here dropped the recoil impulse before
+  // art.js could consume it. art.js (draw) is the sole consumer.
   updatePlayer(player, input, world, dt);
   updateBuild(world, dt);
   updateWeapons(world, input, dt);

@@ -7,14 +7,14 @@
 // violet-magenta-organic with one accent hue per kind. Backgrounds stay
 // darker and less saturated than anything that can hurt you.
 
-import { sprite, spriteWhite } from './painted.js?v=20261225x';
+import { sprite, spriteWhite } from './painted.js?v=20261225y';
 import {
   drawRiggedPlayer, drawRiggedDrifter, drawRiggedDarter, drawRiggedSpitter,
   drawRiggedWeaver, drawRiggedBrute, drawRiggedBoss,
   drawRiggedRooter, drawRiggedPrism, drawRiggedSiphon, drawRiggedSplitter,
   drawRiggedShieldbearer, drawRiggedHealer, drawRiggedSniper,
-} from './rigged.js?v=20261225x';
-import { getSettings } from './settings.js?v=20261225x';
+} from './rigged.js?v=20261225y';
+import { getSettings } from './settings.js?v=20261225y';
 
 let cachedFrameTime = -1;
 let cachedFrameDt = 1 / 60;
@@ -273,10 +273,10 @@ export function drawPlayerBody(ctx, world) {
     }
     ctx.restore();
     drawRiggedPlayer(ctx, world, p, frameDt(world),
-      { alpha: blink ? 0.78 : 1, firing: world.firing, fired: world.justFired,
+      { alpha: blink ? 0.78 : 1, firing: world.firing, fired: world.justFired, firedCount: world.justFiredCount || 0,
         hit: Boolean(p.hitPending), hitAngle: p.hitAngle });
     p.hitPending = false;
-    world.justFired = false;
+    world.justFired = false; world.justFiredCount = 0;
     drawPetalMuzzleFx(ctx, world, p, 34);
     ctx.save();
     ctx.translate(p.x, p.y);
@@ -896,6 +896,15 @@ function glowSprite(key, stops) {
   for (const [o, col] of stops) grad.addColorStop(o, col);
   g.fillStyle = grad;
   g.fillRect(0, 0, 64, 64);
+  if (key === 'orb') {
+    // Bake the old per-bullet circular clip into the sprite: blitted at
+    // (-0.2r,-0.2r) with radius 1.25r, the clip circle (centre 0, radius r)
+    // maps to sprite centre (37.12,37.12) radius 25.6. Same pixels, no clip.
+    g.globalCompositeOperation = 'destination-in';
+    g.beginPath();
+    g.arc(37.12, 37.12, 25.6, 0, Math.PI * 2);
+    g.fill();
+  }
   glowSprites.set(key, c);
   return c;
 }
@@ -1030,13 +1039,8 @@ export function drawBolt(ctx, bullet, friendly, time = 0) {
   ctx.arc(0, 0, r * 1.15, 0, TAU);
   ctx.fill();
 
-  // Saturated magenta orb body
-  ctx.save();
-  ctx.beginPath();
-  ctx.arc(0, 0, r, 0, TAU);
-  ctx.clip();
+  // Saturated magenta orb body (circular mask baked into sprite, no clip)
   blitGlow(ctx, 'orb', [[0, '#fff0f8'], [0.38, '#f43f97'], [0.78, '#c026d3'], [1, '#701a75']], -r * 0.2, -r * 0.2, r * 1.25);
-  ctx.restore();
 
   // Crisp inner bright ring
   ctx.strokeStyle = '#fbcfe8';
