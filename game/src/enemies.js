@@ -3,10 +3,10 @@
 // with multi-phase state machines, entrance telegraphs, output windows, and
 // global cooldown gating so high-danger attacks never stack unfairly.
 
-import { rng } from './random.js?v=20261226b';
-import { sound } from './audio.js?v=20261226b';
-import { biomeIndexForWave, BOSS_BY_BIOME, BOSS_BY_WAVE } from './config.js?v=20261226b';
-import { damagePlayer } from './player.js?v=20261226b';
+import { rng } from './random.js?v=20261226c';
+import { sound } from './audio.js?v=20261226c';
+import { biomeIndexForWave, BOSS_BY_BIOME, BOSS_BY_WAVE } from './config.js?v=20261226c';
+import { damagePlayer } from './player.js?v=20261226c';
 
 export const BOSS_SPECS = {
   'void-eye': {
@@ -415,7 +415,7 @@ export function updateEnemies(world, dt) {
       if (distance < 380) steer(enemy, enemy.x * 2 - player.x, enemy.y * 2 - player.y, dt, slowMul);
       else if (distance > 520) steer(enemy, player.x, player.y, dt, slowMul);
       else { enemy.vx *= 0.85; enemy.vy *= 0.85; }
-      enemy.fireTimer -= dt;
+      if (distance < 660) enemy.fireTimer -= dt; else enemy.fireTimer = Math.max(enemy.fireTimer, 0.95);
       // 0.95s red laser telegraph before firing (freezes final aim in last 0.28s for fair sideways dodge).
       if (distance < 660 && enemy.fireTimer <= 0.95) {
         enemy._sniperCharging = true;

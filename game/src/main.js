@@ -3,22 +3,22 @@
 // pause, game over and victory. Simulation runs at a fixed 60 Hz step so a
 // run plays the same on every display.
 
-import { VIEW, RUN } from './config.js?v=20261226b';
-import { Input } from './input.js?v=20261226b';
-import { sound } from './audio.js?v=20261226b';
-import { createWorld, startRun, beginWave, updateWorld, updateAmbient, seedAmbient, updateCamera } from './world.js?v=20261226b';
-import { spawnEnemy } from './enemies.js?v=20261226b';
-import { drawWorld } from './render.js?v=20261226b';
-import { setQuality, getQuality, isQualityLocked, QualityMonitor } from './backdrop.js?v=20261226b';
-import { drawHud } from './hud.js?v=20261226b';
-import { toggleFullscreen, bindFullscreenSync } from './fullscreen.js?v=20261226b';
-import { drawTitle, drawPause, drawLevelUp, drawGameOver, drawVictory, drawSettings, drawCodex } from './screens.js?v=20261226b';
-import { loadSettings, getSettings, updateSettings } from './settings.js?v=20261226b';
+import { VIEW, RUN } from './config.js?v=20261226c';
+import { Input } from './input.js?v=20261226c';
+import { sound } from './audio.js?v=20261226c';
+import { createWorld, startRun, beginWave, updateWorld, updateAmbient, seedAmbient, updateCamera } from './world.js?v=20261226c';
+import { spawnEnemy } from './enemies.js?v=20261226c';
+import { drawWorld } from './render.js?v=20261226c';
+import { setQuality, getQuality, isQualityLocked, QualityMonitor } from './backdrop.js?v=20261226c';
+import { drawHud } from './hud.js?v=20261226c';
+import { toggleFullscreen, bindFullscreenSync } from './fullscreen.js?v=20261226c';
+import { drawTitle, drawPause, drawLevelUp, drawGameOver, drawVictory, drawSettings, drawCodex } from './screens.js?v=20261226c';
+import { loadSettings, getSettings, updateSettings } from './settings.js?v=20261226c';
 loadSettings();
-import { rollChoices, applyChoice } from './upgrades.js?v=20261226b';
-import { skipTutorial, updateTutorial } from './tutorial.js?v=20261226b';
-import { setupShot } from './shots.js?v=20261226b';
-import { rng } from './random.js?v=20261226b';
+import { rollChoices, applyChoice } from './upgrades.js?v=20261226c';
+import { skipTutorial, updateTutorial } from './tutorial.js?v=20261226c';
+import { setupShot } from './shots.js?v=20261226c';
+import { rng } from './random.js?v=20261226c';
 
 const canvas = document.getElementById('game');
 const ctx = canvas.getContext('2d');
@@ -467,6 +467,7 @@ if (shotName) {
         renderCapIdx--; capCooldown = 10; fitCanvas();
       }
     }
+    world.renderDt = Math.min(0.05, Math.max(0, frameMs / 1000));
     accumulator += Math.min(0.25, frameMs / 1000);
     while (accumulator >= STEP) {
       update(STEP);

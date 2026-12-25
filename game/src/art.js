@@ -7,20 +7,21 @@
 // violet-magenta-organic with one accent hue per kind. Backgrounds stay
 // darker and less saturated than anything that can hurt you.
 
-import { sprite, spriteWhite } from './painted.js?v=20261226b';
+import { sprite, spriteWhite } from './painted.js?v=20261226c';
 import {
   drawRiggedPlayer, drawRiggedDrifter, drawRiggedDarter, drawRiggedSpitter,
   drawRiggedWeaver, drawRiggedBrute, drawRiggedBoss,
   drawRiggedRooter, drawRiggedPrism, drawRiggedSiphon, drawRiggedSplitter,
   drawRiggedShieldbearer, drawRiggedHealer, drawRiggedSniper,
-} from './rigged.js?v=20261226b';
-import { getSettings } from './settings.js?v=20261226b';
+} from './rigged.js?v=20261226c';
+import { getSettings } from './settings.js?v=20261226c';
 
 let cachedFrameTime = -1;
 let cachedFrameDt = 1 / 60;
 function frameDt(world) {
   const t = world.time || 0;
   if (world.state === 'paused' || world.state === 'levelup' || world.state === 'settings') return 0;
+  if (typeof world.renderDt === 'number') return world.renderDt;
   if (t === cachedFrameTime) return cachedFrameDt;
   if (cachedFrameTime < 0 || t < cachedFrameTime) {
     cachedFrameTime = t;

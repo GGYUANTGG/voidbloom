@@ -2,18 +2,18 @@
 // spawning, kills and their rewards, experience shards, hearts, collisions
 // and the win/lose edges of a run. Rendering and input live elsewhere.
 
-import { RUN, ARENA, STORAGE_KEY, isBossWave, enemyHpScale, biomeForWave, biomeIndexForWave } from './config.js?v=20261226b';
+import { RUN, ARENA, STORAGE_KEY, isBossWave, enemyHpScale, biomeForWave, biomeIndexForWave } from './config.js?v=20261226c';
 export { isBossWave, enemyHpScale, biomeForWave, biomeIndexForWave };
-import { ParticleField } from './particles.js?v=20261226b';
-import { createPlayer, updatePlayer, damagePlayer, playerMagnet } from './player.js?v=20261226b';
-import { spawnEnemy, spawnBoss, updateEnemies, damageEnemy } from './enemies.js?v=20261226b';
-import { updateWeapons, updateBullets, giveWeapon, COMBAT_FEEL } from './weapons.js?v=20261226b';
-import { rng } from './random.js?v=20261226b';
-import { sound } from './audio.js?v=20261226b';
-import { updateBuild, SCHOOLS, FUSIONS, evolutionStage, EVOLUTION_NAMES, healPlayer } from './builds.js?v=20261226b';
-import { recordRun, CODEX_ENEMIES } from './meta.js?v=20261226b';
-import { createTutorialState, updateTutorial } from './tutorial.js?v=20261226b';
-import { L } from './i18n.js?v=20261226b';
+import { ParticleField } from './particles.js?v=20261226c';
+import { createPlayer, updatePlayer, damagePlayer, playerMagnet } from './player.js?v=20261226c';
+import { spawnEnemy, spawnBoss, updateEnemies, damageEnemy } from './enemies.js?v=20261226c';
+import { updateWeapons, updateBullets, giveWeapon, COMBAT_FEEL } from './weapons.js?v=20261226c';
+import { rng } from './random.js?v=20261226c';
+import { sound } from './audio.js?v=20261226c';
+import { updateBuild, SCHOOLS, FUSIONS, evolutionStage, EVOLUTION_NAMES, healPlayer } from './builds.js?v=20261226c';
+import { recordRun, CODEX_ENEMIES } from './meta.js?v=20261226c';
+import { createTutorialState, updateTutorial } from './tutorial.js?v=20261226c';
+import { L } from './i18n.js?v=20261226c';
 
 const ENEMY_NAMES = Object.fromEntries(CODEX_ENEMIES.map(([id, name]) => [id, name]));
 const BOSS_NAMES = {
@@ -429,6 +429,7 @@ export function createWorld(width, height) {
     },
 
     finishRun(won) {
+      if (this.state === 'win' || this.state === 'over') return;
       if (won && this.endless) return;
       this.buildSummary = formatBuildSummary(this.player);
       if (this.mode === 'practice') {
@@ -747,7 +748,7 @@ export function updateWorld(world, input, dt) {
       // Early contact hits are softened (wave 1 half, wave 2 three-quarter)
       // so a surround in the first minute cannot melt a new player.
       const contactMul = world.wave <= 1 ? 0.5 : world.wave === 2 ? 0.75 : 1;
-      if (damagePlayer(player, Math.max(1, Math.round(enemy.damage * contactMul)), world, Math.atan2(enemy.y - player.y, enemy.x - player.x), `${enemyDisplayName(enemy)} 撞击`)) {
+      if (enemy.damage > 0 && damagePlayer(player, Math.max(1, Math.round(enemy.damage * contactMul)), world, Math.atan2(enemy.y - player.y, enemy.x - player.x), `${enemyDisplayName(enemy)} 撞击`)) {
         // Contact i-frames: a pack cannot re-hit the instant the generic
         // 0.45s window expires; you always get a beat to dash out.
         if (world.wave <= 2) player.invulnerable = Math.max(player.invulnerable, 0.7);
