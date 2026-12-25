@@ -255,16 +255,20 @@ test('xp early curve 4/8/14/20 then +6', () => {
   assert.deepEqual([1, 2, 3, 4, 5, 6].map(xpNextForLevel), [4, 8, 14, 20, 26, 32]);
 });
 
-import { bossLagCurve, computeBossLag, stepBloomSight, turnRateFor, shardAvoidanceTarget, stepDarterAngVel, stepRigRotation, getOpenSpring, evalDelayedHitSquash, hitLayerScaleRatio, rigState } from '../game/src/rigged.js';
+import { bossLagCurve, computeBossLag, stepBloomSight, turnRateFor, shardAvoidanceTarget, dashCohesionTarget, stepDarterAngVel, stepRigRotation, getOpenSpring, evalDelayedHitSquash, hitLayerScaleRatio, rigState } from '../game/src/rigged.js';
 
 test('h-round rig: boss lag soft saturation, cruise boost, rate limit', () => {
   const cap = 250 * 0.07;
-  assert.ok(bossLagCurve(0.43, 250) >= 5.1); // cruise inter-layer (x0.78 >= 4.0px)
+  assert.ok(bossLagCurve(0.43, 250) * 0.78 >= 4.2); // cruise inter-layer >= 4.2px (margin over 4px)
+  assert.ok(bossLagCurve(0.15, 250) * 0.78 <= 0.85); // idle micro-jitter <= 0.85px
+  assert.ok(bossLagCurve(0.05, 250) <= 0.15);
   assert.ok(bossLagCurve(10, 250) < cap); // tanh approaches, never hard-clips at cap
   assert.ok(bossLagCurve(3, 250) > bossLagCurve(1.5, 250));
+  assert.ok(bossLagCurve(1, 250) > bossLagCurve(0.43, 250));
+  assert.ok(bossLagCurve(0.43, 250) > bossLagCurve(0.15, 250));
   const eps = 1e-4;
   const smallSlope = (bossLagCurve(0.02 + eps, 250) - bossLagCurve(0.02 - eps, 250)) / (2 * eps);
-  assert.ok(smallSlope < 8, `small-signal slope ${smallSlope}`);
+  assert.ok(smallSlope < 4, `small-signal slope ${smallSlope}`);
   for (const size of [250, 324]) {
     const rig = { lagX: -20, lagY: 0, bossLagX: 0, bossLagY: 0 };
     let prev = 0;
@@ -291,6 +295,17 @@ test('h-round rig: bloom sight glide, jelly turn, shard target, darter angVel', 
   assert.equal(turnRateFor({ kind: 'spitter' }), 7.5);
   const out = shardAvoidanceTarget(0, 0, 10, 0, 12, 0, 75, 1, 0, { x: 0, y: 0 });
   assert.ok(out.x >= 75 * 0.82); // avoidance baked into spring target
+  const scratch = { x: 0, y: 0 };
+  const near = dashCohesionTarget(10, 20, 40, 20, 75, scratch);
+  assert.equal(near, scratch); // zero-alloc reuse
+  assert.equal(near.x, 40);
+  assert.equal(near.y, 20); // near target (d=30 <= 46.5) unchanged
+  const far = dashCohesionTarget(10, 20, 90, 80, 75, scratch); // d=100 > 46.5
+  assert.equal(far, scratch);
+  const farDist = Math.hypot(far.x - 10, far.y - 20);
+  const maxOff = 75 * 0.62;
+  assert.ok(Math.abs(farDist - (maxOff + (100 - maxOff) * 0.18)) < 1e-9);
+  assert.ok(farDist > maxOff && farDist < 100);
   const d = {};
   stepDarterAngVel(d, 0, 1 / 60);
   assert.equal(d.angVel, 0);
@@ -318,12 +333,17 @@ test('h-round rig: rotation spring inertia, dedicated open, hit phase delay', ()
   assert.ok(Math.abs(prevVel - 0.52) < 0.05);
   const o = {};
   assert.notEqual(getOpenSpring(o, 'player'), getOpenSpring(o, 'final-bloom'));
+  assert.notEqual(getOpenSpring(o, 'magma-beast'), getOpenSpring(o, 'player'));
+  assert.notEqual(getOpenSpring(o, 'magma-beast'), getOpenSpring(o, 'final-bloom'));
   assert.equal(getOpenSpring(o, 'player'), getOpenSpring(o, 'player'));
-  for (const key of ['player', 'void-eye', 'abyss-mother', 'final-bloom']) {
+  assert.equal(getOpenSpring(o, 'magma-beast'), getOpenSpring(o, 'magma-beast'));
+  for (const key of ['player', 'void-eye', 'magma-beast', 'abyss-mother', 'final-bloom']) {
     const sp = getOpenSpring({}, key);
     assert.ok(sp.k <= 22, `${key} open stiffness ${sp.k} should be slow (<=22)`);
     const init = sp.x;
-    for (let i = 0; i < 36; i++) sp.step(init + 1, 1 / 60); // ~0.6s
+    sp.step(init + 1, 1 / 60);
+    assert.ok(sp.x - init < 0.05, `${key} open spring starts slow (no single-frame snap)`);
+    for (let i = 1; i < 36; i++) sp.step(init + 1, 1 / 60); // ~0.6s
     assert.ok(sp.x - init > 0.7, `${key} open spring reaches target smoothly`);
   }
   assert.ok(rigState({ x: 0, y: 0 }).open.k <= 22);

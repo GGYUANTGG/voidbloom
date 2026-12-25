@@ -3,10 +3,10 @@
 // and counter-rotate on their own pivots, jellyfish tentacles are smooth tapered
 // verlet splines tucked under a feathered bell, armor plates hinge and breathe.
 // Whole-image translation/rotation only places the rig; it is not the motion.
-import { sprite, spriteWhite } from './painted.js?v=20261226j';
-import { getSettings } from './settings.js?v=20261226j';
-import { evolutionStage, dominantSchool, SCHOOLS } from './builds.js?v=20261226j';
-import { MASS_TIER } from './config.js?v=20261226j';
+import { sprite, spriteWhite } from './painted.js?v=20261226k';
+import { getSettings } from './settings.js?v=20261226k';
+import { evolutionStage, dominantSchool, SCHOOLS } from './builds.js?v=20261226k';
+import { MASS_TIER } from './config.js?v=20261226k';
 export { MASS_TIER };
 
 const TAU = Math.PI * 2;
@@ -78,6 +78,7 @@ export function stepRigRotation(rig, key, targetSpeed, phaseOffset, dt, stiffnes
 const OPEN_SPRING_SPECS = {
   player: [0.5, 20, 6.0],
   'void-eye': [0.35, 14, 5.2],
+  'magma-beast': [0.03, 16, 5.6],
   'abyss-mother': [1.0, 18, 6.0],
   'final-bloom': [0.35, 12, 4.8],
 };
@@ -1281,6 +1282,26 @@ export function shardAvoidanceTarget(px, py, sx, sy, targetX, targetY, size, cle
   return out;
 }
 
+// Pure helper: softly cap shard spring target offset toward player during dash
+// so cohesion acts through spring physics (no draw-layer offset mismatch/pop).
+// Caller can pass a scratch `out` object (including in-place) to avoid allocation.
+export function dashCohesionTarget(px, py, tx, ty, size, out = { x: 0, y: 0 }) {
+  const ox = tx - px;
+  const oy = ty - py;
+  const d = Math.hypot(ox, oy);
+  const maxOff = size * 0.62;
+  if (maxOff > 0 && d > maxOff) {
+    const soft = maxOff + (d - maxOff) * 0.18;
+    const scale = soft / d;
+    out.x = px + ox * scale;
+    out.y = py + oy * scale;
+  } else {
+    out.x = tx;
+    out.y = ty;
+  }
+  return out;
+}
+
 export function drawRiggedPlayer(ctx, world, p, dt, opts = {}) {
   const img = sprite('player');
   if (!img) return false;
@@ -1382,20 +1403,9 @@ export function drawRiggedPlayer(ctx, world, p, dt, opts = {}) {
       s.inited = true;
     }
     const adj = shardAvoidanceTarget(p.x, p.y, s.wx.x, s.wy.x, targetX, targetY, size, clear, s.angle, _shardTarget);
-    let wx = s.wx.step(adj.x, dt);
-    let wy = s.wy.step(adj.y, dt);
-    if (dashing) {
-      // Soft cohesion: ease draw position toward the cap instead of hard-
-      // clamping spring state (which popped shards back when dash ended).
-      const ox = wx - p.x, oy = wy - p.y;
-      const od = Math.hypot(ox, oy);
-      const maxOff = size * 0.62;
-      if (od > maxOff) {
-        const soft = maxOff + (od - maxOff) * 0.18;
-        wx = p.x + ox / od * soft;
-        wy = p.y + oy / od * soft;
-      }
-    }
+    if (dashing) dashCohesionTarget(p.x, p.y, adj.x, adj.y, size, adj);
+    const wx = s.wx.step(adj.x, dt);
+    const wy = s.wy.step(adj.y, dt);
     ctx.save();
     ctx.translate(wx, wy);
     const spin = s.angle + rig.t * (0.45 + i * 0.16);
@@ -2671,9 +2681,10 @@ const BOSS_SPRITES = {
 export function bossLagCurve(mag, size) {
   if (!(mag > 0) || !(size > 0)) return 0;
   const cap = size * 0.07;
-  const magEff = (mag * mag) / (mag + 0.06);
+  const m2 = mag * mag;
+  const magEff = (m2 * mag) / (m2 + 0.28 * 0.28);
   const u = (magEff * (size / 40)) / cap;
-  const uEff = u * (1 + 1.55 / (1 + u * 1.4));
+  const uEff = u * (1 + 2.4 / (1 + u * 1.6));
   return cap * Math.tanh(uEff);
 }
 
@@ -2960,7 +2971,7 @@ function drawBossMagmaBeast(ctx, world, e, rig, img, spriteName, size, dt, hit, 
     : telegraphing ? -0.025
     : charging ? -0.015
     : 0.018 + heatFrac * 0.048 + Math.sin(rig.t * 2.4 + rig.phase) * 0.014;
-  const plateOpen = rig.plate.step(plateTarget, dt);
+  const plateOpen = getOpenSpring(rig, 'magma-beast').step(plateTarget, dt);
 
   const bl = computeBossLag(rig, size, dt);
   const hl = computeHitLayerOffsets(rig, size, rig.hitAmp, 0.65);
