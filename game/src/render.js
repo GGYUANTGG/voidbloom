@@ -2,12 +2,12 @@
 // hearts, lightning zaps, bullets, the brood, the Warden and the weather of
 // falling petals. Capped screen shake and damage number pop are applied here.
 
-import { sprites, PETAL_BY_BIOME } from './sprites.js?v=20261226a';
-import { drawPlayerBody, drawEnemyBody, drawBolt, drawDeathParts, drawHazards, drawBossTelegraphs } from './art.js?v=20261226a';
-import { drawBackdrop, drawForeground, getQuality } from './backdrop.js?v=20261226a';
-import { biomeForWave } from './world.js?v=20261226a';
-import { rng } from './random.js?v=20261226a';
-import { getSettings } from './settings.js?v=20261226a';
+import { sprites, PETAL_BY_BIOME } from './sprites.js?v=20261226b';
+import { drawPlayerBody, drawEnemyBody, drawBolt, drawDeathParts, drawHazards, drawBossTelegraphs } from './art.js?v=20261226b';
+import { drawBackdrop, drawForeground, getQuality } from './backdrop.js?v=20261226b';
+import { biomeForWave } from './world.js?v=20261226b';
+import { rng } from './random.js?v=20261226b';
+import { getSettings } from './settings.js?v=20261226b';
 
 const SHAKE_CAP = 14;
 
@@ -17,15 +17,19 @@ let vignetteKey = '';
 function getVignette(width, height) {
   const key = `${width}x${height}`;
   if (vignette && vignetteKey === key) return vignette;
+  // Half-resolution cache: the gradient is smooth, so upscaling is visually
+  // identical and the per-frame full-screen blit samples a quarter of the
+  // source pixels.
   const canvas = document.createElement('canvas');
-  canvas.width = width;
-  canvas.height = height;
+  canvas.width = Math.max(2, Math.round(width / 2));
+  canvas.height = Math.max(2, Math.round(height / 2));
   const ctx = canvas.getContext('2d');
-  const gradient = ctx.createRadialGradient(width / 2, height / 2, Math.min(width, height) * 0.42, width / 2, height / 2, Math.max(width, height) * 0.74);
+  const w = canvas.width, h = canvas.height;
+  const gradient = ctx.createRadialGradient(w / 2, h / 2, Math.min(w, h) * 0.42, w / 2, h / 2, Math.max(w, h) * 0.74);
   gradient.addColorStop(0, 'rgba(0,0,0,0)');
   gradient.addColorStop(1, 'rgba(0,0,0,0.52)');
   ctx.fillStyle = gradient;
-  ctx.fillRect(0, 0, width, height);
+  ctx.fillRect(0, 0, w, h);
   vignette = canvas;
   vignetteKey = key;
   return vignette;
@@ -81,7 +85,14 @@ export function drawWorld(ctx, world) {
   drawBackdrop(ctx, world, biome);
 
   const petalSprite = sprites[PETAL_BY_BIOME[Math.floor((Math.max(1, world.wave) - 1) / 3) % 4]];
+  // Ambient petals are 42 rotated alpha blits/frame and ignored the quality
+  // tier entirely — on a machine already dropped to low they were pure
+  // overhead. Cap the drawn count by tier (positions are random, so the
+  // first N still spread over the whole arena).
+  const petalCap = getQuality() === 'low' ? 14 : getQuality() === 'medium' ? 28 : Infinity;
+  let petalCount = 0;
   for (const petal of world.fxOff ? [] : world.ambient) {
+    if (++petalCount > petalCap) break;
     drawSprite(ctx, petalSprite, petal.x, petal.y, petal.size, 0.5, petal.rotation);
   }
 
@@ -348,18 +359,30 @@ export function drawWorld(ctx, world) {
   const player = world.player;
   if (!player.dead) {
     drawPlayerBody(ctx, world);
-    // Aim-assist lock reticle: makes the bend visible/testable in play.
+    // Aim-assist lock frame: 4 corner brackets make the bend visible/testable in play.
     const lock = world.aimAssistTarget;
     if (lock && lock.hp > 0 && !world.fxOff && world.state === 'playing') {
-      const r = (lock.radius || 18) + 10 + Math.sin(world.time * 6) * 2;
+      const half = (lock.radius || 18) + 16 + Math.sin((world.time || 0) * 6) * 2;
+      const arm = Math.max(9, Math.min(18, half * 0.36));
       ctx.save();
-      ctx.strokeStyle = 'rgba(103,232,249,0.85)'; ctx.lineWidth = 2;
-      for (let k = 0; k < 4; k++) {
-        const a = k * Math.PI / 2 + world.time * 1.5;
-        ctx.beginPath();
-        ctx.arc(lock.x, lock.y, r, a, a + 0.7);
-        ctx.stroke();
+      ctx.lineCap = 'square';
+      ctx.lineJoin = 'miter';
+      ctx.beginPath();
+      for (const sx of [-1, 1]) {
+        for (const sy of [-1, 1]) {
+          const cx = lock.x + sx * half;
+          const cy = lock.y + sy * half;
+          ctx.moveTo(cx - sx * arm, cy);
+          ctx.lineTo(cx, cy);
+          ctx.lineTo(cx, cy - sy * arm);
+        }
       }
+      ctx.strokeStyle = 'rgba(6, 16, 28, 0.78)';
+      ctx.lineWidth = 5.5;
+      ctx.stroke();
+      ctx.strokeStyle = 'rgba(103, 232, 249, 0.96)';
+      ctx.lineWidth = 2.6;
+      ctx.stroke();
       ctx.restore();
     }
     const hasRingBlades = Boolean(player.build?.abilities.has('ring_blades'));
@@ -386,33 +409,36 @@ export function drawWorld(ctx, world) {
       }
     }
     // Hurt direction arcs: one per recent hit, drawn over the body so petals
-    // cannot occlude them into flicker. Full strength for ~0.35s, then fade.
+    // cannot occlude them into flicker. Full strength for ~0.55s, then fade.
     const arcs = (world.hurtArcs && world.hurtArcs.length)
       ? world.hurtArcs
-      : (world.hurtTimer > 0 ? [{ angle: world.hurtAngle, life: world.hurtTimer, maxLife: 0.85 }] : []);
+      : (world.hurtTimer > 0 ? [{ angle: world.hurtAngle, life: world.hurtTimer, maxLife: 1.1 }] : []);
     for (const arc of arcs) {
-      const age = (arc.maxLife || 0.85) - arc.life;
-      const alpha = age <= 0.35 ? 1 : Math.max(0, 1 - (age - 0.35) / 0.5);
-      if (alpha <= 0) continue;
+      const maxLife = arc.maxLife > 0 ? arc.maxLife : 1.1;
+      const hold = Math.min(0.55, maxLife * 0.5);
+      const age = Math.max(0, maxLife - arc.life);
+      const fadeDur = Math.max(1e-4, maxLife - hold);
+      const alpha = age <= hold ? 1 : Math.max(0, Math.min(1, 1 - (age - hold) / fadeDur));
+      if (!(alpha > 0)) continue;
       ctx.save();
       ctx.lineCap = 'round';
       // Bigger/brighter with a dark under-stroke so the arc reads on the
       // anim lab's mid-grey backdrop as well as in-game (review: small/dark).
-      const arcR = player.radius + 42;
-      ctx.strokeStyle = `rgba(24, 8, 18, ${0.42 * alpha})`;
+      const arcR = player.radius + 56;
+      ctx.strokeStyle = `rgba(24, 8, 18, ${0.46 * alpha})`;
+      ctx.lineWidth = 24;
+      ctx.beginPath();
+      ctx.arc(player.x, player.y, arcR, arc.angle - 0.9, arc.angle + 0.9);
+      ctx.stroke();
+      ctx.strokeStyle = `rgba(255, 92, 108, ${0.44 * alpha})`;
       ctx.lineWidth = 19;
       ctx.beginPath();
-      ctx.arc(player.x, player.y, arcR, arc.angle - 0.7, arc.angle + 0.7);
-      ctx.stroke();
-      ctx.strokeStyle = `rgba(255, 92, 108, ${0.4 * alpha})`;
-      ctx.lineWidth = 15;
-      ctx.beginPath();
-      ctx.arc(player.x, player.y, arcR, arc.angle - 0.7, arc.angle + 0.7);
+      ctx.arc(player.x, player.y, arcR, arc.angle - 0.9, arc.angle + 0.9);
       ctx.stroke();
       ctx.strokeStyle = `rgba(255, 140, 150, ${0.98 * alpha})`;
-      ctx.lineWidth = 7;
+      ctx.lineWidth = 9.5;
       ctx.beginPath();
-      ctx.arc(player.x, player.y, arcR, arc.angle - 0.7, arc.angle + 0.7);
+      ctx.arc(player.x, player.y, arcR, arc.angle - 0.9, arc.angle + 0.9);
       ctx.stroke();
       ctx.restore();
     }
@@ -505,5 +531,5 @@ export function drawWorld(ctx, world) {
       ctx.restore();
     }
   }
-  ctx.drawImage(getVignette(width, height), 0, 0);
+  ctx.drawImage(getVignette(width, height), 0, 0, width, height);
 }

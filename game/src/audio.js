@@ -4,7 +4,7 @@
 // Includes per-sound rate limiting, priority-aware voice capping, dynamic density
 // attenuation, and a master DynamicsCompressor limiter so dense combat never clips.
 
-import { getSettings } from './settings.js?v=20261226a';
+import { getSettings } from './settings.js?v=20261226b';
 
 const MUSIC_NOTES = [0, 3, 5, 7, 10, 12, 10, 7, 5, 3];
 const MUSIC_ROOT = 196; // G3

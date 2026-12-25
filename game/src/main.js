@@ -3,22 +3,22 @@
 // pause, game over and victory. Simulation runs at a fixed 60 Hz step so a
 // run plays the same on every display.
 
-import { VIEW, RUN } from './config.js?v=20261226a';
-import { Input } from './input.js?v=20261226a';
-import { sound } from './audio.js?v=20261226a';
-import { createWorld, startRun, beginWave, updateWorld, updateAmbient, seedAmbient, updateCamera } from './world.js?v=20261226a';
-import { spawnEnemy } from './enemies.js?v=20261226a';
-import { drawWorld } from './render.js?v=20261226a';
-import { setQuality, getQuality, isQualityLocked, QualityMonitor } from './backdrop.js?v=20261226a';
-import { drawHud } from './hud.js?v=20261226a';
-import { toggleFullscreen, bindFullscreenSync } from './fullscreen.js?v=20261226a';
-import { drawTitle, drawPause, drawLevelUp, drawGameOver, drawVictory, drawSettings, drawCodex } from './screens.js?v=20261226a';
-import { loadSettings, getSettings, updateSettings } from './settings.js?v=20261226a';
+import { VIEW, RUN } from './config.js?v=20261226b';
+import { Input } from './input.js?v=20261226b';
+import { sound } from './audio.js?v=20261226b';
+import { createWorld, startRun, beginWave, updateWorld, updateAmbient, seedAmbient, updateCamera } from './world.js?v=20261226b';
+import { spawnEnemy } from './enemies.js?v=20261226b';
+import { drawWorld } from './render.js?v=20261226b';
+import { setQuality, getQuality, isQualityLocked, QualityMonitor } from './backdrop.js?v=20261226b';
+import { drawHud } from './hud.js?v=20261226b';
+import { toggleFullscreen, bindFullscreenSync } from './fullscreen.js?v=20261226b';
+import { drawTitle, drawPause, drawLevelUp, drawGameOver, drawVictory, drawSettings, drawCodex } from './screens.js?v=20261226b';
+import { loadSettings, getSettings, updateSettings } from './settings.js?v=20261226b';
 loadSettings();
-import { rollChoices, applyChoice } from './upgrades.js?v=20261226a';
-import { skipTutorial, updateTutorial } from './tutorial.js?v=20261226a';
-import { setupShot } from './shots.js?v=20261226a';
-import { rng } from './random.js?v=20261226a';
+import { rollChoices, applyChoice } from './upgrades.js?v=20261226b';
+import { skipTutorial, updateTutorial } from './tutorial.js?v=20261226b';
+import { setupShot } from './shots.js?v=20261226b';
+import { rng } from './random.js?v=20261226b';
 
 const canvas = document.getElementById('game');
 const ctx = canvas.getContext('2d');
@@ -61,7 +61,10 @@ let viewScale = 1, viewOffX = 0, viewOffY = 0;
 // pixels of the 720p logical view — which is why real browsers ran at
 // 22-38fps while the anim lab (small canvas) showed 115+. Cap at 1.5x
 // logical (1920x1080 backing) and step down adaptively if frames stay slow.
-const RENDER_CAPS = [1.5, 1.25, 1.0, 0.85];
+// The 0.7 floor only engages after sustained >21ms EMA at 0.85 (a machine
+// already failing to hold ~48fps); stepping back up is unchanged. Boss-wave
+// reviews sat at 39-45fps pinned on the old 0.85 floor with no lever left.
+const RENDER_CAPS = [1.5, 1.25, 1.0, 0.85, 0.7];
 let renderCapIdx = 0;
 function fitCanvas() {
   // Fixed logical view (1280x720) letterboxed into any window: layout and
@@ -349,8 +352,22 @@ let bootMarked = false;
 function draw() {
   if (!bootMarked) { bootMarked = true; window.__voidbloomBoot = 'ok'; document.getElementById('loading')?.remove(); }
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  ctx.fillStyle = '#05030f';
-  ctx.fillRect(0, 0, canvas.width / dpr, canvas.height / dpr);
+  // Letterbox bars only: the clipped view region is fully covered by the
+  // opaque backdrop every frame, so filling the whole window first was a
+  // full-screen overdraw pass (the priciest kind on fill-bound machines).
+  // At an exact 16:9 window there are no bars and nothing is filled.
+  const winW = canvas.width / dpr, winH = canvas.height / dpr;
+  if (viewOffX > 0.5 || viewOffY > 0.5) {
+    ctx.fillStyle = '#05030f';
+    if (viewOffY > 0.5) {
+      ctx.fillRect(0, 0, winW, viewOffY);
+      ctx.fillRect(0, winH - viewOffY, winW, viewOffY);
+    }
+    if (viewOffX > 0.5) {
+      ctx.fillRect(0, 0, viewOffX, winH);
+      ctx.fillRect(winW - viewOffX, 0, viewOffX, winH);
+    }
+  }
   ctx.setTransform(dpr * viewScale, 0, 0, dpr * viewScale, dpr * viewOffX, dpr * viewOffY);
   ctx.save();
   ctx.beginPath(); ctx.rect(0, 0, VIEW.width, VIEW.height); ctx.clip();

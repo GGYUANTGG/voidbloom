@@ -7,14 +7,14 @@
 // violet-magenta-organic with one accent hue per kind. Backgrounds stay
 // darker and less saturated than anything that can hurt you.
 
-import { sprite, spriteWhite } from './painted.js?v=20261226a';
+import { sprite, spriteWhite } from './painted.js?v=20261226b';
 import {
   drawRiggedPlayer, drawRiggedDrifter, drawRiggedDarter, drawRiggedSpitter,
   drawRiggedWeaver, drawRiggedBrute, drawRiggedBoss,
   drawRiggedRooter, drawRiggedPrism, drawRiggedSiphon, drawRiggedSplitter,
   drawRiggedShieldbearer, drawRiggedHealer, drawRiggedSniper,
-} from './rigged.js?v=20261226a';
-import { getSettings } from './settings.js?v=20261226a';
+} from './rigged.js?v=20261226b';
+import { getSettings } from './settings.js?v=20261226b';
 
 let cachedFrameTime = -1;
 let cachedFrameDt = 1 / 60;
@@ -853,10 +853,18 @@ function drawTaperedTrail(ctx, pts, headWidth, outerRgb, innerRgb) {
   if (n < 2) return;
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
-  for (let i = 1; i < n; i++) {
-    const a = pts[i - 1];
-    const b = pts[i];
-    const frac = i / (n - 1); // 0 at oldest tail -> 1 at bullet head
+  // Trail history is 8-12 points sampled ~11ms apart, so consecutive
+  // segments are a few px long; stroking every segment twice was 14-22
+  // strokes per bullet. Merge pairs of segments (alpha/width taken at the
+  // segment end) — same taper read, half the strokes.
+  const step = n > 5 ? 2 : 1;
+  let prev = 0;
+  for (let i = step; ; i += step) {
+    const j = Math.min(i, n - 1); // always land on the head point
+    const a = pts[prev];
+    const b = pts[j];
+    prev = j;
+    const frac = j / (n - 1); // 0 at oldest tail -> 1 at bullet head
     const alpha = frac * frac;
     const width = Math.max(0.6, headWidth * frac);
 
@@ -875,6 +883,7 @@ function drawTaperedTrail(ctx, pts, headWidth, outerRgb, innerRgb) {
     ctx.moveTo(a.x, a.y);
     ctx.lineTo(b.x, b.y);
     ctx.stroke();
+    if (j >= n - 1) break;
   }
 }
 
@@ -1025,13 +1034,14 @@ export function drawBolt(ctx, bullet, friendly, time = 0) {
   ctx.rotate(time * 3.8 + phase);
   ctx.strokeStyle = `rgba(255,180,220,${(0.62 + pulse * 0.32).toFixed(3)})`;
   ctx.lineWidth = 1.4;
+  // One path, four subpaths, one stroke (was four begin/stroke pairs).
+  ctx.beginPath();
   for (let i = 0; i < 4; i++) {
     const a = (i / 4) * TAU;
-    ctx.beginPath();
     ctx.moveTo(Math.cos(a) * (dangerR - 1.5), Math.sin(a) * (dangerR - 1.5));
     ctx.lineTo(Math.cos(a) * (dangerR + 2.8), Math.sin(a) * (dangerR + 2.8));
-    ctx.stroke();
   }
+  ctx.stroke();
   ctx.restore();
 
   // High-contrast dark separation rim so orb pops over bright combat FX

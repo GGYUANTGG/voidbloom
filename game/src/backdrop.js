@@ -17,8 +17,8 @@
 // All static layers are pre-rendered into offscreen canvases keyed by
 // dimensions + biome + quality tier so per-frame cost stays minimal.
 
-import { Random } from './random.js?v=20261226a';
-import { backgroundImage } from './painted.js?v=20261226a';
+import { Random } from './random.js?v=20261226b';
+import { backgroundImage } from './painted.js?v=20261226b';
 
 const QUALITY_LEVELS = ['low', 'medium', 'high'];
 let currentQuality = 'high';
@@ -1802,6 +1802,11 @@ function prescaledPainting(painting, biome, width, height) {
   const scale = Math.max(c.width / painting.naturalWidth, c.height / painting.naturalHeight);
   const dw = painting.naturalWidth * scale, dh = painting.naturalHeight * scale;
   g.drawImage(painting, (c.width - dw) / 2, (c.height - dh) / 2, dw, dh);
+  // Bake the combat dim into the cache: it used to be a full-screen
+  // rgba fillRect over the painting every frame. Same pixels, one less
+  // full-screen blend pass per frame (nebula/wisps still draw over it).
+  g.fillStyle = 'rgba(4,2,14,0.30)';
+  g.fillRect(0, 0, c.width, c.height);
   if (paintingCache.size > 8) paintingCache.clear();
   paintingCache.set(key, c);
   return c;
@@ -1817,28 +1822,36 @@ export function drawBackdrop(ctx, world, biome) {
   const parallax = fxOff ? { nx: 0, ny: 0 } : getParallaxShift(world, width, height);
   const pScale = Math.min(width / 1280, height / 720);
 
-  // Overscan fill so screen shake never reveals unrendered edges
-  ctx.fillStyle = rgba(palette.abyss, 1);
-  ctx.fillRect(-32, -32, width + 64, height + 64);
-
   const painting = backgroundImage(biome);
   const cached = painting ? null : getStaticLayer(width, height, biome, palette, quality);
   if (painting) {
     // Painted nebula/planet backdrop from the pre-scaled cache (cover-fit
     // with overscan so shake + drift + parallax never expose a seam).
+    // The cache is opaque, carries the combat dim baked in, and its 80px
+    // overscan exceeds the worst-case offset (shake cap 14 + drift 10 +
+    // parallax 24), so the old abyss under-fill and dim over-fill — two
+    // full-screen passes — are gone. Fallback (no 2d context for the
+    // cache) keeps the dim fill since it draws the raw painting.
     const pre = prescaledPainting(painting, biome, width, height);
     const dx = (fxOff ? 0 : Math.sin(time * 0.03) * 10 * pScale + parallax.nx * 24 * pScale);
     const dy = (fxOff ? 0 : Math.cos(time * 0.024) * 7 * pScale + parallax.ny * 18 * pScale);
     if (pre) ctx.drawImage(pre, -80 + dx, -80 + dy);
-    else ctx.drawImage(painting, dx - 64, dy - 64, width + 128, height + 128);
-    ctx.fillStyle = 'rgba(4,2,14,0.30)';
+    else {
+      ctx.drawImage(painting, dx - 64, dy - 64, width + 128, height + 128);
+      ctx.fillStyle = 'rgba(4,2,14,0.30)';
+      ctx.fillRect(-32, -32, width + 64, height + 64);
+    }
+  } else {
+    // Overscan fill so screen shake never reveals unrendered edges
+    ctx.fillStyle = rgba(palette.abyss, 1);
     ctx.fillRect(-32, -32, width + 64, height + 64);
-  } else if (cached && cached.canvas) {
-    const padX = Math.ceil(28 * Math.max(1, pScale));
-    const padY = Math.ceil(22 * Math.max(1, pScale));
-    const dx = parallax.nx * 14 * pScale;
-    const dy = parallax.ny * 10 * pScale;
-    ctx.drawImage(cached.canvas, -padX + dx, -padY + dy, width + padX * 2, height + padY * 2);
+    if (cached && cached.canvas) {
+      const padX = Math.ceil(28 * Math.max(1, pScale));
+      const padY = Math.ceil(22 * Math.max(1, pScale));
+      const dx = parallax.nx * 14 * pScale;
+      const dy = parallax.ny * 10 * pScale;
+      ctx.drawImage(cached.canvas, -padX + dx, -padY + dy, width + padX * 2, height + padY * 2);
+    }
   }
 
   // Dynamic parallax ambiance: nebula wisps, asteroids, and occasional rift shimmer

@@ -3,9 +3,9 @@
 // and counter-rotate on their own pivots, jellyfish tentacles are smooth tapered
 // verlet splines tucked under a feathered bell, armor plates hinge and breathe.
 // Whole-image translation/rotation only places the rig; it is not the motion.
-import { sprite, spriteWhite } from './painted.js?v=20261226a';
-import { getSettings } from './settings.js?v=20261226a';
-import { evolutionStage, dominantSchool, SCHOOLS } from './builds.js?v=20261226a';
+import { sprite, spriteWhite } from './painted.js?v=20261226b';
+import { getSettings } from './settings.js?v=20261226b';
+import { evolutionStage, dominantSchool, SCHOOLS } from './builds.js?v=20261226b';
 
 const TAU = Math.PI * 2;
 export const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -182,14 +182,14 @@ export function evalDarterAttack(cycleT) {
 }
 
 // ---------- Directional hit squash + rebound timeline (no freeze) ----------
-export const HIT_DURATION = 0.38;
+export const HIT_DURATION = 0.54;
 
 export function evalHitSquash(hitTimer) {
   if (hitTimer < 0 || hitTimer >= HIT_DURATION) {
     return { active: false, scaleAlong: 1, scalePerp: 1, offset: 0 };
   }
-  if (hitTimer < 0.065) {
-    const u = hitTimer / 0.065;
+  if (hitTimer < 0.07) {
+    const u = hitTimer / 0.07;
     const e = 1 - (1 - u) * (1 - u);
     return {
       active: true,
@@ -199,22 +199,32 @@ export function evalHitSquash(hitTimer) {
     };
   }
   if (hitTimer < 0.19) {
-    const u = (hitTimer - 0.065) / 0.125;
+    const u = (hitTimer - 0.07) / 0.12;
     const e = u * u * (3 - 2 * u);
     return {
       active: true,
-      scaleAlong: lerp(0.62, 1.24, e),
-      scalePerp: lerp(1.40, 0.83, e),
-      offset: lerp(0.18, -0.04, e),
+      scaleAlong: lerp(0.62, 0.66, e),
+      scalePerp: lerp(1.40, 1.35, e),
+      offset: lerp(0.18, 0.16, e),
     };
   }
-  const u = (hitTimer - 0.19) / (HIT_DURATION - 0.19);
+  if (hitTimer < 0.33) {
+    const u = (hitTimer - 0.19) / 0.14;
+    const e = u * u * (3 - 2 * u);
+    return {
+      active: true,
+      scaleAlong: lerp(0.66, 1.22, e),
+      scalePerp: lerp(1.35, 0.84, e),
+      offset: lerp(0.16, -0.04, e),
+    };
+  }
+  const u = (hitTimer - 0.33) / (HIT_DURATION - 0.33);
   const env = Math.pow(1 - u, 1.8);
   const osc = Math.cos(u * Math.PI * 1.5);
   return {
     active: true,
-    scaleAlong: 1 + 0.24 * env * osc,
-    scalePerp: 1 - 0.17 * env * osc,
+    scaleAlong: 1 + 0.22 * env * osc,
+    scalePerp: 1 - 0.16 * env * osc,
     offset: -0.04 * env * osc,
   };
 }
@@ -244,19 +254,19 @@ function applyHitTransform(ctx, hit, angle, size, arcBoost = 1) {
   const strength = Math.min(1, Math.abs(hit.scaleAlong - 1) * 2.2 + Math.abs(hit.offset));
   if (strength > 0.08) {
     const boost = Math.max(1, arcBoost || 1);
-    const arcR = size * 0.64 * Math.min(boost, 1.22);
-    const arcW = Math.max(2.5, size * 0.06) * boost;
+    const arcR = size * 0.83 * Math.min(boost, 1.22);
+    const arcW = Math.max(3.3, size * 0.078) * boost;
     ctx.save();
     ctx.lineCap = 'round';
     ctx.strokeStyle = `rgba(24, 8, 18, ${0.5 * strength})`;
     ctx.lineWidth = arcW * 1.9;
     ctx.beginPath();
-    ctx.arc(0, 0, arcR, angle + Math.PI - 0.7, angle + Math.PI + 0.7);
+    ctx.arc(0, 0, arcR, angle + Math.PI - 0.95, angle + Math.PI + 0.95);
     ctx.stroke();
     ctx.strokeStyle = `rgba(255, 224, 138, ${Math.min(1, 0.98 * strength * boost)})`;
     ctx.lineWidth = arcW;
     ctx.beginPath();
-    ctx.arc(0, 0, arcR, angle + Math.PI - 0.7, angle + Math.PI + 0.7);
+    ctx.arc(0, 0, arcR, angle + Math.PI - 0.95, angle + Math.PI + 0.95);
     ctx.stroke();
     ctx.restore();
   }
@@ -916,8 +926,11 @@ function trackVelocity(rig, e, dt) {
   // compresses when braking. Smoothed + clamped so it reads as flesh
   // inertia, not rubber. Pure geometry: visible fx-off on grey.
   const accel = (speed - rig.prevSpeed) / sdt;
-  const stretchTarget = clamp(accel / 2600, -0.10, 0.13);
-  rig.accelStretch = lerp(rig.accelStretch || 0, stretchTarget, 1 - Math.exp(-sdt * 14));
+  const stretchTarget = clamp(accel / 1750, -0.16, 0.22);
+  const stretchCur = rig.accelStretch || 0;
+  const stretchRate = (Math.abs(stretchTarget) > Math.abs(stretchCur)
+    || (stretchTarget * stretchCur < 0 && Math.abs(stretchTarget) > 0.03)) ? 30 : 7;
+  rig.accelStretch = lerp(stretchCur, stretchTarget, 1 - Math.exp(-sdt * stretchRate));
   if (Math.abs(rig.accelStretch) < 0.0015) rig.accelStretch = 0;
   return speed;
 }
@@ -1087,13 +1100,26 @@ export function drawRiggedPlayer(ctx, world, p, dt, opts = {}) {
         s.wx.x = wx; s.wy.x = wy;
       }
     }
-    shardPositions.push({ wx, wy, s });
+    let drawX = wx, drawY = wy;
+    const clear = clamp((Math.abs(rig.accelStretch) - 0.03) / 0.17, 0, 1) * (dashing ? 0.3 : 1);
+    if (clear > 0) {
+      const ox = drawX - p.x, oy = drawY - p.y;
+      const od = Math.hypot(ox, oy);
+      const minOff = size * (0.64 + 0.18 * clear);
+      if (od < minOff) {
+        const pushDist = lerp(od, minOff, Math.min(1, clear * 3));
+        const ang = od > 1e-4 ? Math.atan2(oy, ox) : s.angle;
+        drawX = p.x + Math.cos(ang) * pushDist;
+        drawY = p.y + Math.sin(ang) * pushDist;
+      }
+    }
+    shardPositions.push({ wx: drawX, wy: drawY, s });
     ctx.save();
-    ctx.translate(wx, wy);
+    ctx.translate(drawX, drawY);
     const spin = s.angle + rig.t * (0.45 + i * 0.16);
     sector(ctx, img, size * s.sizeMul, -0.48, 0.48, 0.28, 1.0, spin, 0);
     ctx.restore();
-    if (opts.skeleton) dot(ctx, wx, wy, '#7df9ff');
+    if (opts.skeleton) dot(ctx, drawX, drawY, '#7df9ff');
   }
   ctx.restore();
 

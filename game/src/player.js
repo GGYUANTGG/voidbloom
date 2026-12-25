@@ -1,10 +1,10 @@
 // The Warden: movement, dashing with i-frames, taking damage through armour
 // and build shields, and the passive stats that upgrades grow.
 
-import { PLAYER } from './config.js?v=20261226a';
-import { sound } from './audio.js?v=20261226a';
-import { createBuild, evolutionStage, healPlayer, onPlayerDashStart, onPlayerShieldBreak } from './builds.js?v=20261226a';
-import { vibrate, getSettings } from './settings.js?v=20261226a';
+import { PLAYER } from './config.js?v=20261226b';
+import { sound } from './audio.js?v=20261226b';
+import { createBuild, evolutionStage, healPlayer, onPlayerDashStart, onPlayerShieldBreak } from './builds.js?v=20261226b';
+import { vibrate, getSettings } from './settings.js?v=20261226b';
 
 export function createPlayer(x, y) {
   return {
@@ -134,9 +134,9 @@ export function updatePlayer(player, input, world, dt) {
 export function recordPlayerHit(player, world, fromAngle) {
   if (fromAngle === null || fromAngle === undefined) return;
   world.hurtAngle = fromAngle;
-  world.hurtTimer = 0.85;
+  world.hurtTimer = 1.1;
   world.hurtArcs = world.hurtArcs || [];
-  world.hurtArcs.push({ angle: fromAngle, at: world.time || 0, life: 0.85, maxLife: 0.85 });
+  world.hurtArcs.push({ angle: fromAngle, at: world.time || 0, life: 1.1, maxLife: 1.1 });
   if (world.hurtArcs.length > 4) world.hurtArcs.shift();
   player.hitPending = true;
   player.hitAngle = fromAngle + Math.PI;

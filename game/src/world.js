@@ -2,18 +2,18 @@
 // spawning, kills and their rewards, experience shards, hearts, collisions
 // and the win/lose edges of a run. Rendering and input live elsewhere.
 
-import { RUN, ARENA, STORAGE_KEY, isBossWave, enemyHpScale, biomeForWave, biomeIndexForWave } from './config.js?v=20261226a';
+import { RUN, ARENA, STORAGE_KEY, isBossWave, enemyHpScale, biomeForWave, biomeIndexForWave } from './config.js?v=20261226b';
 export { isBossWave, enemyHpScale, biomeForWave, biomeIndexForWave };
-import { ParticleField } from './particles.js?v=20261226a';
-import { createPlayer, updatePlayer, damagePlayer, playerMagnet } from './player.js?v=20261226a';
-import { spawnEnemy, spawnBoss, updateEnemies, damageEnemy } from './enemies.js?v=20261226a';
-import { updateWeapons, updateBullets, giveWeapon, COMBAT_FEEL } from './weapons.js?v=20261226a';
-import { rng } from './random.js?v=20261226a';
-import { sound } from './audio.js?v=20261226a';
-import { updateBuild, SCHOOLS, FUSIONS, evolutionStage, EVOLUTION_NAMES, healPlayer } from './builds.js?v=20261226a';
-import { recordRun, CODEX_ENEMIES } from './meta.js?v=20261226a';
-import { createTutorialState, updateTutorial } from './tutorial.js?v=20261226a';
-import { L } from './i18n.js?v=20261226a';
+import { ParticleField } from './particles.js?v=20261226b';
+import { createPlayer, updatePlayer, damagePlayer, playerMagnet } from './player.js?v=20261226b';
+import { spawnEnemy, spawnBoss, updateEnemies, damageEnemy } from './enemies.js?v=20261226b';
+import { updateWeapons, updateBullets, giveWeapon, COMBAT_FEEL } from './weapons.js?v=20261226b';
+import { rng } from './random.js?v=20261226b';
+import { sound } from './audio.js?v=20261226b';
+import { updateBuild, SCHOOLS, FUSIONS, evolutionStage, EVOLUTION_NAMES, healPlayer } from './builds.js?v=20261226b';
+import { recordRun, CODEX_ENEMIES } from './meta.js?v=20261226b';
+import { createTutorialState, updateTutorial } from './tutorial.js?v=20261226b';
+import { L } from './i18n.js?v=20261226b';
 
 const ENEMY_NAMES = Object.fromEntries(CODEX_ENEMIES.map(([id, name]) => [id, name]));
 const BOSS_NAMES = {
@@ -303,6 +303,10 @@ export function createWorld(width, height) {
         sound.explode();
         this.shake = Math.min(COMBAT_FEEL.shakeCap, (this.shake || 0) + COMBAT_FEEL.shakeBruteKill);
         this.hitStop = Math.max(this.hitStop || 0, COMBAT_FEEL.hitStopBrute);
+      } else if (enemy.elite) {
+        sound.explode();
+        this.shake = Math.min(COMBAT_FEEL.shakeCap, (this.shake || 0) + COMBAT_FEEL.shakeBruteKill * 0.7);
+        this.hitStop = Math.max(this.hitStop || 0, COMBAT_FEEL.hitStopElite);
       } else if ((this.shake || 0) < COMBAT_FEEL.shakeKillCap) {
         this.shake = Math.min(COMBAT_FEEL.shakeKillCap, (this.shake || 0) + COMBAT_FEEL.shakeKill);
       }

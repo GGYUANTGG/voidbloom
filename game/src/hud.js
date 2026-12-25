@@ -2,14 +2,31 @@
 // the dash cooldown, carried weapons and the wave banner. Drawn on canvas so
 // screenshots show the full game, chrome and all.
 
-import { WEAPONS } from './weapons.js?v=20261226a';
-import { biomeForWave } from './config.js?v=20261226a';
-import { ICON_COLOR, drawIcon, traceCutRect, traceCutDiamond } from './icons.js?v=20261226a';
-import { SCHOOLS } from './builds.js?v=20261226a';
-import { TUTORIAL_STEPS, currentTutorialStep, wrapTutorialText } from './tutorial.js?v=20261226a';
-import { getSettings } from './settings.js?v=20261226a';
-import { computeTouchLayout } from './input.js?v=20261226a';
-import { L } from './i18n.js?v=20261226a';
+import { WEAPONS } from './weapons.js?v=20261226b';
+import { biomeForWave } from './config.js?v=20261226b';
+import { ICON_COLOR, drawIcon, traceCutRect, traceCutDiamond } from './icons.js?v=20261226b';
+import { SCHOOLS } from './builds.js?v=20261226b';
+import { TUTORIAL_STEPS, currentTutorialStep, wrapTutorialText } from './tutorial.js?v=20261226b';
+import { getSettings } from './settings.js?v=20261226b';
+import { computeTouchLayout } from './input.js?v=20261226b';
+import { L } from './i18n.js?v=20261226b';
+
+// Bar fill gradients are vertical and bars sit at fixed y/h per layout, so
+// cache by geometry+color instead of allocating ~4 gradients per frame.
+const barGradients = new Map();
+function barGradient(ctx, y, h, fill) {
+  const key = `${y}|${h}|${fill}`;
+  let grad = barGradients.get(key);
+  if (!grad) {
+    grad = ctx.createLinearGradient(0, y, 0, y + h);
+    grad.addColorStop(0, '#ffffff');
+    grad.addColorStop(0.35, fill);
+    grad.addColorStop(1, fill);
+    if (barGradients.size > 32) barGradients.clear();
+    barGradients.set(key, grad);
+  }
+  return grad;
+}
 
 // Angled crystal-frame bar: slanted ends, dark glass track, gradient fill
 // with segment ticks, bright leading edge. No plain rectangles.
@@ -34,12 +51,8 @@ function bar(ctx, x, y, w, h, fraction, fill, back = 'rgba(10,6,26,0.72)') {
     ctx.save();
     frame(1.5);
     ctx.clip();
-    const grad = ctx.createLinearGradient(x, y, x, y + h);
-    grad.addColorStop(0, '#ffffff');
-    grad.addColorStop(0.35, fill);
-    grad.addColorStop(1, fill);
     ctx.globalAlpha = 0.92;
-    ctx.fillStyle = grad;
+    ctx.fillStyle = barGradient(ctx, y, h, fill);
     ctx.fillRect(x, y, w * frac, h);
     ctx.globalAlpha = 1;
     ctx.fillStyle = 'rgba(5,2,16,0.35)';
