@@ -6,9 +6,21 @@ import {
   drawRiggedPlayer, drawRiggedDrifter, drawRiggedDarter,
   drawRiggedSpitter, drawRiggedWeaver, drawRiggedBrute, drawRiggedBoss,
   DARTER_CYCLE, evalDarterAttack, lerp, angLerp,
-} from './rigged.js?v=20261225o';
+} from './rigged.js?v=20261225p';
 
 const canvas = document.getElementById('c');
+// Keep the loading overlay until painted sprites arrive (or 10s pass),
+// so reviewers never stare at an unexplained grey rectangle.
+import('./painted.js?v=20261225p').then((m) => {
+  const t0 = Date.now();
+  const poll = setInterval(() => {
+    if (m.assetsReady || Date.now() - t0 > 10000) {
+      clearInterval(poll);
+      window.__voidbloomBoot = 'ok';
+      document.getElementById('loading')?.remove();
+    }
+  }, 120);
+}).catch(() => { window.__voidbloomBoot = 'ok'; document.getElementById('loading')?.remove(); });
 const ctx = canvas.getContext('2d');
 const params = new URLSearchParams(location.search);
 

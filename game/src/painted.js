@@ -1,13 +1,29 @@
 // Painted sprite assets (generated, chroma-keyed, trimmed). Procedural art in
 // art.js remains the fallback until each image loads, so the game never waits
 // on the network to start.
-import { ASSET_DATA } from './assets-data.js?v=20261225o';
+// Assets load asynchronously: the 1.9MB data module must never block boot
+// (a slow/failed fetch used to leave a silent black/grey page). Procedural
+// art covers until paintings arrive.
+let ASSET_DATA = {};
+export let assetsReady = false;
+import('./assets-data.js?v=20261225p').then((m) => {
+  ASSET_DATA = m.ASSET_DATA || {};
+  assetsReady = true;
+  cache.clear();
+  for (const n of NAMES) load(n);
+  loadBackgrounds();
+}).catch((err) => {
+  console.error('voidbloom assets failed to load', err);
+  const el = document.getElementById('loading-note');
+  if (el) el.textContent = '素材加载失败，已切换程序化画面 / Art assets failed, using fallback art';
+});
 
 const NAMES = ['player', 'drifter', 'darter', 'spitter', 'weaver', 'brute', 'boss', 'boss-eye', 'boss-magma', 'boss-mother', 'rooter', 'prism', 'siphon', 'splitter', 'shieldbearer', 'healer', 'sniper'];
 const cache = new Map();
 
 function load(name) {
   if (cache.has(name)) return cache.get(name);
+  if (!ASSET_DATA[name]) return { img: null, white: null };
   const entry = { img: null, white: null };
   cache.set(name, entry);
   if (typeof Image === 'undefined') return entry;
@@ -34,9 +50,10 @@ for (const n of NAMES) load(n);
 
 // One painting per biome; no shared-image recoloring.
 const bgImgs = new Map();
-if (typeof Image !== 'undefined') {
+function loadBackgrounds() {
+  if (typeof Image === 'undefined') return;
   for (const key of ['bg-violet', 'bg-azure', 'bg-crimson', 'bg-garden']) {
-    if (!ASSET_DATA[key]) continue;
+    if (!ASSET_DATA[key] || bgImgs.has(key)) continue;
     const img = new Image();
     img.src = ASSET_DATA[key];
     bgImgs.set(key, img);

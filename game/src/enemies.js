@@ -3,10 +3,10 @@
 // with multi-phase state machines, entrance telegraphs, output windows, and
 // global cooldown gating so high-danger attacks never stack unfairly.
 
-import { rng } from './random.js?v=20261225o';
-import { sound } from './audio.js?v=20261225o';
-import { biomeIndexForWave, BOSS_BY_BIOME, BOSS_BY_WAVE } from './config.js?v=20261225o';
-import { damagePlayer } from './player.js?v=20261225o';
+import { rng } from './random.js?v=20261225p';
+import { sound } from './audio.js?v=20261225p';
+import { biomeIndexForWave, BOSS_BY_BIOME, BOSS_BY_WAVE } from './config.js?v=20261225p';
+import { damagePlayer } from './player.js?v=20261225p';
 
 export const BOSS_SPECS = {
   'void-eye': {

@@ -3,10 +3,10 @@
 // bullet flight, bullet trails, directional hit sparks, crit feedback,
 // build ability hooks, and Prism enemy bullet reflection live here.
 
-import { rng } from './random.js?v=20261225o';
-import { damageEnemy } from './enemies.js?v=20261225o';
-import { sound } from './audio.js?v=20261225o';
-import { playerDamageMult, addCoreHeat, onHitEnemy } from './builds.js?v=20261225o';
+import { rng } from './random.js?v=20261225p';
+import { damageEnemy } from './enemies.js?v=20261225p';
+import { sound } from './audio.js?v=20261225p';
+import { playerDamageMult, addCoreHeat, onHitEnemy } from './builds.js?v=20261225p';
 
 export const WEAPONS = {
   pulse: { name: 'Pulse Blaster', color: '#fde68a', maxLevel: 5 },
