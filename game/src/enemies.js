@@ -3,10 +3,10 @@
 // with multi-phase state machines, entrance telegraphs, output windows, and
 // global cooldown gating so high-danger attacks never stack unfairly.
 
-import { rng } from './random.js?v=20261225m';
-import { sound } from './audio.js?v=20261225m';
-import { biomeIndexForWave, BOSS_BY_BIOME, BOSS_BY_WAVE } from './config.js?v=20261225m';
-import { damagePlayer } from './player.js?v=20261225m';
+import { rng } from './random.js?v=20261225n';
+import { sound } from './audio.js?v=20261225n';
+import { biomeIndexForWave, BOSS_BY_BIOME, BOSS_BY_WAVE } from './config.js?v=20261225n';
+import { damagePlayer } from './player.js?v=20261225n';
 
 export const BOSS_SPECS = {
   'void-eye': {
@@ -84,8 +84,8 @@ function angleDiff(a, b) {
 
 function clampPos(world, x, y, margin) {
   return {
-    x: Math.max(margin, Math.min(world.width - margin, x)),
-    y: Math.max(margin, Math.min(world.height - margin, y)),
+    x: Math.max(margin, Math.min(world.arenaW - margin, x)),
+    y: Math.max(margin, Math.min(world.arenaH - margin, y)),
   };
 }
 
@@ -129,8 +129,8 @@ export function spawnBoss(world, forcedKind = null) {
     kind: 'boss',
     bossKind,
     bossName: spec.name,
-    x: world.width / 2,
-    y: Math.min(160, world.height * 0.24),
+    x: world.arenaW / 2,
+    y: Math.min(160, world.arenaH * 0.24),
     vx: 0, vy: 0,
     hp,
     maxHp: hp,
@@ -415,8 +415,8 @@ export function updateEnemies(world, dt) {
     enemy.y += (enemy.vy + enemy.knockY) * dt;
     enemy.knockX *= Math.max(0, 1 - 9 * dt);
     enemy.knockY *= Math.max(0, 1 - 9 * dt);
-    enemy.x = Math.max(enemy.radius, Math.min(world.width - enemy.radius, enemy.x));
-    enemy.y = Math.max(enemy.radius, Math.min(world.height - enemy.radius, enemy.y));
+    enemy.x = Math.max(enemy.radius, Math.min(world.arenaW - enemy.radius, enemy.x));
+    enemy.y = Math.max(enemy.radius, Math.min(world.arenaH - enemy.radius, enemy.y));
   }
 }
 
@@ -677,8 +677,8 @@ function updateMagmaBeast(world, boss, dt) {
       d.trailTick = 0.34;
       spawnLavaPool(world, boss.x, boss.y, 48, 0.85, 5.2);
     }
-    const hitWall = boss.x <= boss.radius + 4 || boss.x >= world.width - boss.radius - 4
-      || boss.y <= boss.radius + 4 || boss.y >= world.height - boss.radius - 4;
+    const hitWall = boss.x <= boss.radius + 4 || boss.x >= world.arenaW - boss.radius - 4
+      || boss.y <= boss.radius + 4 || boss.y >= world.arenaH - boss.radius - 4;
     if (boss.actionTimer <= 0 || hitWall) {
       boss.vx = 0;
       boss.vy = 0;
@@ -881,8 +881,8 @@ function updateAbyssMother(world, boss, dt) {
   }
 
   boss.damageMult = 1;
-  const cx = world.width / 2 + Math.cos(boss.wobble * 0.28) * 180;
-  const cy = world.height * 0.34 + Math.sin(boss.wobble * 0.42) * 90;
+  const cx = world.arenaW / 2 + Math.cos(boss.wobble * 0.28) * 180;
+  const cy = world.arenaH * 0.34 + Math.sin(boss.wobble * 0.42) * 90;
   steer(boss, cx, cy, dt, phase === 2 ? 1.2 : 1.0);
 
   boss.globalCd = Math.max(0, boss.globalCd - dt);
@@ -893,7 +893,7 @@ function updateAbyssMother(world, boss, dt) {
 
   if (boss.cd3 <= 0) {
     // Orient safe gap roughly toward arena center so player never gets pushed into a corner.
-    const toCenter = Math.atan2(world.height / 2 - player.y, world.width / 2 - player.x);
+    const toCenter = Math.atan2(world.arenaH / 2 - player.y, world.arenaW / 2 - player.x);
     const gapAngle = toCenter + rng.range(-0.6, 0.6);
     const center = clampPos(world, player.x, player.y, 90);
     enterBossAction(boss, 'tentacle-ring-warn', phase === 1 ? 0.9 : 0.78, {
@@ -989,8 +989,8 @@ function updateFinalBloom(world, boss, dt) {
       const dashScale = player.dashTime > 0 ? 0.15 : 1;
       const falloff = 0.45 + 0.55 * (1 - dist / d.radius);
       const pull = d.force * falloff * dashScale;
-      player.x = Math.max(player.radius, Math.min(world.width - player.radius, player.x + (dx / dist) * pull * dt));
-      player.y = Math.max(player.radius, Math.min(world.height - player.radius, player.y + (dy / dist) * pull * dt));
+      player.x = Math.max(player.radius, Math.min(world.arenaW - player.radius, player.x + (dx / dist) * pull * dt));
+      player.y = Math.max(player.radius, Math.min(world.arenaH - player.radius, player.y + (dy / dist) * pull * dt));
     }
     if (boss.actionTimer <= 0) {
       // Counter-ring of spaced petals after pull pulse.
@@ -1061,8 +1061,8 @@ function updateFinalBloom(world, boss, dt) {
 
   // Idle regal drift.
   boss.damageMult = 1;
-  const targetX = world.width / 2 + Math.cos(boss.wobble * 0.34) * 210;
-  const targetY = world.height * 0.32 + Math.sin(boss.wobble * 0.5) * 110;
+  const targetX = world.arenaW / 2 + Math.cos(boss.wobble * 0.34) * 210;
+  const targetY = world.arenaH * 0.32 + Math.sin(boss.wobble * 0.5) * 110;
   steer(boss, targetX, targetY, dt, phase === 3 ? 1.3 : phase === 2 ? 1.15 : 1.0);
 
   boss.globalCd = Math.max(0, boss.globalCd - dt);
@@ -1078,7 +1078,7 @@ function updateFinalBloom(world, boss, dt) {
       const a = boss.wobble + (i / count) * Math.PI * 2;
       let pt = clampPos(world, boss.x + Math.cos(a) * 210, boss.y + Math.sin(a) * 160, 85);
       if (Math.hypot(pt.x - player.x, pt.y - player.y) < 150) {
-        pt = clampPos(world, world.width - pt.x, pt.y, 85);
+        pt = clampPos(world, world.arenaW - pt.x, pt.y, 85);
       }
       spots.push(pt);
     }

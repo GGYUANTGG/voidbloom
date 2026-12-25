@@ -2,7 +2,7 @@
 // router. Keys are stored by code (KeyW, ArrowUp, ...) so layout never matters,
 // and every press is also queued once so menus can react to a tap, not a hold.
 
-import { getSettings } from './settings.js?v=20261225m';
+import { getSettings } from './settings.js?v=20261225n';
 
 export const GAMEPAD_DEADZONE = 0.18;
 
@@ -46,6 +46,7 @@ export function readGamepadState(pad, deadzone = GAMEPAD_DEADZONE) {
 export class Input {
   constructor(canvas) {
     this.canvas = canvas;
+    this.viewScale = 1; this.viewOffX = 0; this.viewOffY = 0;
     this.keys = new Set();
     this.pressed = new Set();
     this.mouseX = 0;
@@ -75,15 +76,21 @@ export class Input {
     };
     window.addEventListener('blur', resetAll);
     document.addEventListener('visibilitychange', () => { if (document.hidden) resetAll(); });
-    canvas.addEventListener('mousemove', (event) => {
+    const toLogical = (clientX, clientY) => {
       const rect = canvas.getBoundingClientRect();
-      this.mouseX = event.clientX - rect.left;
-      this.mouseY = event.clientY - rect.top;
+      return {
+        x: (clientX - rect.left - this.viewOffX) / this.viewScale,
+        y: (clientY - rect.top - this.viewOffY) / this.viewScale,
+      };
+    };
+    this._toLogical = toLogical;
+    canvas.addEventListener('mousemove', (event) => {
+      const pos = toLogical(event.clientX, event.clientY);
+      this.mouseX = pos.x; this.mouseY = pos.y;
     });
     canvas.addEventListener('mousedown', (event) => {
       this.mouseDown = true;
-      const rect = canvas.getBoundingClientRect();
-      this.clicks.push({ x: event.clientX - rect.left, y: event.clientY - rect.top });
+      this.clicks.push(toLogical(event.clientX, event.clientY));
     });
     window.addEventListener('mouseup', () => {
       this.mouseDown = false;
@@ -97,19 +104,14 @@ export class Input {
     this.touchAim = { id: null, ox: 0, oy: 0, dx: 0, dy: 0, t0: 0, sx: 0, sy: 0 };
     this.lastLeftTap = 0;
     const touchPos = (touch) => {
-      const rect = canvas.getBoundingClientRect();
-      return { x: touch.clientX - rect.left, y: touch.clientY - rect.top, w: rect.width };
+      const pos = this._toLogical(touch.clientX, touch.clientY);
+      return { x: pos.x, y: pos.y, w: 1280 };
     };
     const touchBtnLayout = (rect, s) => {
-      const shortLandscape = rect.height < 430;
-      const dashX = s.leftHanded ? 66 : rect.width - 66;
-      const dashY = shortLandscape ? rect.height - 96 : rect.height - 196;
-      const overloadX = shortLandscape
-        ? (s.leftHanded ? dashX + 86 : dashX - 86)
-        : dashX;
-      const overloadY = shortLandscape
-        ? dashY
-        : Math.max(145, rect.height - 296);
+      const dashX = s.leftHanded ? 66 : 1280 - 66;
+      const dashY = 720 - 196;
+      const overloadX = dashX;
+      const overloadY = 720 - 296;
       return { dashX, dashY, overloadX, overloadY };
     };
     this._touchBtnLayout = touchBtnLayout;
@@ -143,14 +145,15 @@ export class Input {
         stick.id = touch.identifier;
         if (s.fixedSticks) {
           const left = (stick === this.touchMove) !== s.leftHanded;
-          stick.ox = left ? 105 : rect.width - 105;
-          stick.oy = rect.height - 105;
-          stick.dx = x - stick.ox; stick.dy = y - stick.oy;
-          if (stick === this.touchAim && Math.hypot(stick.dx, stick.dy) >= 14) {
-            this.mouseDown = true;
-          }
+          stick.ox = left ? 105 : 1280 - 105;
+          stick.oy = 720 - 105;
+          // Relative capture: deflection starts at zero and follows the
+          // drag from the touch point, so grabbing a fixed stick never
+          // jumps the character.
+          stick.gx = x; stick.gy = y;
+          stick.dx = 0; stick.dy = 0;
         } else {
-          stick.ox = x; stick.oy = y; stick.dx = 0; stick.dy = 0;
+          stick.ox = x; stick.oy = y; stick.gx = x; stick.gy = y; stick.dx = 0; stick.dy = 0;
         }
         stick.t0 = performance.now(); stick.sx = x; stick.sy = y;
       }
@@ -160,7 +163,10 @@ export class Input {
       for (const touch of event.changedTouches) {
         const { x, y } = touchPos(touch);
         for (const stick of [this.touchMove, this.touchAim]) {
-          if (stick.id === touch.identifier) { stick.dx = x - stick.ox; stick.dy = y - stick.oy; }
+          if (stick.id === touch.identifier) {
+            stick.dx = x - (stick.gx ?? stick.ox);
+            stick.dy = y - (stick.gy ?? stick.oy);
+          }
         }
       }
       const aim = this.touchAimVector();
@@ -183,6 +189,10 @@ export class Input {
     };
     canvas.addEventListener('touchend', releaseTouch, { passive: false });
     canvas.addEventListener('touchcancel', releaseTouch, { passive: false });
+  }
+
+  setViewTransform(scale, offX, offY) {
+    this.viewScale = scale || 1; this.viewOffX = offX || 0; this.viewOffY = offY || 0;
   }
 
   /** Poll the first connected gamepad (standard mapping) once per simulation step. */
@@ -257,9 +267,9 @@ export class Input {
       ctx.fillText('绽放', overloadX, overloadY);
       if (s.fixedSticks) {
         // Always show faint fixed-stick anchors so players know where to rest thumbs.
-        for (const anchorX of [105, rect.width - 105]) {
+        for (const anchorX of [105, 1280 - 105]) {
           ctx.beginPath();
-          ctx.arc(anchorX, rect.height - 105, s.stickRadius, 0, Math.PI * 2);
+          ctx.arc(anchorX, 720 - 105, s.stickRadius, 0, Math.PI * 2);
           ctx.strokeStyle = `rgba(167, 139, 250, ${s.stickOpacity * 0.35})`;
           ctx.lineWidth = 1.5;
           ctx.stroke();

@@ -2,17 +2,17 @@
 // spawning, kills and their rewards, experience shards, hearts, collisions
 // and the win/lose edges of a run. Rendering and input live elsewhere.
 
-import { RUN, STORAGE_KEY, isBossWave, enemyHpScale, biomeForWave, biomeIndexForWave } from './config.js?v=20261225m';
+import { RUN, ARENA, STORAGE_KEY, isBossWave, enemyHpScale, biomeForWave, biomeIndexForWave } from './config.js?v=20261225n';
 export { isBossWave, enemyHpScale, biomeForWave, biomeIndexForWave };
-import { ParticleField } from './particles.js?v=20261225m';
-import { createPlayer, updatePlayer, damagePlayer, playerMagnet } from './player.js?v=20261225m';
-import { spawnEnemy, spawnBoss, updateEnemies, damageEnemy } from './enemies.js?v=20261225m';
-import { updateWeapons, updateBullets, giveWeapon, COMBAT_FEEL } from './weapons.js?v=20261225m';
-import { rng } from './random.js?v=20261225m';
-import { sound } from './audio.js?v=20261225m';
-import { updateBuild, SCHOOLS, FUSIONS, evolutionStage, EVOLUTION_NAMES, healPlayer } from './builds.js?v=20261225m';
-import { recordRun, CODEX_ENEMIES } from './meta.js?v=20261225m';
-import { createTutorialState, updateTutorial } from './tutorial.js?v=20261225m';
+import { ParticleField } from './particles.js?v=20261225n';
+import { createPlayer, updatePlayer, damagePlayer, playerMagnet } from './player.js?v=20261225n';
+import { spawnEnemy, spawnBoss, updateEnemies, damageEnemy } from './enemies.js?v=20261225n';
+import { updateWeapons, updateBullets, giveWeapon, COMBAT_FEEL } from './weapons.js?v=20261225n';
+import { rng } from './random.js?v=20261225n';
+import { sound } from './audio.js?v=20261225n';
+import { updateBuild, SCHOOLS, FUSIONS, evolutionStage, EVOLUTION_NAMES, healPlayer } from './builds.js?v=20261225n';
+import { recordRun, CODEX_ENEMIES } from './meta.js?v=20261225n';
+import { createTutorialState, updateTutorial } from './tutorial.js?v=20261225n';
 
 const ENEMY_NAMES = Object.fromEntries(CODEX_ENEMIES.map(([id, name]) => [id, name]));
 const BOSS_NAMES = {
@@ -57,6 +57,7 @@ export function formatBuildSummary(player) {
 export function createWorld(width, height) {
   return {
     width, height,
+    arenaW: ARENA.width, arenaH: ARENA.height, camX: 0, camY: 0,
     state: 'title',
     selectedMode: 'standard',
     mode: 'standard',
@@ -409,7 +410,9 @@ export function startRun(world, options = {}) {
   const requestedWave = options.practiceWave ?? world.practiceWave ?? 1;
   const startWave = mode === 'practice' && [1, 5, 10].includes(requestedWave) ? requestedWave : 1;
 
-  world.player = createPlayer(world.width / 2, world.height / 2);
+  world.player = createPlayer(world.arenaW / 2, world.arenaH / 2);
+  world.camX = Math.max(0, Math.min(world.arenaW - world.width, world.player.x - world.width / 2));
+  world.camY = Math.max(0, Math.min(world.arenaH - world.height, world.player.y - world.height / 2));
   giveWeapon(world.player, 'pulse');
   world.enemies = [];
   world.bullets = [];
@@ -531,18 +534,20 @@ export function beginWave(world, wave) {
 }
 
 function spawnFromEdge(world, kind) {
-  const side = rng.int(0, 3);
-  const margin = 30;
-  let x = 0;
-  let y = 0;
-  if (side === 0) { x = rng.range(margin, world.width - margin); y = margin; }
-  if (side === 1) { x = rng.range(margin, world.width - margin); y = world.height - margin; }
-  if (side === 2) { x = margin; y = rng.range(margin, world.height - margin); }
-  if (side === 3) { x = world.width - margin; y = rng.range(margin, world.height - margin); }
+  // Spawn on a ring around the player (just outside the camera view),
+  // clamped into the fixed arena, so pressure is screen-size independent.
+  const p = world.player;
+  let x = p.x, y = p.y;
+  for (let tries = 0; tries < 12; tries++) {
+    const a = rng.angle();
+    const d = rng.range(620, 780);
+    x = Math.max(30, Math.min(world.arenaW - 30, p.x + Math.cos(a) * d));
+    y = Math.max(30, Math.min(world.arenaH - 30, p.y + Math.sin(a) * d));
+    if (Math.hypot(x - p.x, y - p.y) >= 480) break;
+  }
   const hpScale = enemyHpScale(world.wave);
   const elite = world.wave >= 4 && rng.chance(0.07)
     ? rng.pick(['swift', 'armored', 'vampiric', 'explosive', 'shielded', 'giant']) : null;
-  // 0.6s edge-spawn warning ring so enemies never pop silently onto the player.
   world.spawnWarnings = world.spawnWarnings || [];
   world.spawnWarnings.push({ kind, x, y, hpScale, elite, timer: 0.6, maxTimer: 0.6 });
 }
@@ -728,8 +733,8 @@ export function updateWorld(world, input, dt) {
 
 function clampHazardPos(world, x, y, margin) {
   return {
-    x: Math.max(margin, Math.min(world.width - margin, x)),
-    y: Math.max(margin, Math.min(world.height - margin, y)),
+    x: Math.max(margin, Math.min(world.arenaW - margin, x)),
+    y: Math.max(margin, Math.min(world.arenaH - margin, y)),
   };
 }
 
@@ -746,7 +751,7 @@ function pickSafeSpot(world, minFromPlayer, maxFromPlayer, margin, existing, min
     }
     if (clear) return pt;
   }
-  return clampHazardPos(world, rng.range(margin, world.width - margin), rng.range(margin, world.height - margin), margin);
+  return clampHazardPos(world, rng.range(margin, world.arenaW - margin), rng.range(margin, world.arenaH - margin), margin);
 }
 
 function spawnBiomeHazard(world) {
@@ -893,8 +898,8 @@ export function updateHazards(world, dt) {
         const localY = -dx * sa + dy * ca;
         if (Math.abs(localX) <= halfL && Math.abs(localY) <= halfW) {
           const speed = (h.force || 155) * scale;
-          ent.x = Math.max(ent.radius, Math.min(world.width - ent.radius, ent.x + ca * speed * dt));
-          ent.y = Math.max(ent.radius, Math.min(world.height - ent.radius, ent.y + sa * speed * dt));
+          ent.x = Math.max(ent.radius, Math.min(world.arenaW - ent.radius, ent.x + ca * speed * dt));
+          ent.y = Math.max(ent.radius, Math.min(world.arenaH - ent.radius, ent.y + sa * speed * dt));
         }
       };
       if (!player.dead) pushEntity(player, player.dashTime > 0 ? 0.15 : 1);
@@ -922,8 +927,8 @@ export function updateHazards(world, dt) {
         const dist = Math.hypot(dx, dy) || 1;
         if (dist < h.r && dist > 10) {
           const weight = 0.4 + 0.6 * (1 - dist / h.r);
-          ent.x = Math.max(ent.radius, Math.min(world.width - ent.radius, ent.x + (dx / dist) * force * weight * dt));
-          ent.y = Math.max(ent.radius, Math.min(world.height - ent.radius, ent.y + (dy / dist) * force * weight * dt));
+          ent.x = Math.max(ent.radius, Math.min(world.arenaW - ent.radius, ent.x + (dx / dist) * force * weight * dt));
+          ent.y = Math.max(ent.radius, Math.min(world.arenaH - ent.radius, ent.y + (dy / dist) * force * weight * dt));
         }
         return dist;
       };
@@ -944,8 +949,8 @@ export function updateHazards(world, dt) {
         const dy = ent.y - h.y;
         const dist = Math.hypot(dx, dy) || 1;
         if (Math.abs(dist - h.r) < 26) {
-          ent.x = Math.max(ent.radius, Math.min(world.width - ent.radius, ent.x + (dx / dist) * force * dt));
-          ent.y = Math.max(ent.radius, Math.min(world.height - ent.radius, ent.y + (dy / dist) * force * dt));
+          ent.x = Math.max(ent.radius, Math.min(world.arenaW - ent.radius, ent.x + (dx / dist) * force * dt));
+          ent.y = Math.max(ent.radius, Math.min(world.arenaH - ent.radius, ent.y + (dy / dist) * force * dt));
         }
       };
       if (!player.dead) pushOut(player, (h.force || 260) * (player.dashTime > 0 ? 0.15 : 1));
@@ -998,6 +1003,15 @@ export function seedAmbient(world) {
       size: rng.range(13, 30),
     });
   }
+}
+
+export function updateCamera(world, dt) {
+  const p = world.player;
+  const tx = Math.max(0, Math.min(world.arenaW - world.width, p.x - world.width / 2));
+  const ty = Math.max(0, Math.min(world.arenaH - world.height, p.y - world.height / 2));
+  const k = 1 - Math.exp(-dt * 6);
+  world.camX += (tx - world.camX) * k;
+  world.camY += (ty - world.camY) * k;
 }
 
 export function updateAmbient(world, dt) {

@@ -2,12 +2,16 @@
 // level-up draft, game over and victory. Each returns its clickable buttons
 // so main.js can route mouse clicks without knowing the layout.
 
-import { ICON_COLOR, drawIcon, traceCutDiamond } from './icons.js?v=20261225m';
-import { getSettings } from './settings.js?v=20261225m';
-import { MODES, ACHIEVEMENTS, CODEX_ENEMIES, getStats } from './meta.js?v=20261225m';
-import { SCHOOLS, EVOLUTION_NAMES, evolutionStage } from './builds.js?v=20261225m';
-import { sprite, spriteWhite } from './painted.js?v=20261225m';
-import { formatBuildSummary } from './world.js?v=20261225m';
+import { ICON_COLOR, drawIcon, traceCutDiamond } from './icons.js?v=20261225n';
+import { getSettings } from './settings.js?v=20261225n';
+import { MODES, ACHIEVEMENTS, CODEX_ENEMIES, getStats } from './meta.js?v=20261225n';
+import { SCHOOLS, EVOLUTION_NAMES, evolutionStage } from './builds.js?v=20261225n';
+import { sprite, spriteWhite } from './painted.js?v=20261225n';
+import { formatBuildSummary } from './world.js?v=20261225n';
+
+// UI language: settings.language switches main-menu/settings/codex chrome.
+// (Ability/enemy names stay bilingual by design.)
+export function t(zh, en) { return getSettings().language === 'en' ? en : zh; }
 
 const MODE_ORDER = [
   { id: 'standard', label: '标准 Standard', short: '标准', accent: '#8b7cff' },
@@ -605,10 +609,10 @@ export function drawTitle(ctx, world) {
   // Secondary menu row: Codex, Help, Settings, Sound.
   const secY = nextY + 64;
   const secItems = [
-    ['图鉴 Codex', 'codex', '#c084fc'],
-    ['说明 Help', 'help', '#475569'],
-    ['设置 Settings', 'settings', '#475569'],
-    [world.soundOn ? '🔊 音效开' : '🔇 音效关', 'sound', '#475569'],
+    [t('图鉴 Codex', 'Codex'), 'codex', '#c084fc'],
+    [t('说明 Help', 'Help'), 'help', '#475569'],
+    [t('设置 Settings', 'Settings'), 'settings', '#475569'],
+    [world.soundOn ? t('🔊 音效开', '🔊 Sound on') : t('🔇 音效关', '🔇 Sound off'), 'sound', '#475569'],
   ];
   if (small) {
     const bw = Math.min(156, (world.width - 42) / 2);
@@ -658,14 +662,14 @@ export function drawCodex(ctx, world) {
   ctx.textAlign = 'center';
   ctx.font = `900 ${small ? 24 : 30}px system-ui, sans-serif`;
   ctx.fillStyle = '#f3e8ff';
-  ctx.fillText('虚空图鉴 · CODEX', cx, Math.max(44, h * 0.08));
+  ctx.fillText(t('虚空图鉴 · CODEX', 'CODEX'), cx, Math.max(44, h * 0.08));
 
   // Tab bar
   const tabY = Math.max(58, h * 0.11);
   const tabs = [
-    ['enemies', `敌人 ${seenCount}/${CODEX_ENEMIES.length}`, '#c084fc'],
-    ['achievements', `成就 ${unlockedCount}/${ACHIEVEMENTS.length}`, '#fbbf24'],
-    ['stats', '生涯统计 Stats', '#38bdf8'],
+    ['enemies', `${t('敌人', 'Enemies')} ${seenCount}/${CODEX_ENEMIES.length}`, '#c084fc'],
+    ['achievements', `${t('成就', 'Achievements')} ${unlockedCount}/${ACHIEVEMENTS.length}`, '#fbbf24'],
+    ['stats', t('生涯统计 Stats', 'Lifetime Stats'), '#38bdf8'],
   ];
   const tabGap = 10;
   const tabW = Math.min(186, (w - 48 - tabGap * 2) / 3);
@@ -871,7 +875,7 @@ export function drawCodex(ctx, world) {
     ctx.fillText(`最近构筑：${stats.lastBuild || '暂无记录'}`, px + 24, Math.min(bodyTop + panelH - 14, buildY), panelW - 48);
   }
 
-  button(ctx, world, cx - 95, h - 58, 190, 44, '返回 Back', 'codex-close', '#7c3aed');
+  button(ctx, world, cx - 95, h - 58, 190, 44, t('返回 Back', 'Back'), 'codex-close', '#7c3aed');
   ctx.restore();
 }
 
@@ -1389,20 +1393,20 @@ export function drawSettings(ctx, world) {
   const twoCol = world.height < 560 && world.width >= 560;
   ctx.font = `800 ${twoCol ? 22 : 30}px system-ui, sans-serif`;
   ctx.fillStyle = '#f8fafc';
-  ctx.fillText('设置 Settings', cx, twoCol ? 38 : world.height * 0.14);
+  ctx.fillText(t('设置 Settings', 'Settings'), cx, twoCol ? 38 : world.height * 0.14);
   const rows = [
-    ['摇杆大小', `${Math.round(st.stickRadius)}`, 'set-stickRadius'],
-    ['摇杆透明度', st.stickOpacity.toFixed(2), 'set-stickOpacity'],
-    ['摇杆灵敏度', st.stickSensitivity.toFixed(1), 'set-stickSensitivity'],
-    ['左右手', st.leftHanded ? '左手' : '右手', 'set-leftHanded'],
-    ['摇杆位置', st.fixedSticks ? '固定' : '浮动', 'set-fixedSticks'],
-    ['震屏强度', st.shake.toFixed(1), 'set-shake'],
-    ['闪光强度', st.flash.toFixed(1), 'set-flash'],
-    ['粒子强度', st.particles.toFixed(1), 'set-particles'],
-    ['震动', st.vibration ? '开' : '关', 'set-vibration'],
-    ['音乐音量', st.musicVolume.toFixed(1), 'set-musicVolume'],
-    ['音效音量', st.sfxVolume.toFixed(1), 'set-sfxVolume'],
-    ['语言', st.language === 'zh' ? '中文' : 'English', 'set-language'],
+    [t('摇杆大小', 'Stick size'), `${Math.round(st.stickRadius)}`, 'set-stickRadius'],
+    [t('摇杆透明度', 'Stick opacity'), st.stickOpacity.toFixed(2), 'set-stickOpacity'],
+    [t('摇杆灵敏度', 'Stick sensitivity'), st.stickSensitivity.toFixed(1), 'set-stickSensitivity'],
+    [t('左右手', 'Handedness'), st.leftHanded ? t('左手', 'Left') : t('右手', 'Right'), 'set-leftHanded'],
+    [t('摇杆位置', 'Stick position'), st.fixedSticks ? t('固定', 'Fixed') : t('浮动', 'Floating'), 'set-fixedSticks'],
+    [t('震屏强度', 'Screen shake'), st.shake.toFixed(1), 'set-shake'],
+    [t('闪光强度', 'Flash'), st.flash.toFixed(1), 'set-flash'],
+    [t('粒子强度', 'Particles'), st.particles.toFixed(1), 'set-particles'],
+    [t('震动', 'Vibration'), st.vibration ? t('开', 'On') : t('关', 'Off'), 'set-vibration'],
+    [t('音乐音量', 'Music volume'), st.musicVolume.toFixed(1), 'set-musicVolume'],
+    [t('音效音量', 'SFX volume'), st.sfxVolume.toFixed(1), 'set-sfxVolume'],
+    [t('语言', 'Language'), st.language === 'zh' ? '中文' : 'English', 'set-language'],
   ];
   if (twoCol) {
     const gap = 12;
@@ -1417,7 +1421,7 @@ export function drawSettings(ctx, world) {
       const bx = col === 0 ? cx - bw - gap / 2 : cx + gap / 2;
       button(ctx, world, bx, startY + r * rowH, bw, rowH - 5, `${label}：${value}`, action, '#334155', { fontSize: 12.5 });
     });
-    button(ctx, world, cx - 85, world.height - 52, 170, 38, '返回 Back', 'settings-close', '#7c3aed');
+    button(ctx, world, cx - 85, world.height - 52, 170, 38, t('返回 Back', 'Back'), 'settings-close', '#7c3aed');
   } else {
     const rowH = Math.min(42, Math.max(30, (world.height * 0.68) / rows.length));
     rows.forEach(([label, value, action], i) => {
@@ -1425,7 +1429,7 @@ export function drawSettings(ctx, world) {
       button(ctx, world, cx - bw / 2, world.height * 0.18 + i * rowH, bw, rowH - 6,
         `${label}：${value}`, action, '#334155');
     });
-    button(ctx, world, cx - 90, world.height * 0.9, 180, 44, '返回 Back', 'settings-close', '#7c3aed');
+    button(ctx, world, cx - 90, world.height * 0.9, 180, 44, t('返回 Back', 'Back'), 'settings-close', '#7c3aed');
   }
   ctx.restore();
 }

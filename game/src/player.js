@@ -1,10 +1,10 @@
 // The Warden: movement, dashing with i-frames, taking damage through armour
 // and build shields, and the passive stats that upgrades grow.
 
-import { PLAYER } from './config.js?v=20261225m';
-import { sound } from './audio.js?v=20261225m';
-import { createBuild, evolutionStage, healPlayer, onPlayerDashStart, onPlayerShieldBreak } from './builds.js?v=20261225m';
-import { vibrate } from './settings.js?v=20261225m';
+import { PLAYER } from './config.js?v=20261225n';
+import { sound } from './audio.js?v=20261225n';
+import { createBuild, evolutionStage, healPlayer, onPlayerDashStart, onPlayerShieldBreak } from './builds.js?v=20261225n';
+import { vibrate } from './settings.js?v=20261225n';
 
 export function createPlayer(x, y) {
   return {
@@ -74,10 +74,10 @@ export function updatePlayer(player, input, world, dt) {
   }
   player.x += player.vx * dt;
   player.y += player.vy * dt;
-  player.x = Math.max(player.radius, Math.min(world.width - player.radius, player.x));
-  player.y = Math.max(player.radius, Math.min(world.height - player.radius, player.y));
+  player.x = Math.max(player.radius, Math.min(world.arenaW - player.radius, player.x));
+  player.y = Math.max(player.radius, Math.min(world.arenaH - player.radius, player.y));
 
-  player.aimAngle = Math.atan2(input.mouseY - player.y, input.mouseX - player.x);
+  player.aimAngle = Math.atan2(input.mouseY + (world.camY || 0) - player.y, input.mouseX + (world.camX || 0) - player.x);
   const aim = input.aimVector ? input.aimVector() : input.touchAimVector();
   if (aim) player.aimAngle = Math.atan2(aim.y, aim.x);
   if (player.dashTime > 0) {

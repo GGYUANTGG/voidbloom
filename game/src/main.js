@@ -3,22 +3,22 @@
 // pause, game over and victory. Simulation runs at a fixed 60 Hz step so a
 // run plays the same on every display.
 
-import { VIEW, RUN } from './config.js?v=20261225m';
-import { Input } from './input.js?v=20261225m';
-import { sound } from './audio.js?v=20261225m';
-import { createWorld, startRun, beginWave, updateWorld, updateAmbient, seedAmbient } from './world.js?v=20261225m';
-import { spawnEnemy } from './enemies.js?v=20261225m';
-import { drawWorld } from './render.js?v=20261225m';
-import { setQuality, getQuality, isQualityLocked, QualityMonitor } from './backdrop.js?v=20261225m';
-import { drawHud } from './hud.js?v=20261225m';
-import { toggleFullscreen, bindFullscreenSync } from './fullscreen.js?v=20261225m';
-import { drawTitle, drawPause, drawLevelUp, drawGameOver, drawVictory, drawSettings, drawCodex } from './screens.js?v=20261225m';
-import { loadSettings, getSettings, updateSettings } from './settings.js?v=20261225m';
+import { VIEW, RUN } from './config.js?v=20261225n';
+import { Input } from './input.js?v=20261225n';
+import { sound } from './audio.js?v=20261225n';
+import { createWorld, startRun, beginWave, updateWorld, updateAmbient, seedAmbient, updateCamera } from './world.js?v=20261225n';
+import { spawnEnemy } from './enemies.js?v=20261225n';
+import { drawWorld } from './render.js?v=20261225n';
+import { setQuality, getQuality, isQualityLocked, QualityMonitor } from './backdrop.js?v=20261225n';
+import { drawHud } from './hud.js?v=20261225n';
+import { toggleFullscreen, bindFullscreenSync } from './fullscreen.js?v=20261225n';
+import { drawTitle, drawPause, drawLevelUp, drawGameOver, drawVictory, drawSettings, drawCodex } from './screens.js?v=20261225n';
+import { loadSettings, getSettings, updateSettings } from './settings.js?v=20261225n';
 loadSettings();
-import { rollChoices, applyChoice } from './upgrades.js?v=20261225m';
-import { skipTutorial, updateTutorial } from './tutorial.js?v=20261225m';
-import { setupShot } from './shots.js?v=20261225m';
-import { rng } from './random.js?v=20261225m';
+import { rollChoices, applyChoice } from './upgrades.js?v=20261225n';
+import { skipTutorial, updateTutorial } from './tutorial.js?v=20261225n';
+import { setupShot } from './shots.js?v=20261225n';
+import { rng } from './random.js?v=20261225n';
 
 const canvas = document.getElementById('game');
 const ctx = canvas.getContext('2d');
@@ -37,31 +37,26 @@ const input = new Input(canvas);
 window.__voidbloom = { world, startRun, setQuality, getQuality };
 
 let dpr = 1;
+let viewScale = 1, viewOffX = 0, viewOffY = 0;
 function fitCanvas() {
-  if (shotName) {
-    dpr = 1;
-    canvas.width = VIEW.width;
-    canvas.height = VIEW.height;
-    world.width = VIEW.width;
-    world.height = VIEW.height;
-  } else {
-    dpr = Math.min(window.devicePixelRatio || 1, 2);
-    canvas.width = Math.round(window.innerWidth * dpr);
-    canvas.height = Math.round(window.innerHeight * dpr);
-    world.width = window.innerWidth;
-    world.height = window.innerHeight;
-  }
+  // Fixed logical view (1280x720) letterboxed into any window: layout and
+  // difficulty no longer depend on screen size.
+  dpr = shotName ? 1 : Math.min(window.devicePixelRatio || 1, 2);
+  const vw = shotName ? VIEW.width : window.innerWidth;
+  const vh = shotName ? VIEW.height : window.innerHeight;
+  canvas.width = Math.round(vw * dpr);
+  canvas.height = Math.round(vh * dpr);
+  canvas.style.width = vw + 'px';
+  canvas.style.height = vh + 'px';
+  viewScale = Math.min(vw / VIEW.width, vh / VIEW.height);
+  viewOffX = (vw - VIEW.width * viewScale) / 2;
+  viewOffY = (vh - VIEW.height * viewScale) / 2;
+  world.width = VIEW.width;
+  world.height = VIEW.height;
+  input.setViewTransform(viewScale, viewOffX, viewOffY);
   if (world.state === 'title' || world.state === 'codex') {
     world.player.x = world.width / 2;
     world.player.y = Math.max(58, world.height * 0.105);
-    if (world.width < 760) world.enemies = [];
-  } else {
-    world.player.x = Math.min(world.player.x, world.width - 20);
-    world.player.y = Math.min(world.player.y, world.height - 20);
-    for (const thing of [...world.enemies, ...world.bullets, ...world.enemyBullets]) {
-      thing.x = Math.max(10, Math.min(world.width - 10, thing.x));
-      thing.y = Math.max(10, Math.min(world.height - 10, thing.y));
-    }
   }
 }
 
@@ -294,6 +289,7 @@ function update(dt) {
     world.particles.update(dt);
   } else if (world.state === 'playing') {
     updateWorld(world, input, dt);
+    updateCamera(world, dt);
     if (world.wave !== lastWave) {
       lastWave = world.wave;
       announce(`Wave ${world.wave}. Score ${world.score}.`);
@@ -317,6 +313,9 @@ function update(dt) {
 
 function draw() {
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.fillStyle = '#05030f';
+  ctx.fillRect(0, 0, canvas.width / dpr, canvas.height / dpr);
+  ctx.setTransform(dpr * viewScale, 0, 0, dpr * viewScale, dpr * viewOffX, dpr * viewOffY);
   world.buttons = [];
   drawWorld(ctx, world);
   if (world.state === 'playing' || world.state === 'levelup' || world.state === 'paused') drawHud(ctx, world);
@@ -342,8 +341,8 @@ bindFullscreenSync(document, (active) => {
 let lastFullscreenGestureAt = -Infinity;
 function tryFullscreenGesture(clientX, clientY) {
   const rect = canvas.getBoundingClientRect();
-  const x = clientX - rect.left;
-  const y = clientY - rect.top;
+  const x = (clientX - rect.left - viewOffX) / viewScale;
+  const y = (clientY - rect.top - viewOffY) / viewScale;
   for (const button of world.buttons) {
     if (button.action === 'fullscreen'
       && x >= button.x && x <= button.x + button.w

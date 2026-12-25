@@ -3,9 +3,9 @@
 // and counter-rotate on their own pivots, jellyfish tentacles are smooth tapered
 // verlet splines tucked under a feathered bell, armor plates hinge and breathe.
 // Whole-image translation/rotation only places the rig; it is not the motion.
-import { sprite, spriteWhite } from './painted.js?v=20261225m';
-import { getSettings } from './settings.js?v=20261225m';
-import { evolutionStage, dominantSchool, SCHOOLS } from './builds.js?v=20261225m';
+import { sprite, spriteWhite } from './painted.js?v=20261225n';
+import { getSettings } from './settings.js?v=20261225n';
+import { evolutionStage, dominantSchool, SCHOOLS } from './builds.js?v=20261225n';
 
 const TAU = Math.PI * 2;
 export const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -1780,7 +1780,8 @@ export function drawRiggedSniper(ctx, world, e, dt, opts = {}) {
 
 // ---------- Boss: Hollow Bloom ----------
 export function drawRiggedBoss(ctx, world, e, dt, opts = {}) {
-  const img = sprite('boss');
+  const BOSS_SPRITES = { 'void-eye': 'boss-eye', 'magma-beast': 'boss-magma', 'abyss-mother': 'boss-mother', 'final-bloom': 'boss' };
+  const img = sprite(BOSS_SPRITES[e.bossKind] || 'boss') || sprite('boss');
   if (!img) return false;
   const rig = rigState(e);
   rig.t += dt * rig.freqMul;

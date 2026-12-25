@@ -3,10 +3,10 @@
 // bullet flight, bullet trails, directional hit sparks, crit feedback,
 // build ability hooks, and Prism enemy bullet reflection live here.
 
-import { rng } from './random.js?v=20261225m';
-import { damageEnemy } from './enemies.js?v=20261225m';
-import { sound } from './audio.js?v=20261225m';
-import { playerDamageMult, addCoreHeat, onHitEnemy } from './builds.js?v=20261225m';
+import { rng } from './random.js?v=20261225n';
+import { damageEnemy } from './enemies.js?v=20261225n';
+import { sound } from './audio.js?v=20261225n';
+import { playerDamageMult, addCoreHeat, onHitEnemy } from './builds.js?v=20261225n';
 
 export const WEAPONS = {
   pulse: { name: 'Pulse Blaster', color: '#fde68a', maxLevel: 5 },
@@ -305,7 +305,7 @@ export function updateBullets(world, dt) {
       }
     }
 
-    if (bullet.life <= 0 || bullet.x < -30 || bullet.y < -30 || bullet.x > world.width + 30 || bullet.y > world.height + 30) {
+    if (bullet.life <= 0 || bullet.x < -30 || bullet.y < -30 || bullet.x > world.arenaW + 30 || bullet.y > world.arenaH + 30) {
       bullets.splice(i, 1);
       continue;
     }
@@ -382,7 +382,7 @@ export function updateBullets(world, dt) {
     bullet.life -= dt;
     bullet.x += bullet.vx * dt;
     bullet.y += bullet.vy * dt;
-    if (bullet.life <= 0 || bullet.x < -20 || bullet.y < -20 || bullet.x > world.width + 20 || bullet.y > world.height + 20) {
+    if (bullet.life <= 0 || bullet.x < -20 || bullet.y < -20 || bullet.x > world.arenaW + 20 || bullet.y > world.arenaH + 20) {
       enemyBullets.splice(i, 1);
     }
   }

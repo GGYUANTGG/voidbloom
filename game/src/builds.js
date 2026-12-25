@@ -2,9 +2,9 @@
 // Every ability and fusion has real runtime effects routed through damageEnemy
 // and unified kill handling — zero dead or penalty-only trap cards.
 
-import { rng } from './random.js?v=20261225m';
-import { damageEnemy } from './enemies.js?v=20261225m';
-import { sound } from './audio.js?v=20261225m';
+import { rng } from './random.js?v=20261225n';
+import { damageEnemy } from './enemies.js?v=20261225n';
+import { sound } from './audio.js?v=20261225n';
 
 export const SCHOOLS = {
   thunder: { name: '雷霆连锁', color: '#facc15' },
@@ -113,6 +113,9 @@ export function availableFusions(build) {
       if (!f.schools.every((s) => (build.schoolCount[s] || 0) >= 1)) return false;
       // Don't offer funnel-laser fusion when the player has 0 funnels.
       if (id === 'multi_prism' && !build.abilities.has('funnel_one')) return false;
+      // Well-based fusions need an actual gravity well source.
+      if (['em_singularity', 'mini_star', 'void_garden'].includes(id)
+        && !build.abilities.has('micro_singularity')) return false;
       return true;
     })
     .map(([id]) => id);
@@ -332,8 +335,8 @@ export function onPlayerDashStart(world, startX, startY, dirX, dirY, dashTime) {
     const dist = Math.max(80, Math.hypot(player.vx, player.vy) * dashTime);
     world.spaceRifts.push({
       x1: startX, y1: startY,
-      x2: Math.max(16, Math.min(world.width - 16, startX + dirX * dist)),
-      y2: Math.max(16, Math.min(world.height - 16, startY + dirY * dist)),
+      x2: Math.max(16, Math.min(world.arenaW - 16, startX + dirX * dist)),
+      y2: Math.max(16, Math.min(world.arenaH - 16, startY + dirY * dist)),
       life: 3.0, maxLife: 3.0, radius: 52,
     });
   }

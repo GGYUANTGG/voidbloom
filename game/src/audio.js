@@ -6,7 +6,7 @@
 const MUSIC_NOTES = [0, 3, 5, 7, 10, 12, 10, 7, 5, 3];
 const MUSIC_ROOT = 196; // G3
 
-import { getSettings } from './settings.js?v=20261225m';
+import { getSettings } from './settings.js?v=20261225n';
 
 export class SoundEngine {
   constructor() {

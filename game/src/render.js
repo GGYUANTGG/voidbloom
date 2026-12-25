@@ -2,12 +2,12 @@
 // hearts, lightning zaps, bullets, the brood, the Warden and the weather of
 // falling petals. Capped screen shake and damage number pop are applied here.
 
-import { sprites, PETAL_BY_BIOME } from './sprites.js?v=20261225m';
-import { drawPlayerBody, drawEnemyBody, drawBolt, drawDeathParts, drawHazards, drawBossTelegraphs } from './art.js?v=20261225m';
-import { drawBackdrop, drawForeground } from './backdrop.js?v=20261225m';
-import { biomeForWave } from './world.js?v=20261225m';
-import { rng } from './random.js?v=20261225m';
-import { getSettings } from './settings.js?v=20261225m';
+import { sprites, PETAL_BY_BIOME } from './sprites.js?v=20261225n';
+import { drawPlayerBody, drawEnemyBody, drawBolt, drawDeathParts, drawHazards, drawBossTelegraphs } from './art.js?v=20261225n';
+import { drawBackdrop, drawForeground } from './backdrop.js?v=20261225n';
+import { biomeForWave } from './world.js?v=20261225n';
+import { rng } from './random.js?v=20261225n';
+import { getSettings } from './settings.js?v=20261225n';
 
 const SHAKE_CAP = 14;
 
@@ -69,6 +69,11 @@ export function drawWorld(ctx, world) {
     drawSprite(ctx, petalSprite, petal.x, petal.y, petal.size, 0.5, petal.rotation);
   }
 
+  const camActive = !['title', 'codex'].includes(world.state);
+  ctx.save();
+  if (camActive) ctx.translate(-(world.camX || 0), -(world.camY || 0));
+  // Arena boundary so the fixed playfield edge is readable.
+  if (camActive) { ctx.strokeStyle = 'rgba(167,139,250,0.35)'; ctx.lineWidth = 3; ctx.strokeRect(0, 0, world.arenaW, world.arenaH); }
   drawHazards(ctx, world);
 
   // Edge-spawn warning rings (0.6s telegraph before enemies materialize).
@@ -426,6 +431,7 @@ export function drawWorld(ctx, world) {
   ctx.textBaseline = 'alphabetic';
   ctx.globalAlpha = 1;
 
+  ctx.restore();
   drawForeground(ctx, world, biome);
   ctx.restore();
   ctx.drawImage(getVignette(width, height), 0, 0);
