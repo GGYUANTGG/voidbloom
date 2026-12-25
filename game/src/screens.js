@@ -2,12 +2,12 @@
 // level-up draft, game over and victory. Each returns its clickable buttons
 // so main.js can route mouse clicks without knowing the layout.
 
-import { ICON_COLOR, drawIcon, traceCutDiamond } from './icons.js?v=20261225l';
-import { getSettings } from './settings.js?v=20261225l';
-import { MODES, ACHIEVEMENTS, CODEX_ENEMIES, getStats } from './meta.js?v=20261225l';
-import { SCHOOLS, EVOLUTION_NAMES, evolutionStage } from './builds.js?v=20261225l';
-import { sprite, spriteWhite } from './painted.js?v=20261225l';
-import { formatBuildSummary } from './world.js?v=20261225l';
+import { ICON_COLOR, drawIcon, traceCutDiamond } from './icons.js?v=20261225m';
+import { getSettings } from './settings.js?v=20261225m';
+import { MODES, ACHIEVEMENTS, CODEX_ENEMIES, getStats } from './meta.js?v=20261225m';
+import { SCHOOLS, EVOLUTION_NAMES, evolutionStage } from './builds.js?v=20261225m';
+import { sprite, spriteWhite } from './painted.js?v=20261225m';
+import { formatBuildSummary } from './world.js?v=20261225m';
 
 const MODE_ORDER = [
   { id: 'standard', label: '标准 Standard', short: '标准', accent: '#8b7cff' },
@@ -17,9 +17,11 @@ const MODE_ORDER = [
 ];
 
 const PRACTICE_WAVES = [
-  { wave: 1, label: 'Wave 1 · Lv.1' },
-  { wave: 5, label: 'Wave 5 BOSS · Lv.6' },
-  { wave: 10, label: 'Wave 10 终焉 · Lv.12' },
+  { wave: 1, label: 'W1 · Lv.1' },
+  { wave: 3, label: 'W3 虚空之眼' },
+  { wave: 5, label: 'W5 深渊母体' },
+  { wave: 8, label: 'W8 熔核巨兽' },
+  { wave: 10, label: 'W10 终焉之花' },
 ];
 
 const BOSS_CODEX = [
@@ -578,9 +580,9 @@ export function drawTitle(ctx, world) {
   let nextY = descY + 22;
   if (selected === 'practice') {
     const pGap = 10;
-    const pw = small ? Math.min(126, (world.width - 44) / 3) : 178;
+    const pw = small ? Math.min(126, (world.width - 44) / 5) : 150;
     const ph = 34;
-    const pTotal = pw * 3 + pGap * 2;
+    const pTotal = pw * PRACTICE_WAVES.length + pGap * (PRACTICE_WAVES.length - 1);
     PRACTICE_WAVES.forEach((opt, i) => {
       const bx = cx - pTotal / 2 + i * (pw + pGap);
       button(ctx, world, bx, nextY, pw, ph, opt.label, `practice-wave-${opt.wave}`, '#38bdf8', {

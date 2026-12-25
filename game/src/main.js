@@ -3,22 +3,22 @@
 // pause, game over and victory. Simulation runs at a fixed 60 Hz step so a
 // run plays the same on every display.
 
-import { VIEW, RUN } from './config.js?v=20261225l';
-import { Input } from './input.js?v=20261225l';
-import { sound } from './audio.js?v=20261225l';
-import { createWorld, startRun, beginWave, updateWorld, updateAmbient, seedAmbient } from './world.js?v=20261225l';
-import { spawnEnemy } from './enemies.js?v=20261225l';
-import { drawWorld } from './render.js?v=20261225l';
-import { setQuality, getQuality, isQualityLocked, QualityMonitor } from './backdrop.js?v=20261225l';
-import { drawHud } from './hud.js?v=20261225l';
-import { toggleFullscreen, bindFullscreenSync } from './fullscreen.js?v=20261225l';
-import { drawTitle, drawPause, drawLevelUp, drawGameOver, drawVictory, drawSettings, drawCodex } from './screens.js?v=20261225l';
-import { loadSettings, getSettings, updateSettings } from './settings.js?v=20261225l';
+import { VIEW, RUN } from './config.js?v=20261225m';
+import { Input } from './input.js?v=20261225m';
+import { sound } from './audio.js?v=20261225m';
+import { createWorld, startRun, beginWave, updateWorld, updateAmbient, seedAmbient } from './world.js?v=20261225m';
+import { spawnEnemy } from './enemies.js?v=20261225m';
+import { drawWorld } from './render.js?v=20261225m';
+import { setQuality, getQuality, isQualityLocked, QualityMonitor } from './backdrop.js?v=20261225m';
+import { drawHud } from './hud.js?v=20261225m';
+import { toggleFullscreen, bindFullscreenSync } from './fullscreen.js?v=20261225m';
+import { drawTitle, drawPause, drawLevelUp, drawGameOver, drawVictory, drawSettings, drawCodex } from './screens.js?v=20261225m';
+import { loadSettings, getSettings, updateSettings } from './settings.js?v=20261225m';
 loadSettings();
-import { rollChoices, applyChoice } from './upgrades.js?v=20261225l';
-import { skipTutorial, updateTutorial } from './tutorial.js?v=20261225l';
-import { setupShot } from './shots.js?v=20261225l';
-import { rng } from './random.js?v=20261225l';
+import { rollChoices, applyChoice } from './upgrades.js?v=20261225m';
+import { skipTutorial, updateTutorial } from './tutorial.js?v=20261225m';
+import { setupShot } from './shots.js?v=20261225m';
+import { rng } from './random.js?v=20261225m';
 
 const canvas = document.getElementById('game');
 const ctx = canvas.getContext('2d');
@@ -155,7 +155,7 @@ function handleAction(action) {
     }
   } else if (action.startsWith('practice-wave-')) {
     const wave = Number(action.slice('practice-wave-'.length));
-    if ([1, 5, 10].includes(wave)) world.practiceWave = wave;
+    if ([1, 3, 5, 8, 10].includes(wave)) world.practiceWave = wave;
   } else if (action === 'codex') {
     world.showHelp = false;
     world.state = 'codex';
