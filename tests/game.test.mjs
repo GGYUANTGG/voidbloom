@@ -176,3 +176,17 @@ test('gamepad state respects deadzone, analog movement, aiming and buttons', () 
   assert.equal(rtOnly.aim, null);
   assert.equal(rtOnly.fire, true);
 });
+
+import { loadSettings, updateSettings, DEFAULT_SETTINGS } from '../game/src/settings.js';
+
+test('settings clamp and persist', () => {
+  const store = { data: {}, getItem(k) { return this.data[k] ?? null; }, setItem(k, v) { this.data[k] = v; } };
+  loadSettings(store);
+  const s = updateSettings({ stickRadius: 999, shake: -5, language: 'xx' }, store);
+  assert.equal(s.stickRadius, 90);
+  assert.equal(s.shake, 0);
+  assert.equal(s.language, 'zh');
+  const again = loadSettings(store);
+  assert.equal(again.stickRadius, 90);
+  updateSettings({ ...DEFAULT_SETTINGS }, store);
+});

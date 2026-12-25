@@ -17,8 +17,8 @@
 // All static layers are pre-rendered into offscreen canvases keyed by
 // dimensions + biome + quality tier so per-frame cost stays minimal.
 
-import { Random } from './random.js?v=20261225g';
-import { backgroundImage } from './painted.js?v=20261225g';
+import { Random } from './random.js?v=20261225h';
+import { backgroundImage } from './painted.js?v=20261225h';
 
 const QUALITY_LEVELS = ['low', 'medium', 'high'];
 let currentQuality = 'high';
@@ -31,6 +31,7 @@ let canvasFactory = null;
 let staticCache = { key: '', canvas: null, meta: null };
 let nebulaCache = { key: '', canvas: null };
 let fgSpriteCache = { key: '', petal: null, dust: null };
+let ambientSpriteCache = { key: '', asteroids: [], wisps: [], rift: null };
 
 export function setQuality(level, { lock = false } = {}) {
   if (!QUALITY_LEVELS.includes(level)) return false;
@@ -55,6 +56,7 @@ export function clearBackdropCache() {
   staticCache = { key: '', canvas: null, meta: null };
   nebulaCache = { key: '', canvas: null };
   fgSpriteCache = { key: '', petal: null, dust: null };
+  ambientSpriteCache = { key: '', asteroids: [], wisps: [], rift: null };
 }
 
 export function getBackdropCacheInfo() {
@@ -62,6 +64,7 @@ export function getBackdropCacheInfo() {
     staticKey: staticCache.key,
     nebulaKey: nebulaCache.key,
     fgKey: fgSpriteCache.key,
+    ambientKey: ambientSpriteCache.key,
     quality: currentQuality,
   };
 }
@@ -1377,6 +1380,377 @@ const FOREGROUND_MOTES = [
 ];
 
 // ---------------------------------------------------------------------------
+// Cached Biome-Tinted Parallax Sprites: Asteroids, Nebula Wisps, Rift Shimmer
+// ---------------------------------------------------------------------------
+
+function makeAsteroidSprite(palette, variantSeed) {
+  const size = 76;
+  const c = createOffscreenCanvas(size, size);
+  if (!c) return null;
+  const ctx = c.getContext('2d');
+  if (!ctx) return c;
+
+  const r = new Random(variantSeed >>> 0);
+  const cx = size * 0.5;
+  const cy = size * 0.5;
+  const sides = 7 + (variantSeed % 3);
+  const pts = [];
+  for (let i = 0; i < sides; i++) {
+    const a = (i / sides) * Math.PI * 2 + r.range(-0.18, 0.18);
+    const rad = r.range(18, 30);
+    pts.push([cx + Math.cos(a) * rad, cy + Math.sin(a) * rad]);
+  }
+
+  // Deep biome-tinted basalt body (low contrast so foreground entities always pop)
+  const body = ctx.createRadialGradient(cx - 10, cy - 10, 4, cx + 4, cy + 4, 34);
+  body.addColorStop(0, rgba(mixRgb(palette.skyLift, palette.glow, 0.22), 0.96));
+  body.addColorStop(0.55, rgba(mixRgb(palette.abyss, palette.monolith, 0.45), 0.98));
+  body.addColorStop(1, rgba(palette.monolith, 1));
+
+  ctx.save();
+  ctx.beginPath();
+  for (let i = 0; i < pts.length; i++) {
+    if (i === 0) ctx.moveTo(pts[i][0], pts[i][1]);
+    else ctx.lineTo(pts[i][0], pts[i][1]);
+  }
+  ctx.closePath();
+  ctx.fillStyle = body;
+  ctx.fill();
+  ctx.clip();
+
+  // Internal angular mineral facet planes
+  const facetMidX = cx + r.range(-5, 5);
+  const facetMidY = cy + r.range(-5, 5);
+  for (let i = 0; i < pts.length; i += 2) {
+    const a = pts[i];
+    const b = pts[(i + 1) % pts.length];
+    ctx.fillStyle = i % 4 === 0 ? rgba(palette.glow, 0.12) : 'rgba(2,1,8,0.28)';
+    ctx.beginPath();
+    ctx.moveTo(facetMidX, facetMidY);
+    ctx.lineTo(a[0], a[1]);
+    ctx.lineTo(b[0], b[1]);
+    ctx.closePath();
+    ctx.fill();
+  }
+
+  // Subtle shadowed craters
+  for (let k = 0; k < 2; k++) {
+    const crx = cx + r.range(-10, 10);
+    const cry = cy + r.range(-10, 10);
+    const crr = r.range(3.5, 6.5);
+    ctx.fillStyle = 'rgba(2,1,8,0.38)';
+    ctx.beginPath();
+    ctx.arc(crx, cry, crr, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = rgba(palette.petal, 0.14);
+    ctx.lineWidth = 0.8;
+    ctx.beginPath();
+    ctx.arc(crx, cry, crr, Math.PI * 0.9, Math.PI * 1.75);
+    ctx.stroke();
+  }
+  ctx.restore();
+
+  // Delicate biome-tinted rim catchlight on lit edges
+  ctx.strokeStyle = rgba(palette.glow, 0.26);
+  ctx.lineWidth = 1.25;
+  ctx.beginPath();
+  for (let i = 0; i < pts.length; i++) {
+    if (i === 0) ctx.moveTo(pts[i][0], pts[i][1]);
+    else ctx.lineTo(pts[i][0], pts[i][1]);
+  }
+  ctx.closePath();
+  ctx.stroke();
+
+  // Brighter highlight along top-left 3 edges
+  ctx.strokeStyle = rgba(palette.petal, 0.34);
+  ctx.lineWidth = 1.1;
+  ctx.beginPath();
+  const startEdge = Math.floor(pts.length * 0.55);
+  for (let j = 0; j < 3; j++) {
+    const pt = pts[(startEdge + j) % pts.length];
+    if (j === 0) ctx.moveTo(pt[0], pt[1]);
+    else ctx.lineTo(pt[0], pt[1]);
+  }
+  ctx.stroke();
+
+  return c;
+}
+
+function makeNebulaWispSprite(palette, variantSeed) {
+  const w = 160;
+  const h = 96;
+  const c = createOffscreenCanvas(w, h);
+  if (!c) return null;
+  const ctx = c.getContext('2d');
+  if (!ctx) return c;
+
+  const r = new Random(variantSeed >>> 0);
+  const cols = [palette.nebulaA, palette.nebulaB, palette.nebulaC, palette.petal];
+
+  // Layered soft elliptical gas puffs forming an elongated wisp
+  for (let i = 0; i < 6; i++) {
+    const px = w * (0.24 + (i / 5) * 0.52) + r.range(-10, 10);
+    const py = h * 0.5 + r.range(-12, 12);
+    const rx = r.range(28, 48);
+    const ry = rx * r.range(0.36, 0.62);
+    const col = cols[i % cols.length];
+    ctx.save();
+    ctx.translate(px, py);
+    ctx.rotate(r.range(-0.35, 0.35));
+    ctx.scale(1, ry / rx);
+    const g = ctx.createRadialGradient(0, 0, 0, 0, 0, rx);
+    g.addColorStop(0, rgba(col, i === 2 || i === 3 ? 0.32 : 0.22));
+    g.addColorStop(0.5, rgba(col, 0.09));
+    g.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.arc(0, 0, rx, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  // Fine luminous filament spine through center
+  ctx.save();
+  ctx.strokeStyle = rgba(palette.petal, 0.14);
+  ctx.lineWidth = 4;
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  ctx.moveTo(w * 0.16, h * 0.52);
+  ctx.bezierCurveTo(w * 0.38, h * 0.38, w * 0.62, h * 0.64, w * 0.84, h * 0.48);
+  ctx.stroke();
+  ctx.restore();
+
+  return c;
+}
+
+function makeRiftShimmerSprite(palette) {
+  const w = 192;
+  const h = 64;
+  const c = createOffscreenCanvas(w, h);
+  if (!c) return null;
+  const ctx = c.getContext('2d');
+  if (!ctx) return c;
+
+  const cy = h * 0.5;
+  const pts = [
+    [16, cy],
+    [42, cy - 3],
+    [68, cy + 4],
+    [96, cy - 2],
+    [124, cy + 3],
+    [152, cy - 3],
+    [176, cy],
+  ];
+
+  // Outer biome-tinted shimmer halo
+  ctx.save();
+  ctx.translate(w * 0.5, cy);
+  ctx.scale(1, 0.34);
+  const halo = ctx.createRadialGradient(0, 0, 4, 0, 0, w * 0.46);
+  halo.addColorStop(0, rgba(palette.petal, 0.42));
+  halo.addColorStop(0.42, rgba(palette.glow, 0.22));
+  halo.addColorStop(1, 'rgba(0,0,0,0)');
+  ctx.fillStyle = halo;
+  ctx.beginPath();
+  ctx.arc(0, 0, w * 0.46, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+
+  // Dark void tear silhouette
+  ctx.beginPath();
+  ctx.moveTo(pts[0][0], pts[0][1]);
+  for (let i = 1; i < pts.length - 1; i++) {
+    const pinch = Math.sin((i / (pts.length - 1)) * Math.PI);
+    ctx.lineTo(pts[i][0], pts[i][1] - 6.5 * pinch);
+  }
+  ctx.lineTo(pts[pts.length - 1][0], pts[pts.length - 1][1]);
+  for (let i = pts.length - 2; i >= 1; i--) {
+    const pinch = Math.sin((i / (pts.length - 1)) * Math.PI);
+    ctx.lineTo(pts[i][0], pts[i][1] + 6.5 * pinch);
+  }
+  ctx.closePath();
+  ctx.fillStyle = 'rgba(3,1,10,0.65)';
+  ctx.fill();
+  ctx.strokeStyle = rgba(palette.glow, 0.65);
+  ctx.lineWidth = 2;
+  ctx.stroke();
+
+  // Luminous fracture core line
+  ctx.strokeStyle = rgba(palette.petal, 0.92);
+  ctx.lineWidth = 1.3;
+  ctx.beginPath();
+  for (let i = 0; i < pts.length; i++) {
+    if (i === 0) ctx.moveTo(pts[i][0], pts[i][1]);
+    else ctx.lineTo(pts[i][0], pts[i][1]);
+  }
+  ctx.stroke();
+
+  // Delicate center cross-glint
+  const gx = w * 0.5;
+  ctx.strokeStyle = 'rgba(255,255,255,0.75)';
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.moveTo(gx, cy - 12);
+  ctx.lineTo(gx, cy + 12);
+  ctx.moveTo(gx - 18, cy);
+  ctx.lineTo(gx + 18, cy);
+  ctx.stroke();
+
+  return c;
+}
+
+function getAmbientBackdropSprites(biome, palette) {
+  const key = biomeCacheKey(biome);
+  if (ambientSpriteCache.key === key && ambientSpriteCache.asteroids.length > 0) {
+    return ambientSpriteCache;
+  }
+  const asteroids = [];
+  for (let i = 0; i < 4; i++) {
+    const spr = makeAsteroidSprite(palette, (palette.seed ^ (0x27d4eb2d * (i + 1))) >>> 0);
+    if (spr) asteroids.push(spr);
+  }
+  const wisps = [];
+  for (let i = 0; i < 3; i++) {
+    const spr = makeNebulaWispSprite(palette, (palette.seed ^ (0x165667b1 * (i + 1))) >>> 0);
+    if (spr) wisps.push(spr);
+  }
+  const rift = makeRiftShimmerSprite(palette);
+  ambientSpriteCache = { key, asteroids, wisps, rift };
+  return ambientSpriteCache;
+}
+
+// Deterministic specs for slow parallax drifting asteroids (2 depth planes).
+const PARALLAX_ASTEROIDS = [
+  { x0: 0.12, y0: 0.18, vx: 4.8, vy: 2.2, size: 30, spin: 0.06, rot0: 0.4, depth: 0.45, alpha: 0.40, idx: 0 },
+  { x0: 0.78, y0: 0.14, vx: -5.4, vy: 2.8, size: 34, spin: -0.05, rot0: 1.9, depth: 0.5, alpha: 0.44, idx: 1 },
+  { x0: 0.88, y0: 0.76, vx: -6.2, vy: -2.4, size: 42, spin: 0.08, rot0: 3.1, depth: 0.82, alpha: 0.58, idx: 2 },
+  { x0: 0.16, y0: 0.82, vx: 5.8, vy: -3.1, size: 38, spin: -0.09, rot0: 4.5, depth: 0.78, alpha: 0.54, idx: 3 },
+  { x0: 0.48, y0: 0.09, vx: 3.9, vy: 1.9, size: 24, spin: 0.07, rot0: 2.4, depth: 0.4, alpha: 0.36, idx: 1 },
+  { x0: 0.62, y0: 0.89, vx: -4.6, vy: -1.8, size: 28, spin: -0.06, rot0: 5.2, depth: 0.48, alpha: 0.42, idx: 0 },
+  { x0: 0.06, y0: 0.52, vx: 7.4, vy: 2.6, size: 46, spin: 0.11, rot0: 0.9, depth: 0.9, alpha: 0.62, idx: 2 },
+  { x0: 0.93, y0: 0.44, vx: -7.1, vy: 3.0, size: 36, spin: -0.1, rot0: 3.8, depth: 0.85, alpha: 0.56, idx: 3 },
+  { x0: 0.34, y0: 0.70, vx: 4.2, vy: -2.1, size: 26, spin: 0.05, rot0: 1.3, depth: 0.42, alpha: 0.34, idx: 0 },
+];
+
+// Deterministic specs for slow drifting biome-tinted nebula wisps.
+const PARALLAX_WISPS = [
+  { x0: 0.18, y0: 0.24, vx: 6.5, vy: 2.4, w: 320, h: 170, angle: -0.28, depth: 0.55, alpha: 0.20, phase: 0.4, idx: 0 },
+  { x0: 0.78, y0: 0.70, vx: -5.8, vy: -2.0, w: 350, h: 185, angle: 0.32, depth: 0.62, alpha: 0.22, phase: 2.1, idx: 1 },
+  { x0: 0.52, y0: 0.16, vx: 4.4, vy: 1.8, w: 290, h: 155, angle: -0.15, depth: 0.42, alpha: 0.16, phase: 3.7, idx: 2 },
+  { x0: 0.22, y0: 0.80, vx: 5.2, vy: -2.2, w: 310, h: 165, angle: 0.42, depth: 0.58, alpha: 0.18, phase: 5.0, idx: 1 },
+  { x0: 0.84, y0: 0.26, vx: -6.8, vy: 2.6, w: 340, h: 175, angle: -0.46, depth: 0.7, alpha: 0.21, phase: 1.3, idx: 0 },
+  { x0: 0.46, y0: 0.86, vx: -4.2, vy: -1.6, w: 280, h: 150, angle: 0.2, depth: 0.45, alpha: 0.15, phase: 4.4, idx: 2 },
+];
+
+// Occasional spatial rift shimmer sites (peripheral, away from arena center).
+const RIFT_SHIMMER_SLOTS = [
+  { x0: 0.80, y0: 0.24, angle: -0.52, period: 11.4, window: 2.8, phaseOffset: 0.55, scale: 1.05, depth: 0.65 },
+  { x0: 0.19, y0: 0.74, angle: 0.64, period: 14.8, window: 2.6, phaseOffset: 6.2, scale: 0.92, depth: 0.60 },
+];
+
+function getParallaxShift(world, width, height) {
+  const p = world && world.player;
+  if (!p || !Number.isFinite(p.x) || !Number.isFinite(p.y)) return { nx: 0, ny: 0 };
+  const nx = Math.max(-0.5, Math.min(0.5, p.x / width - 0.5));
+  const ny = Math.max(-0.5, Math.min(0.5, p.y / height - 0.5));
+  return { nx: -nx, ny: -ny };
+}
+
+function drawNebulaWisps(ctx, width, height, time, parallax, sprites, quality) {
+  if (!sprites.wisps.length) return;
+  const count = quality === 'high' ? PARALLAX_WISPS.length : 3;
+  const pad = 190;
+  const spanW = width + pad * 2;
+  const spanH = height + pad * 2;
+
+  for (let i = 0; i < count; i++) {
+    const w = PARALLAX_WISPS[i];
+    const img = sprites.wisps[w.idx % sprites.wisps.length];
+    if (!img) continue;
+    const rawX = w.x0 * width + time * w.vx + parallax.nx * 28 * w.depth;
+    const rawY = w.y0 * height + time * w.vy + parallax.ny * 22 * w.depth;
+    const x = (((rawX + pad) % spanW) + spanW) % spanW - pad;
+    const y = (((rawY + pad) % spanH) + spanH) % spanH - pad;
+    const breathe = 0.78 + 0.22 * Math.sin(time * 0.45 + w.phase);
+
+    ctx.save();
+    ctx.globalAlpha = w.alpha * breathe * (quality === 'high' ? 1 : 0.8);
+    ctx.translate(x, y);
+    ctx.rotate(w.angle + Math.sin(time * 0.12 + w.phase) * 0.04);
+    ctx.drawImage(img, -w.w * 0.5, -w.h * 0.5, w.w, w.h);
+    ctx.restore();
+  }
+}
+
+function drawDriftingAsteroids(ctx, width, height, time, parallax, sprites, quality) {
+  if (!sprites.asteroids.length) return;
+  const count = quality === 'high' ? PARALLAX_ASTEROIDS.length : 4;
+  const pad = 64;
+  const spanW = width + pad * 2;
+  const spanH = height + pad * 2;
+
+  for (let i = 0; i < count; i++) {
+    const a = PARALLAX_ASTEROIDS[i];
+    const img = sprites.asteroids[a.idx % sprites.asteroids.length];
+    if (!img) continue;
+    const rawX = a.x0 * width + time * a.vx + parallax.nx * 32 * a.depth;
+    const rawY = a.y0 * height + time * a.vy + parallax.ny * 24 * a.depth;
+    const x = (((rawX + pad) % spanW) + spanW) % spanW - pad;
+    const y = (((rawY + pad) % spanH) + spanH) % spanH - pad;
+
+    ctx.save();
+    ctx.globalAlpha = a.alpha;
+    ctx.translate(x, y);
+    ctx.rotate(a.rot0 + time * a.spin);
+    ctx.drawImage(img, -a.size * 0.5, -a.size * 0.5, a.size, a.size);
+    ctx.restore();
+  }
+}
+
+function drawRiftShimmers(ctx, width, height, time, parallax, palette, sprites, quality) {
+  if (!sprites.rift) return;
+  const count = quality === 'high' ? RIFT_SHIMMER_SLOTS.length : 1;
+  const flip = (palette.seed & 1) === 1;
+
+  for (let i = 0; i < count; i++) {
+    const slot = RIFT_SHIMMER_SLOTS[i];
+    const cycle = (((time + slot.phaseOffset) % slot.period) + slot.period) % slot.period;
+    if (cycle > slot.window) continue;
+
+    const u = cycle / slot.window;
+    const env = Math.pow(Math.sin(u * Math.PI), 1.5);
+    if (env < 0.03) continue;
+
+    const shimmer = 0.78 + 0.22 * Math.sin(time * 22 + i * 3.1);
+    const xNorm = flip ? 1 - slot.x0 : slot.x0;
+    const x = xNorm * width + parallax.nx * 24 * slot.depth;
+    const y = slot.y0 * height + parallax.ny * 18 * slot.depth;
+    const angle = flip ? -slot.angle : slot.angle;
+    const w = 192 * slot.scale * (0.85 + 0.22 * env);
+    const h = 64 * slot.scale * (0.7 + 0.45 * env);
+
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.rotate(angle);
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.globalAlpha = env * shimmer * (quality === 'high' ? 0.52 : 0.36);
+    ctx.drawImage(sprites.rift, -w * 0.5, -h * 0.5, w, h);
+
+    // Subtle crisp high-tier shimmer glint
+    if (quality === 'high' && env > 0.45) {
+      ctx.strokeStyle = rgba(palette.petal, (env - 0.4) * 0.65 * shimmer);
+      ctx.lineWidth = 1;
+      const gLen = 28 * env;
+      ctx.beginPath();
+      ctx.moveTo(-gLen, 0);
+      ctx.lineTo(gLen, 0);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+}
+
+// ---------------------------------------------------------------------------
 // Public Draw API
 // ---------------------------------------------------------------------------
 
@@ -1384,8 +1758,10 @@ export function drawBackdrop(ctx, world, biome) {
   const width = Math.max(1, Math.round(world?.width || 1280));
   const height = Math.max(1, Math.round(world?.height || 720));
   const time = Number(world?.time) || 0;
+  const fxOff = Boolean(world?.fxOff);
   const quality = resolveQuality(world);
   const palette = buildPalette(biome);
+  const parallax = fxOff ? { nx: 0, ny: 0 } : getParallaxShift(world, width, height);
 
   // Overscan fill so screen shake never reveals unrendered edges
   ctx.fillStyle = rgba(palette.abyss, 1);
@@ -1399,8 +1775,8 @@ export function drawBackdrop(ctx, world, biome) {
     const scale = Math.max((width + 64) / painting.naturalWidth, (height + 64) / painting.naturalHeight);
     const dw = painting.naturalWidth * scale;
     const dh = painting.naturalHeight * scale;
-    const dx = (width - dw) / 2 + Math.sin(time * 0.03) * 10;
-    const dy = (height - dh) / 2 + Math.cos(time * 0.024) * 7;
+    const dx = (width - dw) / 2 + (fxOff ? 0 : Math.sin(time * 0.03) * 10 + parallax.nx * 10);
+    const dy = (height - dh) / 2 + (fxOff ? 0 : Math.cos(time * 0.024) * 7 + parallax.ny * 8);
     ctx.drawImage(painting, dx, dy, dw, dh);
     ctx.save();
     ctx.globalCompositeOperation = 'overlay';
@@ -1414,22 +1790,28 @@ export function drawBackdrop(ctx, world, biome) {
     ctx.drawImage(cached.canvas, 0, 0);
   }
 
-  // Drifting nebula overlay (high & medium)
-  if (quality !== 'low') {
+  // Dynamic parallax ambiance: nebula wisps, asteroids, and occasional rift shimmer
+  // (cached per biome; disabled on quality='low' or fx=off).
+  if (!fxOff && quality !== 'low') {
     const neb = getDriftingNebula(width, height, biome, palette);
     if (neb) {
-      const dx = Math.sin(time * 0.08) * 22;
-      const dy = Math.cos(time * 0.065) * 16;
+      const dx = Math.sin(time * 0.08) * 22 + parallax.nx * 14;
+      const dy = Math.cos(time * 0.065) * 16 + parallax.ny * 10;
       ctx.save();
-      ctx.globalAlpha = quality === 'high' ? 0.42 : 0.28;
+      ctx.globalAlpha = quality === 'high' ? 0.34 : 0.22;
       ctx.drawImage(neb, dx - 24, dy - 18, width + 48, height + 36);
       ctx.restore();
     }
+
+    const ambientSprites = getAmbientBackdropSprites(biome, palette);
+    drawNebulaWisps(ctx, width, height, time, parallax, ambientSprites, quality);
+    drawRiftShimmers(ctx, width, height, time, parallax, palette, ambientSprites, quality);
+    drawDriftingAsteroids(ctx, width, height, time, parallax, ambientSprites, quality);
   }
 
   // Dynamic midground layers
   const meta = cached?.meta;
-  if (meta && quality !== 'low') {
+  if (!fxOff && meta && quality !== 'low') {
     if (quality === 'high') {
       drawTwinkleStars(ctx, time, palette, meta.twinkleStars);
     }
@@ -1442,11 +1824,12 @@ export function drawBackdrop(ctx, world, biome) {
     }
   }
 
-  // Dynamic energy boundary (always drawn; flowing light disabled on low)
-  drawEnergyBoundary(ctx, width, height, time, palette, quality);
+  // Dynamic energy boundary (always drawn; flowing light disabled on low or fx=off)
+  drawEnergyBoundary(ctx, width, height, fxOff ? 0 : time, palette, fxOff ? 'low' : quality);
 }
 
 export function drawForeground(ctx, world, biome) {
+  if (world?.fxOff) return;
   const quality = resolveQuality(world);
   if (quality === 'low') return;
 

@@ -3,19 +3,19 @@
 // pause, game over and victory. Simulation runs at a fixed 60 Hz step so a
 // run plays the same on every display.
 
-import { VIEW, RUN } from './config.js?v=20261225g';
-import { Input } from './input.js?v=20261225g';
-import { sound } from './audio.js?v=20261225g';
-import { createWorld, startRun, beginWave, updateWorld, updateAmbient, seedAmbient } from './world.js?v=20261225g';
-import { updateEnemies, spawnEnemy } from './enemies.js?v=20261225g';
-import { drawWorld } from './render.js?v=20261225g';
-import { setQuality, getQuality, isQualityLocked, QualityMonitor } from './backdrop.js?v=20261225g';
-import { drawHud } from './hud.js?v=20261225g';
-import { toggleFullscreen, bindFullscreenSync } from './fullscreen.js?v=20261225g';
-import { drawTitle, drawPause, drawLevelUp, drawGameOver, drawVictory } from './screens.js?v=20261225g';
-import { rollChoices, applyChoice } from './upgrades.js?v=20261225g';
-import { setupShot } from './shots.js?v=20261225g';
-import { rng } from './random.js?v=20261225g';
+import { VIEW, RUN } from './config.js?v=20261225h';
+import { Input } from './input.js?v=20261225h';
+import { sound } from './audio.js?v=20261225h';
+import { createWorld, startRun, beginWave, updateWorld, updateAmbient, seedAmbient } from './world.js?v=20261225h';
+import { updateEnemies, spawnEnemy } from './enemies.js?v=20261225h';
+import { drawWorld } from './render.js?v=20261225h';
+import { setQuality, getQuality, isQualityLocked, QualityMonitor } from './backdrop.js?v=20261225h';
+import { drawHud } from './hud.js?v=20261225h';
+import { toggleFullscreen, bindFullscreenSync } from './fullscreen.js?v=20261225h';
+import { drawTitle, drawPause, drawLevelUp, drawGameOver, drawVictory } from './screens.js?v=20261225h';
+import { rollChoices, applyChoice } from './upgrades.js?v=20261225h';
+import { setupShot } from './shots.js?v=20261225h';
+import { rng } from './random.js?v=20261225h';
 
 const canvas = document.getElementById('game');
 const ctx = canvas.getContext('2d');
@@ -112,14 +112,15 @@ function handleAction(action) {
     resetTitleScene();
   } else if (action.startsWith('choice-')) {
     if (world.state !== 'levelup') return;
+    if (performance.now() < (world.choiceLockUntil || 0)) return;
     const index = Number(action.slice('choice-'.length));
     const choice = world.choices[index];
     if (choice) {
       applyChoice(world.player, choice);
       sound.levelUp();
       world.pendingLevels = Math.max(0, world.pendingLevels - 1);
-      if (world.pendingLevels > 0) world.choices = rollChoices(world.player);
-      else { world.choices = []; world.state = 'playing'; }
+      if (world.pendingLevels > 0) { world.choices = rollChoices(world.player); world.choiceLockUntil = performance.now() + 300; }
+      else { world.choices = []; world.state = 'playing'; world.player.invulnerable = Math.max(world.player.invulnerable, 0.5); }
     }
   }
 }
@@ -134,6 +135,7 @@ function handleKeys() {
     if (input.tapped('Enter', 'Space')) handleAction('start');
   } else if (world.state === 'playing') {
     if (input.tapped('KeyP', 'Escape')) world.state = 'paused';
+    if (input.tapped('KeyQ')) world.releaseOverload();
   } else if (world.state === 'paused') {
     if (input.tapped('KeyP', 'Escape')) world.state = 'playing';
   } else if (world.state === 'levelup') {
@@ -183,6 +185,7 @@ function update(dt) {
     }
     if (world.state === 'playing' && world.pendingLevels > 0) {
       world.state = 'levelup';
+      world.choiceLockUntil = performance.now() + 300;
       world.choices = rollChoices(world.player);
       sound.levelUp();
       announce(`Level ${world.player.level}. Choose an upgrade.`);

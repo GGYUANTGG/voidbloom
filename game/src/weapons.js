@@ -1,10 +1,11 @@
 // Four weapons, each levelled separately: the aimed Pulse Blaster, homing
 // Nova Missiles, orbiting Wraith Blades and the chaining Arc Coil. Firing,
-// bullet flight and bullet-vs-enemy hits all live here.
+// bullet flight, bullet trails, directional hit sparks, crit feedback,
+// brute/boss hitstop (30-50ms) and scaled/capped screen shake live here.
 
-import { rng } from './random.js?v=20261225g';
-import { damageEnemy } from './enemies.js?v=20261225g';
-import { sound } from './audio.js?v=20261225g';
+import { rng } from './random.js?v=20261225h';
+import { damageEnemy } from './enemies.js?v=20261225h';
+import { sound } from './audio.js?v=20261225h';
 
 export const WEAPONS = {
   pulse: { name: 'Pulse Blaster', color: '#fde68a', maxLevel: 5 },
@@ -12,6 +13,93 @@ export const WEAPONS = {
   blades: { name: 'Wraith Blades', color: '#7dd3fc', maxLevel: 5 },
   arc: { name: 'Arc Coil', color: '#a5b4fc', maxLevel: 5 },
 };
+
+// Combat-feel tuning constants (frame-rate independent).
+export const COMBAT_FEEL = {
+  shakeCap: 14,
+  shakePulseShot: 0.65,
+  shakePulseShotCap: 2.2,
+  shakeNovaLaunch: 1.1,
+  shakeNovaLaunchCap: 3.4,
+  shakeHit: 0.85,
+  shakeHitCap: 4.0,
+  shakeCrit: 2.8,
+  shakeCritCap: 8.5,
+  shakeKill: 2.1,
+  shakeKillCap: 7.5,
+  shakeBruteKill: 6.5,
+  shakeBossKill: 12.0,
+  hitStopBrute: 0.038, // 38ms (within 30-50ms target)
+  hitStopBoss: 0.048,  // 48ms (within 30-50ms target)
+  muzzleFlashDuration: 0.085,
+  pulseTrailMax: 8,
+  novaTrailMax: 12,
+  trailSampleStep: 0.011,
+};
+
+function addShake(world, amount, softCap = COMBAT_FEEL.shakeCap) {
+  const cap = Math.min(COMBAT_FEEL.shakeCap, softCap);
+  if (world.shake < cap) {
+    world.shake = Math.min(cap, world.shake + amount);
+  }
+}
+
+function addCombatFloater(world, x, y, amount, color, crit) {
+  const text = crit ? `${Math.round(amount)}!` : `${Math.round(amount)}`;
+  world.addFloater(x, y, text, color);
+  const f = world.floaters?.[world.floaters.length - 1];
+  if (f) {
+    f.maxLife = 0.8;
+    f.crit = Boolean(crit);
+    f.scale = crit ? 1.55 : 1.0;
+    if (crit) {
+      f.vx = rng.range(-18, 18);
+    }
+  }
+}
+
+function emitHitFeedback(world, x, y, angle, enemy, crit, color, accent = '#7dd3fc') {
+  if (crit) {
+    enemy.flash = Math.max(enemy.flash || 0, 1.35);
+    addShake(world, COMBAT_FEEL.shakeCrit, COMBAT_FEEL.shakeCritCap);
+  } else {
+    addShake(world, COMBAT_FEEL.shakeHit, COMBAT_FEEL.shakeHitCap);
+  }
+  if (!world.fxOff && world.particles && typeof world.particles.hitSparks === 'function') {
+    world.particles.hitSparks(x, y, angle, { crit, color, accent });
+  }
+}
+
+function handleEnemyKill(world, enemy, hitAngle) {
+  const prevHitStop = world.hitStop || 0;
+  const prevShake = world.shake || 0;
+  world.killEnemy(enemy);
+
+  // Enforce 30-50ms hitstop strictly on brute / boss kills only.
+  if (enemy.isBoss) {
+    world.hitStop = Math.max(prevHitStop, COMBAT_FEEL.hitStopBoss);
+  } else if (enemy.kind === 'brute') {
+    world.hitStop = Math.max(prevHitStop, COMBAT_FEEL.hitStopBrute);
+  } else {
+    world.hitStop = prevHitStop;
+  }
+
+  // Scaled & capped screen shake by kill weight (replaces world.js raw +7/+14).
+  world.shake = prevShake;
+  if (enemy.isBoss) addShake(world, COMBAT_FEEL.shakeBossKill, COMBAT_FEEL.shakeCap);
+  else if (enemy.kind === 'brute') addShake(world, COMBAT_FEEL.shakeBruteKill, COMBAT_FEEL.shakeCap);
+  else addShake(world, COMBAT_FEEL.shakeKill, COMBAT_FEEL.shakeKillCap);
+
+  // Material-specific death burst.
+  if (!world.fxOff && world.particles && typeof world.particles.deathByMaterial === 'function') {
+    world.particles.deathByMaterial(
+      enemy.x, enemy.y,
+      enemy.isBoss ? 'boss' : enemy.kind,
+      enemy.radius,
+      hitAngle,
+    );
+  }
+}
 
 export function giveWeapon(player, id) {
   const existing = player.weapons.find((weapon) => weapon.id === id);
@@ -39,27 +127,57 @@ function nearestEnemy(world, x, y, maxDistance = Infinity) {
 
 export function updateWeapons(world, input, dt) {
   const player = world.player;
+
+  // Frame-rate independent decay of muzzle flash state.
+  if (world.muzzleFlash && world.muzzleFlash.life > 0) {
+    world.muzzleFlash.life = Math.max(0, world.muzzleFlash.life - dt);
+  }
+
   for (const weapon of player.weapons) {
     weapon.cooldown -= dt;
     if (weapon.id === 'pulse') {
-      const interval = 0.24 - weapon.level * 0.018;
+      const interval = Math.max(0.06, 0.24 - weapon.level * 0.018);
       const firing = input.isFiring ? input.isFiring() : input.mouseDown;
       world.firing = firing;
+
+      // Energy charge glow at petal tip ramps up as the next round cycles.
+      const readyFrac = firing ? Math.max(0, Math.min(1, 1 - Math.max(0, weapon.cooldown) / interval)) : 0;
+      const targetCharge = firing ? 0.35 + readyFrac * 0.65 : 0;
+      const blend = 1 - Math.exp(-dt * (firing ? 18 : 9));
+      world.petalCharge = (world.petalCharge || 0) + (targetCharge - (world.petalCharge || 0)) * blend;
+
       if (firing && weapon.cooldown <= 0) {
         weapon.cooldown = interval;
         const shots = 1 + Math.floor((weapon.level - 1) / 2);
+        const tipX = player.x + Math.cos(player.aimAngle) * 34;
+        const tipY = player.y + Math.sin(player.aimAngle) * 34;
         for (let i = 0; i < shots; i++) {
           const spread = (i - (shots - 1) / 2) * 0.09;
           const angle = player.aimAngle + spread;
           world.bullets.push({
-            x: player.x + Math.cos(player.aimAngle) * 34,
-            y: player.y + Math.sin(player.aimAngle) * 34,
+            x: tipX,
+            y: tipY,
             vx: Math.cos(angle) * 640, vy: Math.sin(angle) * 640,
             radius: 5, damage: (11 + weapon.level * 3) * (1 + player.damageBonus),
             pierce: weapon.level >= 4 ? 1 : 0, life: 0.9, homing: 0, sprite: 'bullet',
+            trail: [{ x: tipX, y: tipY }],
+            trailTimer: 0,
+            trailMax: COMBAT_FEEL.pulseTrailMax,
           });
         }
         world.justFired = true;
+        world.muzzleFlash = {
+          life: COMBAT_FEEL.muzzleFlashDuration,
+          maxLife: COMBAT_FEEL.muzzleFlashDuration,
+          angle: player.aimAngle,
+          level: weapon.level,
+          shots,
+        };
+        world.petalCharge = 1.0;
+        addShake(world, COMBAT_FEEL.shakePulseShot + weapon.level * 0.08, COMBAT_FEEL.shakePulseShotCap);
+        if (!world.fxOff && world.particles && typeof world.particles.muzzleBurst === 'function') {
+          world.particles.muzzleBurst(tipX, tipY, player.aimAngle, { level: weapon.level, color: '#fde68a' });
+        }
         sound.shoot();
       }
     } else if (weapon.id === 'nova') {
@@ -75,8 +193,12 @@ export function updateWeapons(world, input, dt) {
               vx: Math.cos(angle) * 260, vy: Math.sin(angle) * 260,
               radius: 6, damage: (20 + weapon.level * 6) * (1 + player.damageBonus),
               pierce: 0, life: 2.4, homing: 5.2, sprite: 'shardBig',
+              trail: [{ x: player.x, y: player.y }],
+              trailTimer: 0,
+              trailMax: COMBAT_FEEL.novaTrailMax,
             });
           }
+          addShake(world, COMBAT_FEEL.shakeNovaLaunch, COMBAT_FEEL.shakeNovaLaunchCap);
           sound.missile();
         }
       }
@@ -94,8 +216,10 @@ export function updateWeapons(world, input, dt) {
             enemy.bladeHitAt = world.time;
             const crit = rng.chance(player.critChance);
             const amount = (13 + weapon.level * 4) * (1 + player.damageBonus) * (crit ? 2 : 1);
-            world.addFloater(enemy.x, enemy.y - enemy.radius - 6, `${Math.round(amount)}`, crit ? '#fde68a' : '#bae6fd');
-            if (damageEnemy(world, enemy, amount, angle, 90)) world.killEnemy(enemy);
+            const slashAngle = angle + Math.PI / 2;
+            addCombatFloater(world, enemy.x, enemy.y - enemy.radius - 6, amount, crit ? '#fde047' : '#bae6fd', crit);
+            emitHitFeedback(world, bx, by, slashAngle, enemy, crit, '#7dd3fc', '#e0f2fe');
+            if (damageEnemy(world, enemy, amount, angle, 90)) handleEnemyKill(world, enemy, slashAngle);
             sound.hit();
           }
         }
@@ -114,11 +238,13 @@ export function updateWeapons(world, input, dt) {
             world.zaps.push({ x1: fromX, y1: fromY, x2: current.x, y2: current.y, life: 0.14 });
             const crit = rng.chance(player.critChance);
             const amount = (15 + weapon.level * 5) * (1 + player.damageBonus) * (crit ? 2 : 1);
-            world.addFloater(current.x, current.y - current.radius - 6, `${Math.round(amount)}`, crit ? '#fde68a' : '#c7d2fe');
+            const zapAngle = Math.atan2(current.y - fromY, current.x - fromX);
+            addCombatFloater(world, current.x, current.y - current.radius - 6, amount, crit ? '#fde047' : '#c7d2fe', crit);
+            emitHitFeedback(world, current.x, current.y, zapAngle, current, crit, '#a5b4fc', '#e0e7ff');
             hitSet.add(current);
             fromX = current.x;
             fromY = current.y;
-            if (damageEnemy(world, current, amount, 0, 40)) world.killEnemy(current);
+            if (damageEnemy(world, current, amount, zapAngle, 40)) handleEnemyKill(world, current, zapAngle);
             let next = null;
             let bestDistance = 190;
             for (const enemy of world.enemies) {
@@ -156,6 +282,24 @@ export function updateBullets(world, dt) {
     }
     bullet.x += bullet.vx * dt;
     bullet.y += bullet.vy * dt;
+
+    // Frame-rate independent tapered trail sampling.
+    if (!bullet.trail) {
+      bullet.trail = [{ x: bullet.x, y: bullet.y }];
+      bullet.trailTimer = 0;
+      bullet.trailMax = bullet.homing > 0 ? COMBAT_FEEL.novaTrailMax : COMBAT_FEEL.pulseTrailMax;
+    } else {
+      bullet.trailTimer = (bullet.trailTimer || 0) + dt;
+      const last = bullet.trail[bullet.trail.length - 1];
+      const moved = !last || Math.hypot(bullet.x - last.x, bullet.y - last.y) >= 4;
+      if (bullet.trailTimer >= COMBAT_FEEL.trailSampleStep || moved) {
+        bullet.trailTimer = 0;
+        bullet.trail.push({ x: bullet.x, y: bullet.y });
+        const maxPts = bullet.trailMax || COMBAT_FEEL.pulseTrailMax;
+        if (bullet.trail.length > maxPts) bullet.trail.shift();
+      }
+    }
+
     if (bullet.life <= 0 || bullet.x < -30 || bullet.y < -30 || bullet.x > world.width + 30 || bullet.y > world.height + 30) {
       bullets.splice(i, 1);
       continue;
@@ -167,8 +311,18 @@ export function updateBullets(world, dt) {
         const angle = Math.atan2(bullet.vy, bullet.vx);
         const crit = rng.chance(world.player.critChance);
         const amount = bullet.damage * (crit ? 2 : 1);
-        world.addFloater(enemy.x, enemy.y - enemy.radius - 6, `${Math.round(amount)}`, crit ? '#fde68a' : '#fef9c3');
-        if (damageEnemy(world, enemy, amount, angle, 150)) world.killEnemy(enemy);
+        const isNova = bullet.homing > 0;
+        addCombatFloater(world, enemy.x, enemy.y - enemy.radius - 6, amount, crit ? '#fde047' : '#fef9c3', crit);
+        emitHitFeedback(
+          world,
+          bullet.x, bullet.y,
+          angle,
+          enemy,
+          crit,
+          isNova ? '#e879f9' : '#fde68a',
+          isNova ? '#a5f3fc' : '#fffbeb',
+        );
+        if (damageEnemy(world, enemy, amount, angle, 150)) handleEnemyKill(world, enemy, angle);
         (bullet.hit ??= new Set()).add(enemy);
         sound.hit();
         if (bullet.pierce > 0) bullet.pierce -= 1;
@@ -181,6 +335,7 @@ export function updateBullets(world, dt) {
   const enemyBullets = world.enemyBullets;
   for (let i = enemyBullets.length - 1; i >= 0; i--) {
     const bullet = enemyBullets[i];
+    if (bullet.phase === undefined) bullet.phase = rng.angle();
     bullet.life -= dt;
     bullet.x += bullet.vx * dt;
     bullet.y += bullet.vy * dt;

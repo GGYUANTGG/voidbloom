@@ -2,6 +2,8 @@
 // router. Keys are stored by code (KeyW, ArrowUp, ...) so layout never matters,
 // and every press is also queued once so menus can react to a tap, not a hold.
 
+import { getSettings } from './settings.js?v=20261225h';
+
 export const GAMEPAD_DEADZONE = 0.18;
 
 /** Read standard-mapped gamepad state with radial deadzone applied. */
@@ -62,11 +64,16 @@ export class Input {
       }
     });
     window.addEventListener('keyup', (event) => this.keys.delete(event.code));
-    window.addEventListener('blur', () => {
+    const resetAll = () => {
       this.keys.clear();
       this.mouseDown = false;
       this.gamepadFire = false;
-    });
+      for (const stick of [this.touchMove, this.touchAim]) {
+        if (stick) { stick.id = null; stick.dx = 0; stick.dy = 0; }
+      }
+    };
+    window.addEventListener('blur', resetAll);
+    document.addEventListener('visibilitychange', () => { if (document.hidden) resetAll(); });
     canvas.addEventListener('mousemove', (event) => {
       const rect = canvas.getBoundingClientRect();
       this.mouseX = event.clientX - rect.left;
@@ -96,7 +103,19 @@ export class Input {
       event.preventDefault();
       for (const touch of event.changedTouches) {
         const { x, y, w } = touchPos(touch);
-        const stick = x < w / 2 && this.touchMove.id === null ? this.touchMove
+        this.touchUsed = true;
+        // Dedicated dash button (bottom corner above aim stick): tap = dash.
+        const rect = canvas.getBoundingClientRect();
+        const dashX = getSettings().leftHanded ? 70 : rect.width - 70;
+        if (Math.hypot(x - dashX, y - (rect.height - 200)) < 48) {
+          this.pressed.add('Space');
+          continue;
+        }
+        const s = getSettings();
+        const moveSide = s.leftHanded ? x >= w / 2 : x < w / 2;
+        const stick = moveSide && this.touchMove.id === null ? this.touchMove
+          : !moveSide && this.touchAim.id === null ? this.touchAim
+          : this.touchMove.id === null ? this.touchMove
           : this.touchAim.id === null ? this.touchAim : null;
         if (stick === null) continue;
         if (stick === this.touchMove) {
@@ -105,7 +124,15 @@ export class Input {
           this.lastLeftTap = now;
         }
         stick.id = touch.identifier;
-        stick.ox = x; stick.oy = y; stick.dx = 0; stick.dy = 0;
+        if (s.fixedSticks) {
+          const rect = canvas.getBoundingClientRect();
+          const left = (stick === this.touchMove) !== s.leftHanded;
+          stick.ox = left ? 110 : rect.width - 110;
+          stick.oy = rect.height - 110;
+          stick.dx = x - stick.ox; stick.dy = y - stick.oy;
+        } else {
+          stick.ox = x; stick.oy = y; stick.dx = 0; stick.dy = 0;
+        }
         stick.t0 = performance.now(); stick.sx = x; stick.sy = y;
       }
     }, { passive: false });
@@ -191,19 +218,32 @@ export class Input {
 
   /** Draw the two virtual sticks while a touch holds them (screen space). */
   drawSticks(ctx) {
+    const s = getSettings();
+    if (this.touchUsed) {
+      const rect = this.canvas.getBoundingClientRect();
+      const dashX = s.leftHanded ? 70 : rect.width - 70;
+      ctx.save();
+      ctx.beginPath(); ctx.arc(dashX, rect.height - 200, 44, 0, Math.PI * 2);
+      ctx.fillStyle = `rgba(125, 211, 252, ${s.stickOpacity * 0.7})`; ctx.fill();
+      ctx.strokeStyle = 'rgba(186, 230, 253, 0.8)'; ctx.lineWidth = 2; ctx.stroke();
+      ctx.fillStyle = '#e0f2fe'; ctx.font = '700 15px system-ui';
+      ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.fillText('冲刺', dashX, rect.height - 200);
+      ctx.restore();
+    }
     for (const stick of [this.touchMove, this.touchAim]) {
       if (stick.id === null) continue;
       const length = Math.hypot(stick.dx, stick.dy);
-      const scale = length > 60 ? 60 / length : 1;
+      const scale = length > s.stickRadius ? s.stickRadius / length : 1;
       ctx.save();
       ctx.beginPath();
-      ctx.arc(stick.ox, stick.oy, 60, 0, Math.PI * 2);
-      ctx.strokeStyle = 'rgba(167, 139, 250, 0.4)';
+      ctx.arc(stick.ox, stick.oy, s.stickRadius, 0, Math.PI * 2);
+      ctx.strokeStyle = `rgba(167, 139, 250, ${s.stickOpacity})`;
       ctx.lineWidth = 2;
       ctx.stroke();
       ctx.beginPath();
       ctx.arc(stick.ox + stick.dx * scale, stick.oy + stick.dy * scale, 26, 0, Math.PI * 2);
-      ctx.fillStyle = 'rgba(167, 139, 250, 0.45)';
+      ctx.fillStyle = `rgba(167, 139, 250, ${s.stickOpacity})`;
       ctx.fill();
       ctx.restore();
     }
@@ -222,7 +262,8 @@ export class Input {
     if (stick.id !== null) {
       const length = Math.hypot(stick.dx, stick.dy);
       if (length > 8) {
-        const magnitude = Math.min(1, length / 60);
+        const st = getSettings();
+        const magnitude = Math.min(1, (length / st.stickRadius) * st.stickSensitivity);
         return { x: (stick.dx / length) * magnitude, y: (stick.dy / length) * magnitude, active: true };
       }
       return { x: 0, y: 0, active: false };

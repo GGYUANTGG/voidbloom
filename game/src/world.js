@@ -2,14 +2,14 @@
 // spawning, kills and their rewards, experience shards, hearts, collisions
 // and the win/lose edges of a run. Rendering and input live elsewhere.
 
-import { RUN, STORAGE_KEY, isBossWave, enemyHpScale, biomeForWave } from './config.js?v=20261225g';
+import { RUN, STORAGE_KEY, isBossWave, enemyHpScale, biomeForWave } from './config.js?v=20261225h';
 export { isBossWave, enemyHpScale, biomeForWave };
-import { ParticleField } from './particles.js?v=20261225g';
-import { createPlayer, updatePlayer, damagePlayer, playerMagnet } from './player.js?v=20261225g';
-import { spawnEnemy, spawnBoss, updateEnemies } from './enemies.js?v=20261225g';
-import { updateWeapons, updateBullets, giveWeapon } from './weapons.js?v=20261225g';
-import { rng } from './random.js?v=20261225g';
-import { sound } from './audio.js?v=20261225g';
+import { ParticleField } from './particles.js?v=20261225h';
+import { createPlayer, updatePlayer, damagePlayer, playerMagnet } from './player.js?v=20261225h';
+import { spawnEnemy, spawnBoss, updateEnemies } from './enemies.js?v=20261225h';
+import { updateWeapons, updateBullets, giveWeapon } from './weapons.js?v=20261225h';
+import { rng } from './random.js?v=20261225h';
+import { sound } from './audio.js?v=20261225h';
 
 export function createWorld(width, height) {
   return {
@@ -42,6 +42,9 @@ export function createWorld(width, height) {
     spawnTimer: 0,
     breather: 0,
     pendingLevels: 0,
+    combo: 0, comboTimer: 0, bestCombo: 0, hurtAngle: 0, hurtTimer: 0,
+    overload: 0, overloadActive: 0, grazes: 0, perfectDashes: 0,
+    stats: { damageDealt: 0, damageTaken: 0, shotsFired: 0, killsByKind: {}, deathCause: null, levelUps: 0 },
     best: loadBest(),
     soundOn: true,
     isFullscreen: false,
@@ -69,7 +72,12 @@ export function createWorld(width, height) {
       if (index === -1) return;
       this.enemies.splice(index, 1);
       this.kills += 1;
-      this.score += enemy.score;
+      this.combo += 1; this.comboTimer = 3;
+      this.bestCombo = Math.max(this.bestCombo, this.combo);
+      const mult = 1 + Math.min(2, this.combo * 0.02);
+      this.score += Math.round(enemy.score * mult);
+      this.overload = Math.min(100, this.overload + (enemy.isBoss ? 40 : 2));
+      this.stats.killsByKind[enemy.kind || 'boss'] = (this.stats.killsByKind[enemy.kind || 'boss'] || 0) + 1;
       const sprite = enemy.isBoss ? 'boss' : enemy.sprite;
       // body disassembly: painted parts fly apart, spin and dissolve
       const partCount = enemy.isBoss ? 14 : enemy.kind === 'brute' ? 9 : 6;
@@ -117,6 +125,29 @@ export function createWorld(width, height) {
         if (!this.endless && this.wave >= RUN.finalWave) this.finishRun(true);
         else this.banner = { text: 'The Bloom recoils…', sub: 'Wave cleared', life: 2.2 };
       }
+    },
+
+    releaseOverload() {
+      if (this.overload < 100 || this.state !== 'playing') return false;
+      this.overload = 0;
+      this.overloadActive = 3;
+      const p = this.player;
+      this.enemyBullets.length = 0;
+      for (const enemy of [...this.enemies]) {
+        const d = Math.hypot(enemy.x - p.x, enemy.y - p.y);
+        if (d < 340) {
+          const a = Math.atan2(enemy.y - p.y, enemy.x - p.x);
+          enemy.hp -= enemy.isBoss ? 120 : 90;
+          enemy.knockX += Math.cos(a) * 520;
+          enemy.knockY += Math.sin(a) * 520;
+          if (enemy.hp <= 0) this.killEnemy(enemy);
+        }
+      }
+      this.particles.burst(p.x, p.y, { count: 90, color: 'player', speed: 520, size: 20 });
+      this.shake = Math.min(18, this.shake + 10);
+      this.banner = { text: '过载绽放', sub: 'OVERLOAD BLOOM', life: 1.4 };
+      sound.explode();
+      return true;
     },
 
     finishRun(won) {
@@ -241,7 +272,7 @@ export function updateWorld(world, input, dt) {
     if (enemy.hp <= 0) continue;
     const distance = Math.hypot(enemy.x - player.x, enemy.y - player.y);
     if (distance < enemy.radius + player.radius - 2) {
-      if (damagePlayer(player, enemy.damage, world)) {
+      if (damagePlayer(player, enemy.damage, world, Math.atan2(enemy.y - player.y, enemy.x - player.x))) {
         enemy.knockX -= (player.x - enemy.x) * 4;
         enemy.knockY -= (player.y - enemy.y) * 4;
       }
@@ -255,9 +286,23 @@ export function updateWorld(world, input, dt) {
 
   for (let i = world.enemyBullets.length - 1; i >= 0; i--) {
     const bullet = world.enemyBullets[i];
-    if (Math.hypot(bullet.x - player.x, bullet.y - player.y) < bullet.radius + player.radius - 2) {
+    const bd = Math.hypot(bullet.x - player.x, bullet.y - player.y);
+    if (!bullet.grazed && bd < bullet.radius + player.radius + 26 && bd >= bullet.radius + player.radius - 2) {
+      bullet.grazed = true;
+      world.grazes += 1;
+      world.overload = Math.min(100, world.overload + 4);
+      world.addFloater(player.x, player.y - 30, '擦弹 +4', '#7df9ff');
+    }
+    if (bd < bullet.radius + player.radius - 2) {
+      if (player.dashTime > 0 && !bullet.perfectCounted) {
+        bullet.perfectCounted = true;
+        world.perfectDashes += 1;
+        world.overload = Math.min(100, world.overload + 12);
+        player.dashCooldown = 0;
+        world.addFloater(player.x, player.y - 42, '完美冲刺!', '#ffd166');
+      }
       world.enemyBullets.splice(i, 1);
-      damagePlayer(player, bullet.damage, world);
+      damagePlayer(player, bullet.damage, world, Math.atan2(-bullet.vy, -bullet.vx));
       if (player.dead) {
         world.particles.burst(player.x, player.y, { count: 60, color: 'player', speed: 340, size: 18 });
         world.finishRun(false);
@@ -316,6 +361,9 @@ export function updateWorld(world, input, dt) {
     if (world.banner.life <= 0) world.banner = null;
   }
   world.shake = Math.max(0, world.shake - dt * 30);
+  if (world.comboTimer > 0) { world.comboTimer -= dt; if (world.comboTimer <= 0) world.combo = 0; }
+  if (world.overloadActive > 0) world.overloadActive = Math.max(0, world.overloadActive - dt);
+  if (world.hurtTimer > 0) world.hurtTimer = Math.max(0, world.hurtTimer - dt);
 }
 
 export function seedAmbient(world) {

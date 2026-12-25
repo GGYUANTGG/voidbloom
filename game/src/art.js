@@ -7,14 +7,23 @@
 // violet-magenta-organic with one accent hue per kind. Backgrounds stay
 // darker and less saturated than anything that can hurt you.
 
-import { sprite, spriteWhite } from './painted.js?v=20261225g';
-import { drawRiggedPlayer, drawRiggedDrifter, drawRiggedDarter, drawRiggedSpitter, drawRiggedWeaver, drawRiggedBrute, drawRiggedBoss } from './rigged.js?v=20261225g';
+import { sprite, spriteWhite } from './painted.js?v=20261225h';
+import { drawRiggedPlayer, drawRiggedDrifter, drawRiggedDarter, drawRiggedSpitter, drawRiggedWeaver, drawRiggedBrute, drawRiggedBoss } from './rigged.js?v=20261225h';
 
-let lastDrawT = 0;
+let cachedFrameTime = -1;
+let cachedFrameDt = 1 / 60;
 function frameDt(world) {
-  const dt = Math.min(0.05, Math.max(0, world.time - lastDrawT));
-  lastDrawT = world.time;
-  return dt || 1 / 60;
+  const t = world.time || 0;
+  if (t === cachedFrameTime) return cachedFrameDt;
+  if (cachedFrameTime < 0 || t < cachedFrameTime) {
+    cachedFrameTime = t;
+    cachedFrameDt = 1 / 60;
+    return cachedFrameDt;
+  }
+  const dt = Math.min(0.05, Math.max(0, t - cachedFrameTime));
+  cachedFrameTime = t;
+  cachedFrameDt = dt;
+  return dt;
 }
 
 const TAU = Math.PI * 2;
@@ -128,6 +137,101 @@ const SPRITE_FRAME = {
   boss: { scale: 2.7, base: 0 },
 };
 
+// Petal-tip energy charge glow + crisp directional muzzle flash.
+function drawPetalMuzzleFx(ctx, world, p, tipDist) {
+  if (world.fxOff) return;
+  const charge = world.petalCharge || 0;
+  const flash = world.muzzleFlash;
+  const hasFlash = Boolean(flash && flash.life > 0);
+  if (charge <= 0.04 && !hasFlash) return;
+
+  const t = world.time || 0;
+  const aim = hasFlash ? flash.angle : p.aimAngle;
+  const tipX = p.x + Math.cos(aim) * tipDist;
+  const tipY = p.y + Math.sin(aim) * tipDist;
+
+  ctx.save();
+  ctx.translate(tipX, tipY);
+  ctx.rotate(aim);
+  ctx.globalCompositeOperation = 'lighter';
+
+  // Energy charge glow gathering at the petal tip while firing/cycling.
+  if (charge > 0.04) {
+    const pulse = 0.88 + Math.sin(t * 26) * 0.12;
+    const r = (9 + charge * 11) * pulse;
+    const grad = ctx.createRadialGradient(0, 0, 0, 0, 0, r);
+    grad.addColorStop(0, `rgba(255,253,235,${(charge * 0.85).toFixed(3)})`);
+    grad.addColorStop(0.38, `rgba(253,230,138,${(charge * 0.58).toFixed(3)})`);
+    grad.addColorStop(0.72, `rgba(103,232,249,${(charge * 0.34).toFixed(3)})`);
+    grad.addColorStop(1, 'rgba(103,232,249,0)');
+    ctx.fillStyle = grad;
+    ctx.beginPath();
+    ctx.arc(0, 0, r, 0, TAU);
+    ctx.fill();
+
+    // Subtle converging energy arcs around tip when charge is strong.
+    if (charge > 0.3) {
+      ctx.strokeStyle = `rgba(165,243,252,${((charge - 0.25) * 0.65).toFixed(3)})`;
+      ctx.lineWidth = 1.2;
+      const arcR = 6 + (1 - charge) * 7;
+      for (const side of [-1, 1]) {
+        ctx.beginPath();
+        ctx.arc(0, 0, arcR, side * 0.35 + t * 5 * side, side * 1.25 + t * 5 * side);
+        ctx.stroke();
+      }
+    }
+  }
+
+  // Muzzle flash burst on pulse shot.
+  if (hasFlash) {
+    const frac = Math.max(0, Math.min(1, flash.life / (flash.maxLife || 0.085)));
+    const ease = Math.pow(frac, 0.65);
+    const scale = (0.9 + (flash.level || 1) * 0.08) * (0.45 + 0.75 * ease);
+
+    // Warm outer bloom
+    const bloomR = 26 * scale;
+    const bloom = ctx.createRadialGradient(4, 0, 0, 4, 0, bloomR);
+    bloom.addColorStop(0, `rgba(255,255,255,${(0.95 * ease).toFixed(3)})`);
+    bloom.addColorStop(0.32, `rgba(253,224,71,${(0.78 * ease).toFixed(3)})`);
+    bloom.addColorStop(0.68, `rgba(103,232,249,${(0.32 * ease).toFixed(3)})`);
+    bloom.addColorStop(1, 'rgba(251,191,36,0)');
+    ctx.fillStyle = bloom;
+    ctx.beginPath();
+    ctx.arc(4, 0, bloomR, 0, TAU);
+    ctx.fill();
+
+    // Directional forward energy lance + cross flare
+    const fLen = 30 * scale;
+    const sideW = 14 * scale;
+    const waist = 3.2 * scale;
+    ctx.globalAlpha = ease;
+    ctx.fillStyle = '#fef08a';
+    ctx.beginPath();
+    ctx.moveTo(fLen, 0);
+    ctx.lineTo(waist, waist);
+    ctx.lineTo(0, sideW);
+    ctx.lineTo(-waist * 0.9, waist * 0.7);
+    ctx.lineTo(-9 * scale, 0);
+    ctx.lineTo(-waist * 0.9, -waist * 0.7);
+    ctx.lineTo(0, -sideW);
+    ctx.lineTo(waist, -waist);
+    ctx.closePath();
+    ctx.fill();
+
+    // Hot white inner diamond core
+    ctx.fillStyle = '#ffffff';
+    ctx.beginPath();
+    ctx.moveTo(fLen * 0.56, 0);
+    ctx.lineTo(0, sideW * 0.36);
+    ctx.lineTo(-4 * scale, 0);
+    ctx.lineTo(0, -sideW * 0.36);
+    ctx.closePath();
+    ctx.fill();
+  }
+
+  ctx.restore();
+}
+
 // ---------------------------------------------------------------- player
 
 export function drawPlayerBody(ctx, world) {
@@ -135,7 +239,6 @@ export function drawPlayerBody(ctx, world) {
   if (sprite('player')) {
     const t = world.time;
     const speed = Math.hypot(p.vx, p.vy);
-    const breathe = 1 + Math.sin(t * 3.2) * 0.03 + Math.min(0.06, speed / 6000);
     const blink = p.invulnerable > 0 && p.dashTime <= 0 && Math.floor(t * 18) % 2 === 0;
     ctx.save();
     ctx.translate(p.x, p.y);
@@ -158,6 +261,7 @@ export function drawPlayerBody(ctx, world) {
     drawRiggedPlayer(ctx, world, p, frameDt(world),
       { alpha: blink ? 0.45 : 1, firing: world.firing, fired: world.justFired });
     world.justFired = false;
+    drawPetalMuzzleFx(ctx, world, p, 34);
     ctx.save();
     ctx.translate(p.x, p.y);
     if (p.dashTime > 0) ringSegments(ctx, p.radius * 2.3, 6, 0.45, -t * 9, 2.5, '#7dd3fc', 0.7);
@@ -288,6 +392,7 @@ export function drawPlayerBody(ctx, world) {
     ringSegments(ctx, r * 1.7, 6, 0.45, -t * 9, 2.5, '#7dd3fc', 0.7);
   }
   ctx.restore();
+  drawPetalMuzzleFx(ctx, world, p, r * 2.0);
 }
 
 // ---------------------------------------------------------------- enemies
@@ -694,64 +799,290 @@ export function drawEnemyBody(ctx, world, enemy) {
   ctx.restore();
 }
 
-// Bullets: elongated energy bolts aligned to travel, not round glow dots.
-export function drawBolt(ctx, bullet, friendly) {
+// Helper: draw a tapered, fading ribbon trail along a polyline of { x, y } points.
+function drawTaperedTrail(ctx, pts, headWidth, outerRgb, innerRgb) {
+  const n = pts.length;
+  if (n < 2) return;
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  for (let i = 1; i < n; i++) {
+    const a = pts[i - 1];
+    const b = pts[i];
+    const frac = i / (n - 1); // 0 at oldest tail -> 1 at bullet head
+    const alpha = frac * frac;
+    const width = Math.max(0.6, headWidth * frac);
+
+    // Outer soft trail sheath
+    ctx.strokeStyle = `rgba(${outerRgb},${(alpha * 0.48).toFixed(3)})`;
+    ctx.lineWidth = width * 2.1;
+    ctx.beginPath();
+    ctx.moveTo(a.x, a.y);
+    ctx.lineTo(b.x, b.y);
+    ctx.stroke();
+
+    // Inner bright core ribbon
+    ctx.strokeStyle = `rgba(${innerRgb},${(alpha * 0.88).toFixed(3)})`;
+    ctx.lineWidth = width * 0.85;
+    ctx.beginPath();
+    ctx.moveTo(a.x, a.y);
+    ctx.lineTo(b.x, b.y);
+    ctx.stroke();
+  }
+}
+
+// Bullets:
+// - Friendly bullets: tapered fading energy trail + luminous spear/diamond core
+//   (warm amber-white for Pulse Blaster; ice-cyan/violet for homing Nova Missiles).
+// - Enemy bullets: distinct magenta ringed orbs with dark separation rim and
+//   pulsing crimson-magenta danger outline, unmistakably readable vs player fire.
+export function drawBolt(ctx, bullet, friendly, time = 0) {
   const angle = Math.atan2(bullet.vy, bullet.vx);
-  const len = bullet.radius * 3.4;
+  const r = bullet.radius;
+
+  if (friendly) {
+    const isNova = (bullet.homing || 0) > 0;
+    const outerRgb = isNova ? '192,132,252' : '245,158,11';
+    const innerRgb = isNova ? '165,243,252' : '254,249,195';
+
+    // Build trail points: use sampled history if present, else synthesize straight tail.
+    let pts;
+    if (bullet.trail && bullet.trail.length >= 2) {
+      pts = bullet.trail;
+    } else {
+      const tailLen = r * (isNova ? 6.2 : 5.4);
+      const dx = Math.cos(angle);
+      const dy = Math.sin(angle);
+      pts = [
+        { x: bullet.x - dx * tailLen, y: bullet.y - dy * tailLen },
+        { x: bullet.x - dx * tailLen * 0.62, y: bullet.y - dy * tailLen * 0.62 },
+        { x: bullet.x - dx * tailLen * 0.28, y: bullet.y - dy * tailLen * 0.28 },
+        { x: bullet.x, y: bullet.y },
+      ];
+    }
+
+    ctx.save();
+    drawTaperedTrail(ctx, pts, r * (isNova ? 1.15 : 0.95), outerRgb, innerRgb);
+
+    // Core projectile body aligned to travel angle
+    ctx.translate(bullet.x, bullet.y);
+    ctx.rotate(angle);
+
+    if (isNova) {
+      // Homing Nova Missile: crystalline cyan-violet diamond spearhead
+      const glow = ctx.createRadialGradient(0, 0, 0, 0, 0, r * 2.2);
+      glow.addColorStop(0, 'rgba(224,242,254,0.85)');
+      glow.addColorStop(0.45, 'rgba(192,132,252,0.45)');
+      glow.addColorStop(1, 'rgba(192,132,252,0)');
+      ctx.fillStyle = glow;
+      ctx.beginPath();
+      ctx.arc(0, 0, r * 2.2, 0, TAU);
+      ctx.fill();
+
+      ctx.fillStyle = '#c084fc';
+      ctx.beginPath();
+      ctx.moveTo(r * 1.95, 0);
+      ctx.lineTo(-r * 0.35, r * 0.95);
+      ctx.lineTo(-r * 1.15, 0);
+      ctx.lineTo(-r * 0.35, -r * 0.95);
+      ctx.closePath();
+      ctx.fill();
+
+      ctx.fillStyle = '#f0f9ff';
+      ctx.beginPath();
+      ctx.moveTo(r * 1.45, 0);
+      ctx.lineTo(-r * 0.15, r * 0.45);
+      ctx.lineTo(-r * 0.6, 0);
+      ctx.lineTo(-r * 0.15, -r * 0.45);
+      ctx.closePath();
+      ctx.fill();
+    } else {
+      // Pulse Blaster bolt: crisp luminous gold-white lance core
+      const glow = ctx.createRadialGradient(r * 0.2, 0, 0, r * 0.2, 0, r * 2.1);
+      glow.addColorStop(0, 'rgba(255,253,235,0.92)');
+      glow.addColorStop(0.45, 'rgba(251,191,36,0.48)');
+      glow.addColorStop(1, 'rgba(251,191,36,0)');
+      ctx.fillStyle = glow;
+      ctx.beginPath();
+      ctx.arc(r * 0.2, 0, r * 2.1, 0, TAU);
+      ctx.fill();
+
+      const len = r * 2.2;
+      const bodyGrad = ctx.createLinearGradient(-len * 0.8, 0, len, 0);
+      bodyGrad.addColorStop(0, '#f59e0b');
+      bodyGrad.addColorStop(0.5, '#fde68a');
+      bodyGrad.addColorStop(1, '#ffffff');
+      ctx.fillStyle = bodyGrad;
+      ctx.beginPath();
+      ctx.moveTo(len, 0);
+      ctx.quadraticCurveTo(0, r * 0.85, -len * 0.75, 0);
+      ctx.quadraticCurveTo(0, -r * 0.85, len, 0);
+      ctx.closePath();
+      ctx.fill();
+
+      ctx.fillStyle = '#ffffff';
+      ctx.beginPath();
+      ctx.ellipse(r * 0.35, 0, r * 0.85, r * 0.36, 0, 0, TAU);
+      ctx.fill();
+    }
+    ctx.restore();
+    return;
+  }
+
+  // Enemy bullet: distinct magenta ringed orb with pulsing danger outline.
+  const phase = bullet.phase !== undefined ? bullet.phase : (bullet.x * 0.07 + bullet.y * 0.05);
+  const pulse = 0.5 + 0.5 * Math.sin(time * 14 + phase);
+  const dangerR = r * (1.42 + pulse * 0.24);
+
   ctx.save();
   ctx.translate(bullet.x, bullet.y);
+
+  // Subtle short trajectory wisp (never resembles a player spear)
+  ctx.save();
   ctx.rotate(angle);
-  const grad = ctx.createLinearGradient(-len, 0, len * 0.6, 0);
-  if (friendly) {
-    grad.addColorStop(0, 'rgba(251,191,36,0)');
-    grad.addColorStop(0.55, '#fbbf24');
-    grad.addColorStop(1, '#fffbeb');
-  } else {
-    grad.addColorStop(0, 'rgba(244,63,94,0)');
-    grad.addColorStop(0.55, '#f43f5e');
-    grad.addColorStop(1, '#fff1f2');
-  }
-  ctx.fillStyle = grad;
+  const tailLen = r * 2.1;
+  const wisp = ctx.createLinearGradient(0, 0, -tailLen, 0);
+  wisp.addColorStop(0, 'rgba(236,72,153,0.45)');
+  wisp.addColorStop(1, 'rgba(236,72,153,0)');
+  ctx.fillStyle = wisp;
   ctx.beginPath();
-  ctx.moveTo(len * 0.6, 0);
-  ctx.quadraticCurveTo(0, bullet.radius * 0.85, -len, 0);
-  ctx.quadraticCurveTo(0, -bullet.radius * 0.85, len * 0.6, 0);
+  ctx.moveTo(0, r * 0.65);
+  ctx.lineTo(-tailLen, 0);
+  ctx.lineTo(0, -r * 0.65);
   ctx.closePath();
   ctx.fill();
-  ctx.fillStyle = 'rgba(255,255,255,0.95)';
+  ctx.restore();
+
+  // Outer magenta danger aura
+  const aura = ctx.createRadialGradient(0, 0, r * 0.8, 0, 0, dangerR * 1.38);
+  aura.addColorStop(0, `rgba(255,46,147,${(0.38 + pulse * 0.2).toFixed(3)})`);
+  aura.addColorStop(1, 'rgba(255,46,147,0)');
+  ctx.fillStyle = aura;
   ctx.beginPath();
-  ctx.arc(len * 0.25, 0, bullet.radius * 0.42, 0, TAU);
+  ctx.arc(0, 0, dangerR * 1.38, 0, TAU);
   ctx.fill();
+
+  // Pulsing danger outline ring + 4 rotating threat ticks
+  ctx.strokeStyle = `rgba(255,64,160,${(0.68 + pulse * 0.3).toFixed(3)})`;
+  ctx.lineWidth = 1.6 + pulse * 0.7;
+  ctx.beginPath();
+  ctx.arc(0, 0, dangerR, 0, TAU);
+  ctx.stroke();
+
+  ctx.save();
+  ctx.rotate(time * 3.8 + phase);
+  ctx.strokeStyle = `rgba(255,180,220,${(0.62 + pulse * 0.32).toFixed(3)})`;
+  ctx.lineWidth = 1.4;
+  for (let i = 0; i < 4; i++) {
+    const a = (i / 4) * TAU;
+    ctx.beginPath();
+    ctx.moveTo(Math.cos(a) * (dangerR - 1.5), Math.sin(a) * (dangerR - 1.5));
+    ctx.lineTo(Math.cos(a) * (dangerR + 2.8), Math.sin(a) * (dangerR + 2.8));
+    ctx.stroke();
+  }
+  ctx.restore();
+
+  // High-contrast dark separation rim so orb pops over bright combat FX
+  ctx.fillStyle = 'rgba(14,2,22,0.92)';
+  ctx.beginPath();
+  ctx.arc(0, 0, r * 1.15, 0, TAU);
+  ctx.fill();
+
+  // Saturated magenta orb body
+  const orb = ctx.createRadialGradient(-r * 0.2, -r * 0.2, r * 0.08, 0, 0, r);
+  orb.addColorStop(0, '#fff0f8');
+  orb.addColorStop(0.38, '#f43f97');
+  orb.addColorStop(0.78, '#c026d3');
+  orb.addColorStop(1, '#701a75');
+  ctx.fillStyle = orb;
+  ctx.beginPath();
+  ctx.arc(0, 0, r, 0, TAU);
+  ctx.fill();
+
+  // Crisp inner bright ring
+  ctx.strokeStyle = '#fbcfe8';
+  ctx.lineWidth = 1.25;
+  ctx.beginPath();
+  ctx.arc(0, 0, r * 0.72, 0, TAU);
+  ctx.stroke();
+
+  // Pulsing hot center pinpoint
+  ctx.fillStyle = '#ffffff';
+  ctx.beginPath();
+  ctx.arc(0, 0, r * (0.3 + pulse * 0.1), 0, TAU);
+  ctx.fill();
+
   ctx.restore();
 }
 
-// Death disassembly: sectors of the painted body separate, spin, dissolve.
+// Death disassembly: sectors of the painted body separate, spin, and dissolve
+// with material-specific physics (crystal shatter, dissolving blob, sac burst,
+// fluttering wing fragments) — fully frame-rate independent.
 export function drawDeathParts(ctx, world) {
   if (!world.deaths) return;
   const dt = frameDt(world);
+  const t = world.time || 0;
   for (let i = world.deaths.length - 1; i >= 0; i--) {
     const d = world.deaths[i];
     d.life -= dt;
     if (d.life <= 0) { world.deaths.splice(i, 1); continue; }
-    d.x += d.vx * dt; d.y += d.vy * dt;
-    d.vx *= 0.92; d.vy *= 0.92;
-    d.angle += d.spin * dt;
-    const img = sprite(d.kind);
+    const kind = d.kind;
+    const isCrystal = kind === 'darter' || kind === 'brute';
+    const isBlob = kind === 'drifter';
+    const isSac = kind === 'spitter';
+    const isWing = kind === 'weaver';
+
+    const drag = isSac ? 5.8 : isBlob ? 4.4 : isWing ? 3.2 : 3.8;
+    const damp = Math.exp(-drag * dt);
+    d.x += d.vx * dt;
+    d.y += d.vy * dt;
+    d.vx *= damp;
+    d.vy *= damp;
+    if (isWing) {
+      d.x += Math.sin(t * 9 + d.sector * 1.7) * 28 * dt;
+      d.y += Math.cos(t * 7 + d.sector * 1.3) * 18 * dt;
+    }
+    d.angle += d.spin * (isCrystal ? 1.45 : isBlob ? 0.45 : 1.0) * dt;
+
+    const img = sprite(kind);
     if (!img) continue;
-    const frac = d.life / d.maxLife;
+    const frac = Math.max(0, d.life / (d.maxLife || 0.95));
     ctx.save();
     ctx.translate(d.x, d.y);
-    ctx.globalAlpha = Math.min(1, frac * 1.6);
+    ctx.globalAlpha = Math.min(1, frac * (isBlob ? 1.25 : 1.6));
     ctx.rotate(d.angle);
+    if (isWing) {
+      const tumble = 0.35 + 0.65 * Math.abs(Math.cos(t * 11 + d.sector * 2.1));
+      ctx.scale(1, tumble);
+    } else if (isBlob) {
+      const swell = 1 + (1 - frac) * 0.28;
+      ctx.scale(swell, 1 / Math.sqrt(swell));
+    } else if (isSac) {
+      const pop = 0.72 + frac * 0.38;
+      ctx.scale(pop, pop);
+    }
     const half = d.size;
     const a0 = (d.sector / d.sectors) * TAU;
     const a1 = ((d.sector + 1) / d.sectors) * TAU;
     ctx.beginPath();
-    ctx.arc(0, 0, half, a0, a1);
-    ctx.lineTo(0, 0);
+    if (isCrystal) {
+      // Sharp angular shard clip for crystal enemies
+      const midA = (a0 + a1) * 0.5;
+      ctx.moveTo(0, 0);
+      ctx.lineTo(Math.cos(a0) * half * 0.92, Math.sin(a0) * half * 0.92);
+      ctx.lineTo(Math.cos(midA) * half * 1.08, Math.sin(midA) * half * 1.08);
+      ctx.lineTo(Math.cos(a1) * half * 0.92, Math.sin(a1) * half * 0.92);
+    } else {
+      ctx.arc(0, 0, half, a0, a1);
+      ctx.lineTo(0, 0);
+    }
     ctx.closePath();
     ctx.clip();
     ctx.drawImage(img, -half, -half, half * 2, half * 2);
+    if (isCrystal && frac > 0.35) {
+      ctx.strokeStyle = kind === 'brute' ? 'rgba(254,215,170,0.65)' : 'rgba(255,228,230,0.75)';
+      ctx.lineWidth = 1.4;
+      ctx.stroke();
+    }
     ctx.restore();
   }
 }

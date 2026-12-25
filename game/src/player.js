@@ -1,8 +1,8 @@
 // The Warden: movement, dashing with i-frames, taking damage through armour,
 // and the passive stats that upgrades grow (speed, magnet, regen, armour).
 
-import { PLAYER } from './config.js?v=20261225g';
-import { sound } from './audio.js?v=20261225g';
+import { PLAYER } from './config.js?v=20261225h';
+import { sound } from './audio.js?v=20261225h';
 
 export function createPlayer(x, y) {
   return {
@@ -73,12 +73,14 @@ export function updatePlayer(player, input, world, dt) {
   if (dashing) world.particles.trail(player.x, player.y, 'player');
 }
 
-export function damagePlayer(player, amount, world) {
+export function damagePlayer(player, amount, world, fromAngle = null) {
   if (player.invulnerable > 0 || player.dead) return false;
   const dealt = Math.max(1, Math.round(amount - player.armor));
   player.hp -= dealt;
   player.invulnerable = PLAYER.invulnerableTime;
   world.shake = Math.min(14, world.shake + 6);
+  if (fromAngle !== null) { world.hurtAngle = fromAngle; world.hurtTimer = 0.6; }
+  world.stats && (world.stats.damageTaken += dealt);
   world.addFloater(player.x, player.y - 22, `-${dealt}`, '#fda4af');
   sound.hurt();
   if (player.hp <= 0) {

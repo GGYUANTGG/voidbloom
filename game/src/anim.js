@@ -6,7 +6,7 @@ import {
   drawRiggedPlayer, drawRiggedDrifter, drawRiggedDarter,
   drawRiggedSpitter, drawRiggedWeaver, drawRiggedBrute, drawRiggedBoss,
   DARTER_CYCLE, evalDarterAttack, lerp, angLerp,
-} from './rigged.js?v=20261225g';
+} from './rigged.js?v=20261225h';
 
 const canvas = document.getElementById('c');
 const ctx = canvas.getContext('2d');
@@ -259,6 +259,10 @@ function frame(now) {
     else if (name === 'weaver') drawRiggedWeaver(ctx, world, e, localDt, opts);
     else if (name === 'brute') drawRiggedBrute(ctx, world, e, localDt, opts);
     else if (name === 'boss') drawRiggedBoss(ctx, { ...world, player: chars.player }, e, localDt, opts);
+    if (state.skeleton) {
+      ctx.strokeStyle = 'rgba(255,60,80,0.9)'; ctx.lineWidth = 1.5 / localScale;
+      ctx.beginPath(); ctx.arc(e.x, e.y, e.radius, 0, Math.PI * 2); ctx.stroke();
+    }
     ctx.restore();
 
     // Fixed, cleanly aligned cell labels.

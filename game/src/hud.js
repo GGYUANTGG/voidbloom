@@ -2,9 +2,9 @@
 // the dash cooldown, carried weapons and the wave banner. Drawn on canvas so
 // screenshots show the full game, chrome and all.
 
-import { WEAPONS } from './weapons.js?v=20261225g';
-import { biomeForWave } from './config.js?v=20261225g';
-import { ICON_COLOR, drawIcon, traceCutRect, traceCutDiamond } from './icons.js?v=20261225g';
+import { WEAPONS } from './weapons.js?v=20261225h';
+import { biomeForWave } from './config.js?v=20261225h';
+import { ICON_COLOR, drawIcon, traceCutRect, traceCutDiamond } from './icons.js?v=20261225h';
 
 // Angled crystal-frame bar: slanted ends, dark glass track, gradient fill
 // with segment ticks, bright leading edge. No plain rectangles.
@@ -74,6 +74,16 @@ export function drawHud(ctx, world) {
   ctx.fillStyle = '#94a3b8';
   ctx.fillText('DASH', pad, 72);
   bar(ctx, pad + 42, 63, 76, 8, dashFraction, '#7dd3fc');
+  // Overload charge + combo (graze/perfect-dash/kills feed it; Q releases)
+  ctx.fillStyle = '#94a3b8';
+  ctx.fillText('绽放', pad, 92);
+  bar(ctx, pad + 42, 83, 76, 8, (world.overload || 0) / 100,
+    world.overload >= 100 ? '#ffd166' : '#c084fc');
+  if (world.combo >= 5) {
+    ctx.font = '800 15px system-ui, sans-serif';
+    ctx.fillStyle = '#ffd166';
+    ctx.fillText(`${world.combo} 连杀`, pad, 114);
+  }
 
   // Top-center: Wave header + biome subtitle + centered boss bar.
   ctx.textAlign = 'center';

@@ -1,12 +1,15 @@
 // Everything the player sees during a run: the garden backdrop, shards and
 // hearts, lightning zaps, bullets, the brood, the Warden and the weather of
-// falling petals. Screen shake is applied here, around the whole scene.
+// falling petals. Capped screen shake and damage number pop are applied here.
 
-import { sprites, PETAL_BY_BIOME } from './sprites.js?v=20261225g';
-import { drawPlayerBody, drawEnemyBody, drawBolt, drawDeathParts } from './art.js?v=20261225g';
-import { drawBackdrop, drawForeground } from './backdrop.js?v=20261225g';
-import { biomeForWave } from './world.js?v=20261225g';
-import { rng } from './random.js?v=20261225g';
+import { sprites, PETAL_BY_BIOME } from './sprites.js?v=20261225h';
+import { drawPlayerBody, drawEnemyBody, drawBolt, drawDeathParts } from './art.js?v=20261225h';
+import { drawBackdrop, drawForeground } from './backdrop.js?v=20261225h';
+import { biomeForWave } from './world.js?v=20261225h';
+import { rng } from './random.js?v=20261225h';
+import { getSettings } from './settings.js?v=20261225h';
+
+const SHAKE_CAP = 14;
 
 let vignette = null;
 let vignetteKey = '';
@@ -41,8 +44,22 @@ export function drawWorld(ctx, world) {
   const { width, height } = world;
   const biome = biomeForWave(Math.max(1, world.wave));
   ctx.save();
-  if (world.shake > 0.2) {
-    ctx.translate(rng.range(-world.shake, world.shake) * 0.5, rng.range(-world.shake, world.shake) * 0.5);
+
+  // Scaled screen shake with hard cap so edges stay inside backdrop overscan.
+  const shake = Math.min(SHAKE_CAP, Math.max(0, world.shake || 0)) * getSettings().shake;
+  if (shake > 0.15) {
+    const angle = rng.angle();
+    const mag = shake * rng.range(0.35, 0.72);
+    const ox = Math.cos(angle) * mag;
+    const oy = Math.sin(angle) * mag;
+    if (shake > 4) {
+      const rot = rng.range(-1, 1) * Math.min(0.0045, (shake - 4) * 0.00045);
+      ctx.translate(width / 2 + ox, height / 2 + oy);
+      ctx.rotate(rot);
+      ctx.translate(-width / 2, -height / 2);
+    } else {
+      ctx.translate(ox, oy);
+    }
   }
 
   drawBackdrop(ctx, world, biome);
@@ -81,18 +98,47 @@ export function drawWorld(ctx, world) {
     ctx.restore();
   }
 
-  for (const bullet of world.enemyBullets) drawBolt(ctx, bullet, false);
-  for (const bullet of world.bullets) drawBolt(ctx, bullet, true);
+  for (const bullet of world.enemyBullets) drawBolt(ctx, bullet, false, world.time);
+  for (const bullet of world.bullets) drawBolt(ctx, bullet, true, world.time);
 
   if (world.boss && world.boss.telegraph > 0) {
     const boss = world.boss;
+    const a = boss.chargeAngle, len = 320, half = boss.radius * 0.95;
+    const px = -Math.sin(a), py = Math.cos(a);
+    const ex = boss.x + Math.cos(a) * len, ey = boss.y + Math.sin(a) * len;
     ctx.save();
-    ctx.strokeStyle = 'rgba(251, 113, 133, 0.75)';
-    ctx.lineWidth = boss.radius * 1.6;
-    ctx.setLineDash([18, 14]);
+    ctx.fillStyle = 'rgba(251, 113, 133, 0.16)';
     ctx.beginPath();
-    ctx.moveTo(boss.x, boss.y);
-    ctx.lineTo(boss.x + Math.cos(boss.chargeAngle) * 175, boss.y + Math.sin(boss.chargeAngle) * 175);
+    ctx.moveTo(boss.x + px * half, boss.y + py * half);
+    ctx.lineTo(ex + px * half, ey + py * half);
+    ctx.lineTo(ex - px * half, ey - py * half);
+    ctx.lineTo(boss.x - px * half, boss.y - py * half);
+    ctx.closePath(); ctx.fill();
+    ctx.strokeStyle = 'rgba(255, 220, 230, 0.9)'; ctx.lineWidth = 2.5;
+    ctx.setLineDash([14, 10]); ctx.stroke(); ctx.setLineDash([]);
+    // chevrons marching toward impact point
+    ctx.strokeStyle = 'rgba(255,255,255,0.95)'; ctx.lineWidth = 4;
+    for (let i = 0; i < 3; i++) {
+      const d = 70 + i * 80 + ((world.time * 260) % 80);
+      const cx = boss.x + Math.cos(a) * d, cy = boss.y + Math.sin(a) * d;
+      ctx.beginPath();
+      ctx.moveTo(cx - Math.cos(a) * 16 + px * 22, cy - Math.sin(a) * 16 + py * 22);
+      ctx.lineTo(cx + Math.cos(a) * 14, cy + Math.sin(a) * 14);
+      ctx.lineTo(cx - Math.cos(a) * 16 - px * 22, cy - Math.sin(a) * 16 - py * 22);
+      ctx.stroke();
+    }
+    ctx.beginPath(); ctx.arc(ex, ey, half, 0, Math.PI * 2);
+    ctx.strokeStyle = 'rgba(255,255,255,0.8)'; ctx.lineWidth = 3; ctx.stroke();
+    ctx.restore();
+  }
+  // Hurt direction indicator: arc segment on the side damage came from
+  if (world.hurtTimer > 0 && !world.player.dead) {
+    const p = world.player;
+    ctx.save();
+    ctx.strokeStyle = `rgba(255, 92, 108, ${Math.min(1, world.hurtTimer * 2)})`;
+    ctx.lineWidth = 5;
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, p.radius + 20, world.hurtAngle - 0.7, world.hurtAngle + 0.7);
     ctx.stroke();
     ctx.restore();
   }
@@ -130,13 +176,56 @@ export function drawWorld(ctx, world) {
 
   if (!world.fxOff) world.particles.draw(ctx);
 
-  ctx.font = '700 13px system-ui, sans-serif';
+  // Damage numbers with pop-in scale curve; crits get bigger pop + bright aura.
   ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
   for (const floater of world.floaters) {
-    ctx.globalAlpha = Math.max(0, floater.life / 0.8);
+    const maxLife = floater.maxLife || 0.8;
+    const lifeFrac = Math.max(0, Math.min(1, floater.life / maxLife));
+    const age = 1 - lifeFrac;
+    const isCrit = Boolean(floater.crit);
+
+    let popScale = 1;
+    if (isCrit) {
+      if (age < 0.14) {
+        const u = age / 0.14;
+        popScale = 0.65 + (1.72 - 0.65) * (1 - Math.pow(1 - u, 3));
+      } else if (age < 0.36) {
+        const u = (age - 0.14) / 0.22;
+        popScale = 1.72 - (1.72 - 1.24) * (u * u * (3 - 2 * u));
+      } else {
+        popScale = 1.24;
+      }
+    } else if (age < 0.16) {
+      const u = age / 0.16;
+      popScale = 0.82 + 0.28 * Math.sin(u * Math.PI * 0.5);
+    } else if (age < 0.34) {
+      const u = (age - 0.16) / 0.18;
+      popScale = 1.1 - 0.1 * u;
+    }
+
+    const alpha = lifeFrac > 0.25 ? 1 : lifeFrac / 0.25;
+    const driftX = floater.vx ? floater.vx * (maxLife - floater.life) * 0.45 : 0;
+
+    ctx.save();
+    ctx.translate(floater.x + driftX, floater.y);
+    ctx.scale(popScale, popScale);
+    ctx.globalAlpha = alpha;
+    ctx.font = isCrit ? '900 15px system-ui, sans-serif' : '700 13px system-ui, sans-serif';
+    ctx.lineJoin = 'round';
+    ctx.strokeStyle = isCrit ? 'rgba(20,8,34,0.92)' : 'rgba(8,4,18,0.8)';
+    ctx.lineWidth = isCrit ? 3.6 : 2.6;
+    ctx.strokeText(floater.text, 0, 0);
+
+    if (isCrit && !world.fxOff) {
+      ctx.shadowColor = '#f59e0b';
+      ctx.shadowBlur = 10;
+    }
     ctx.fillStyle = floater.color;
-    ctx.fillText(floater.text, floater.x, floater.y);
+    ctx.fillText(floater.text, 0, 0);
+    ctx.restore();
   }
+  ctx.textBaseline = 'alphabetic';
   ctx.globalAlpha = 1;
 
   drawForeground(ctx, world, biome);
