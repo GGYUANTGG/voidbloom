@@ -81,13 +81,13 @@ export function drawHud(ctx, world) {
   const ovActive = (world.overloadActive || 0) > 0;
   const ovReady = (world.overload || 0) >= 100;
   ctx.fillStyle = ovActive ? '#fde047' : ovReady ? '#ffd166' : '#94a3b8';
-  ctx.fillText('绽放', pad, 92);
+  ctx.fillText(getSettings().language === 'en' ? 'BLOOM' : '绽放', pad, 92);
   bar(ctx, pad + 42, 83, 76, 8, ovActive ? (world.overloadActive / 3) : (world.overload || 0) / 100,
     ovActive ? '#fde047' : ovReady ? '#ffd166' : '#c084fc');
   if (ovActive) {
     ctx.font = '800 11px system-ui, sans-serif';
     ctx.fillStyle = '#fde047';
-    ctx.fillText(`强化 ${world.overloadActive.toFixed(1)}s`, pad + 124, 92);
+    ctx.fillText(`${getSettings().language === 'en' ? 'ACTIVE' : '强化'} ${world.overloadActive.toFixed(1)}s`, pad + 124, 92);
   } else if (ovReady) {
     ctx.font = '800 11px system-ui, sans-serif';
     ctx.fillStyle = '#ffd166';

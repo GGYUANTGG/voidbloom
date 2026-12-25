@@ -1158,6 +1158,15 @@ export function drawLevelUp(ctx, world) {
     ctx.fillStyle = rgbaStr(edgeRgb, 0.92);
     const crownTag = choice.tag ? `${rarity.label} · ${choice.tag}` : rarity.label;
     ctx.fillText(crownTag, cardW * 0.5, 25, cardW - 24);
+    // Rarity pips: diamond count encodes tier by shape, not color alone.
+    const pipCount = { COMMON: 1, UNCOMMON: 2, RARE: 3, EPIC: 4, LEGENDARY: 5, MYTHIC: 6, FUSION: 6 }[rarity.label] || 1;
+    ctx.fillStyle = rgbaStr(edgeRgb, 0.95);
+    for (let i = 0; i < pipCount; i++) {
+      const px = cardW * 0.5 + (i - (pipCount - 1) / 2) * 11;
+      ctx.beginPath();
+      ctx.moveTo(px, 31); ctx.lineTo(px + 3.4, 35); ctx.lineTo(px, 39); ctx.lineTo(px - 3.4, 35);
+      ctx.closePath(); ctx.fill();
+    }
 
     // 5. Icon Medallion.
     const medR = small ? 24 : 29;
