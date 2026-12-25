@@ -2,14 +2,14 @@
 // level-up draft, game over and victory. Each returns its clickable buttons
 // so main.js can route mouse clicks without knowing the layout.
 
-import { ICON_COLOR, drawIcon, traceCutDiamond } from './icons.js?v=20261226c';
-import { getSettings } from './settings.js?v=20261226c';
-import { MODES, ACHIEVEMENTS, CODEX_ENEMIES, getStats } from './meta.js?v=20261226c';
-import { SCHOOLS, EVOLUTION_NAMES, evolutionStage } from './builds.js?v=20261226c';
-import { sprite, spriteWhite } from './painted.js?v=20261226c';
-import { formatBuildSummary } from './world.js?v=20261226c';
-import { L } from './i18n.js?v=20261226c';
-import { getQuality } from './backdrop.js?v=20261226c';
+import { ICON_COLOR, drawIcon, traceCutDiamond } from './icons.js?v=20261226d';
+import { getSettings } from './settings.js?v=20261226d';
+import { MODES, ACHIEVEMENTS, CODEX_ENEMIES, getStats } from './meta.js?v=20261226d';
+import { SCHOOLS, EVOLUTION_NAMES, evolutionStage } from './builds.js?v=20261226d';
+import { sprite, spriteWhite } from './painted.js?v=20261226d';
+import { formatBuildSummary } from './world.js?v=20261226d';
+import { L } from './i18n.js?v=20261226d';
+import { getQuality } from './backdrop.js?v=20261226d';
 
 // UI language: settings.language switches main-menu/settings/codex chrome.
 // (Ability/enemy names stay bilingual by design.)
@@ -567,7 +567,7 @@ export function drawTitle(ctx, world) {
       const row = Math.floor(i / 2);
       const bx = cx - bw - gx / 2 + col * (bw + gx);
       const by = modeRowY + row * (bh + gy);
-      button(ctx, world, bx, by, bw, bh, m.label, `mode-${m.id}`, m.accent, { active: selected === m.id, fontSize: 13 });
+      button(ctx, world, bx, by, bw, bh, L(m.label), `mode-${m.id}`, m.accent, { active: selected === m.id, fontSize: 13 });
     });
   } else {
     const bw = Math.min(148, (world.width - 96) / 4);
@@ -576,7 +576,7 @@ export function drawTitle(ctx, world) {
     const totalW = bw * 4 + gap * 3;
     MODE_ORDER.forEach((m, i) => {
       const bx = cx - totalW / 2 + i * (bw + gap);
-      button(ctx, world, bx, modeRowY, bw, bh, m.label, `mode-${m.id}`, m.accent, { active: selected === m.id, fontSize: 14 });
+      button(ctx, world, bx, modeRowY, bw, bh, L(m.label), `mode-${m.id}`, m.accent, { active: selected === m.id, fontSize: 14 });
     });
   }
 
@@ -596,7 +596,7 @@ export function drawTitle(ctx, world) {
     const pTotal = pw * PRACTICE_WAVES.length + pGap * (PRACTICE_WAVES.length - 1);
     PRACTICE_WAVES.forEach((opt, i) => {
       const bx = cx - pTotal / 2 + i * (pw + pGap);
-      button(ctx, world, bx, nextY, pw, ph, opt.label, `practice-wave-${opt.wave}`, '#38bdf8', {
+      button(ctx, world, bx, nextY, pw, ph, L(opt.label), `practice-wave-${opt.wave}`, '#38bdf8', {
         active: (world.practiceWave || 1) === opt.wave,
         fontSize: small ? 11 : 13,
       });
@@ -871,7 +871,7 @@ export function drawCodex(ctx, world) {
       ctx.textAlign = 'center';
       ctx.font = '700 12px system-ui, sans-serif';
       ctx.fillStyle = beaten ? '#f3e8ff' : '#64748b';
-      ctx.fillText(beaten ? `✓ ${bn}` : `○ ${bn}`, bx + chipW / 2, by + 19, chipW - 8);
+      ctx.fillText(beaten ? `✓ ${L(bn)}` : `○ ${L(bn)}`, bx + chipW / 2, by + 19, chipW - 8);
     });
 
     // Last build summary
@@ -1333,18 +1333,19 @@ function drawSettlementCard(ctx, world, { won, topY }) {
     ctx.stroke();
     ctx.font = `800 ${compact ? 11 : small ? 12 : 13}px system-ui, sans-serif`;
     ctx.fillStyle = '#fde68a';
-    ctx.fillText(`★ 新解锁成就：${unlocked.join(' · ')}`, cx, achY + (compact ? 15 : 20), cardW - 56);
+    ctx.fillText(t(`★ 新解锁成就：${unlocked.join(' · ')}`, `★ New achievement: ${unlocked.map((u) => L(u)).join(' · ')}`), cx, achY + (compact ? 15 : 20), cardW - 56);
   }
   return y + cardH;
 }
 
 function modeSubtitle(world) {
   if (world.mode === 'challenge' && world.challengeSchool && SCHOOLS[world.challengeSchool]) {
-    return `挑战模式 · 锁定流派：${SCHOOLS[world.challengeSchool].name}`;
+    return t(`挑战模式 · 锁定流派：${SCHOOLS[world.challengeSchool].name}`,
+      `Challenge · locked school: ${L(SCHOOLS[world.challengeSchool].name)}`);
   }
-  if (world.mode === 'endless' || world.endless) return '无尽模式 · Endless';
-  if (world.mode === 'practice') return '练习模式 · 不计入生涯纪录';
-  return '标准模式 · Standard';
+  if (world.mode === 'endless' || world.endless) return t('无尽模式', 'Endless');
+  if (world.mode === 'practice') return t('练习模式 · 不计入生涯纪录', 'Practice · unrecorded');
+  return t('标准模式', 'Standard');
 }
 
 export function drawGameOver(ctx, world) {
@@ -1366,9 +1367,9 @@ export function drawGameOver(ctx, world) {
   const btnH = compact ? 36 : 46;
   const btnY = Math.min(world.height - btnH - 12, cardBottom + (compact ? 10 : 22));
   const bw = small ? 148 : 200;
-  const retryLabel = world.mode === 'practice' ? '↻  再来练习' : '↻  Play Again';
+  const retryLabel = world.mode === 'practice' ? t('↻  再来练习', '↻  Practice Again') : '↻  Play Again';
   button(ctx, world, cx - bw - 8, btnY, bw, btnH, retryLabel, 'restart', '#7c3aed');
-  button(ctx, world, cx + 8, btnY, bw, btnH, '主菜单 Title', 'title', '#475569');
+  button(ctx, world, cx + 8, btnY, bw, btnH, t('主菜单 Title', 'Title'), 'title', '#475569');
   ctx.restore();
 }
 
@@ -1388,7 +1389,7 @@ export function drawVictory(ctx, world) {
   ctx.shadowBlur = 0;
   ctx.font = `600 ${compact ? 12 : 15}px system-ui, sans-serif`;
   ctx.fillStyle = '#cbd5e1';
-  ctx.fillText(`终焉之花已被斩落 · ${modeSubtitle(world)}`, cx, titleY + (compact ? 18 : 28));
+  ctx.fillText(t(`终焉之花已被斩落 · ${modeSubtitle(world)}`, `The Final Bloom has fallen · ${modeSubtitle(world)}`), cx, titleY + (compact ? 18 : 28));
 
   const cardBottom = drawSettlementCard(ctx, world, { won: true, topY: titleY + (compact ? 28 : 46) });
   const btnH = compact ? 36 : 46;

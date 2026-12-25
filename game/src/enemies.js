@@ -3,10 +3,10 @@
 // with multi-phase state machines, entrance telegraphs, output windows, and
 // global cooldown gating so high-danger attacks never stack unfairly.
 
-import { rng } from './random.js?v=20261226c';
-import { sound } from './audio.js?v=20261226c';
-import { biomeIndexForWave, BOSS_BY_BIOME, BOSS_BY_WAVE } from './config.js?v=20261226c';
-import { damagePlayer } from './player.js?v=20261226c';
+import { rng } from './random.js?v=20261226d';
+import { sound } from './audio.js?v=20261226d';
+import { biomeIndexForWave, BOSS_BY_BIOME, BOSS_BY_WAVE } from './config.js?v=20261226d';
+import { damagePlayer } from './player.js?v=20261226d';
 
 export const BOSS_SPECS = {
   'void-eye': {
@@ -716,14 +716,20 @@ function updateMagmaBeast(world, boss, dt) {
       d.trailTick = 0.34;
       spawnLavaPool(world, boss.x, boss.y, 48, 0.85, 5.2);
     }
-    const hitWall = boss.x <= boss.radius + 4 || boss.x >= world.arenaW - boss.radius - 4
-      || boss.y <= boss.radius + 4 || boss.y >= world.arenaH - boss.radius - 4;
+    d.chargeAge = (d.chargeAge || 0) + dt;
+    // Grace period: a follow-up charge starting pinned to the wall must not
+    // self-abort on frame 1 (double explosion, no charge).
+    const hitWall = d.chargeAge > 0.15 && (boss.x <= boss.radius + 4 || boss.x >= world.arenaW - boss.radius - 4
+      || boss.y <= boss.radius + 4 || boss.y >= world.arenaH - boss.radius - 4);
     if (boss.actionTimer <= 0 || hitWall) {
       boss.vx = 0;
       boss.vy = 0;
       boss.charging = 0;
       boss.heat += 45;
       if (hitWall) {
+        // Step off the wall so the next charge starts with room to run.
+        boss.x = Math.max(boss.radius + 28, Math.min(world.arenaW - boss.radius - 28, boss.x));
+        boss.y = Math.max(boss.radius + 28, Math.min(world.arenaH - boss.radius - 28, boss.y));
         world.shake = Math.min(14, world.shake + 7);
         const burst = phase === 1 ? 6 : 8;
         for (let i = 0; i < burst; i++) {

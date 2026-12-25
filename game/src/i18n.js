@@ -1,7 +1,7 @@
 // Central zh->en dictionary. Data tables (builds/meta/upgrades/world) stay
 // Chinese in source; display code passes strings through L() so English
 // mode is complete without duplicating every data row.
-import { getSettings } from './settings.js?v=20261226c';
+import { getSettings } from './settings.js?v=20261226d';
 
 export function t(zh, en) { return getSettings().language === 'en' ? en : zh; }
 export function isEn() { return getSettings().language === 'en'; }
@@ -61,6 +61,9 @@ const DICT = {
   '可解锁融合：': 'Unlockable fusion: ', '融合·': 'Fusion · ', '融合:': 'Fusions: ',
   '件': ' pcs', '代价：': 'Cost: ',
   // modes / achievements / codex
+  '标准 Standard': 'Standard', '无尽 Endless': 'Endless', '挑战 Challenge': 'Challenge', '练习 Practice': 'Practice',
+  'W3 虚空之眼': 'W3 Void Eye', 'W5 深渊母体': 'W5 Abyss Mother', 'W8 熔核巨兽': 'W8 Magma Beast', 'W10 终焉之花': 'W10 Final Bloom',
+  '最高连杀': 'Best combo', '到达波次': 'Wave reached', '击杀数': 'Kills', '得分 / 纪录': 'Score / Best', '造成 / 承受伤害': 'Dealt / Taken',
   '标准模式': 'Standard', '10 波打穿四片生态，终焉之花收尾': '10 waves, four biomes, Final Bloom last',
   '无尽模式': 'Endless', '没有终点，敌人组合与精英词缀不断加码': 'No end; mixes and elite affixes keep scaling',
   '挑战模式': 'Challenge', '开局随机锁定一个流派，升级只出该流派与通用卡': 'One random school locked; only its cards + generics',

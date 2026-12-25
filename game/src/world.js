@@ -2,18 +2,18 @@
 // spawning, kills and their rewards, experience shards, hearts, collisions
 // and the win/lose edges of a run. Rendering and input live elsewhere.
 
-import { RUN, ARENA, STORAGE_KEY, isBossWave, enemyHpScale, biomeForWave, biomeIndexForWave } from './config.js?v=20261226c';
+import { RUN, ARENA, STORAGE_KEY, isBossWave, enemyHpScale, biomeForWave, biomeIndexForWave } from './config.js?v=20261226d';
 export { isBossWave, enemyHpScale, biomeForWave, biomeIndexForWave };
-import { ParticleField } from './particles.js?v=20261226c';
-import { createPlayer, updatePlayer, damagePlayer, playerMagnet } from './player.js?v=20261226c';
-import { spawnEnemy, spawnBoss, updateEnemies, damageEnemy } from './enemies.js?v=20261226c';
-import { updateWeapons, updateBullets, giveWeapon, COMBAT_FEEL } from './weapons.js?v=20261226c';
-import { rng } from './random.js?v=20261226c';
-import { sound } from './audio.js?v=20261226c';
-import { updateBuild, SCHOOLS, FUSIONS, evolutionStage, EVOLUTION_NAMES, healPlayer } from './builds.js?v=20261226c';
-import { recordRun, CODEX_ENEMIES } from './meta.js?v=20261226c';
-import { createTutorialState, updateTutorial } from './tutorial.js?v=20261226c';
-import { L } from './i18n.js?v=20261226c';
+import { ParticleField } from './particles.js?v=20261226d';
+import { createPlayer, updatePlayer, damagePlayer, playerMagnet } from './player.js?v=20261226d';
+import { spawnEnemy, spawnBoss, updateEnemies, damageEnemy } from './enemies.js?v=20261226d';
+import { updateWeapons, updateBullets, giveWeapon, COMBAT_FEEL } from './weapons.js?v=20261226d';
+import { rng } from './random.js?v=20261226d';
+import { sound } from './audio.js?v=20261226d';
+import { updateBuild, SCHOOLS, FUSIONS, evolutionStage, EVOLUTION_NAMES, healPlayer } from './builds.js?v=20261226d';
+import { recordRun, CODEX_ENEMIES } from './meta.js?v=20261226d';
+import { createTutorialState, updateTutorial } from './tutorial.js?v=20261226d';
+import { L } from './i18n.js?v=20261226d';
 
 const ENEMY_NAMES = Object.fromEntries(CODEX_ENEMIES.map(([id, name]) => [id, name]));
 const BOSS_NAMES = {
@@ -203,6 +203,7 @@ export function createWorld(width, height) {
 
         const coreHold = bossDeathKind === 'boss-magma' ? 0.92 : 1.04;
         const coreDissolve = bossDeathKind === 'boss-magma' ? 0.62 : 0.68;
+        if (this.deaths.length > 48) this.deaths.splice(0, this.deaths.length - 48);
         this.deaths.push({
           kind: bossDeathKind,
           boss: true,
@@ -266,6 +267,7 @@ export function createWorld(width, height) {
           });
         }
       } else {
+        if (this.deaths.length > 48) this.deaths.splice(0, this.deaths.length - 48);
         const partCount = enemy.kind === 'brute' ? 9 : 6;
         // Uniform part size + zero initial rotation: sectors tile the intact
         // body exactly at t=0, so death starts seamless.

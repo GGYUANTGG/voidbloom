@@ -3,9 +3,9 @@
 // and counter-rotate on their own pivots, jellyfish tentacles are smooth tapered
 // verlet splines tucked under a feathered bell, armor plates hinge and breathe.
 // Whole-image translation/rotation only places the rig; it is not the motion.
-import { sprite, spriteWhite } from './painted.js?v=20261226c';
-import { getSettings } from './settings.js?v=20261226c';
-import { evolutionStage, dominantSchool, SCHOOLS } from './builds.js?v=20261226c';
+import { sprite, spriteWhite } from './painted.js?v=20261226d';
+import { getSettings } from './settings.js?v=20261226d';
+import { evolutionStage, dominantSchool, SCHOOLS } from './builds.js?v=20261226d';
 
 const TAU = Math.PI * 2;
 export const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -777,39 +777,56 @@ export function sampleCatmullRom(pts, subdiv = 3) {
   return out;
 }
 
+// Scratch buffers reused across every tentacle: zero per-frame allocation
+// (was ~500 objects + 24 polygon fills per Drifter per frame).
+const _tentX = new Float32Array(96), _tentY = new Float32Array(96);
+const _tentNX = new Float32Array(96), _tentNY = new Float32Array(96);
+const TENTACLE_LAYERS = [
+  [1.0, 'rgba(92, 48, 172, 0.56)'],
+  [0.58, 'rgba(156, 108, 238, 0.78)'],
+  [0.24, 'rgba(224, 198, 255, 0.88)'],
+];
+
 function drawTaperedTentacle(ctx, pts, rootWidth, layers) {
-  const smooth = sampleCatmullRom(pts, 3);
-  const m = smooth.length;
-  if (m < 2) return;
-  const normals = new Array(m);
+  const n = pts.length;
+  if (n < 2) return;
+  const subdiv = 3;
+  let m = 0;
+  for (let i = 0; i < n - 1 && m < 94; i++) {
+    const p1 = pts[i], p2 = pts[i + 1];
+    const p0x = i > 0 ? pts[i - 1].x : 2 * pts[0].x - pts[1].x;
+    const p0y = i > 0 ? pts[i - 1].y : 2 * pts[0].y - pts[1].y;
+    const p3x = i + 2 < n ? pts[i + 2].x : 2 * pts[n - 1].x - pts[n - 2].x;
+    const p3y = i + 2 < n ? pts[i + 2].y : 2 * pts[n - 1].y - pts[n - 2].y;
+    for (let k = 0; k < subdiv; k++) {
+      const t = k / subdiv, t2 = t * t, t3 = t2 * t;
+      _tentX[m] = 0.5 * ((2 * p1.x) + (-p0x + p2.x) * t + (2 * p0x - 5 * p1.x + 4 * p2.x - p3x) * t2 + (-p0x + 3 * p1.x - 3 * p2.x + p3x) * t3);
+      _tentY[m] = 0.5 * ((2 * p1.y) + (-p0y + p2.y) * t + (2 * p0y - 5 * p1.y + 4 * p2.y - p3y) * t2 + (-p0y + 3 * p1.y - 3 * p2.y + p3y) * t3);
+      m++;
+    }
+  }
+  _tentX[m] = pts[n - 1].x; _tentY[m] = pts[n - 1].y; m++;
   for (let j = 0; j < m; j++) {
-    const a = smooth[Math.max(0, j - 1)];
-    const b = smooth[Math.min(m - 1, j + 1)];
-    const dx = b.x - a.x, dy = b.y - a.y;
+    const a = Math.max(0, j - 1), b = Math.min(m - 1, j + 1);
+    const dx = _tentX[b] - _tentX[a], dy = _tentY[b] - _tentY[a];
     const d = Math.hypot(dx, dy) || 1;
-    normals[j] = { nx: -dy / d, ny: dx / d };
+    _tentNX[j] = -dy / d; _tentNY[j] = dx / d;
   }
   const last = m - 1;
-  for (const [widthMul, style] of layers) {
+  for (let li = 0; li < layers.length; li++) {
+    const widthMul = layers[li][0];
     ctx.beginPath();
     for (let j = 0; j < m; j++) {
-      const s = j / last;
-      // Strong root-thick to whip-thin-tip taper: reaches exact 0 at tip.
-      const taper = Math.pow(1 - s, 1.65);
-      const w = rootWidth * widthMul * taper;
-      const p = smooth[j], nm = normals[j];
-      if (j === 0) ctx.moveTo(p.x + nm.nx * w, p.y + nm.ny * w);
-      else ctx.lineTo(p.x + nm.nx * w, p.y + nm.ny * w);
+      const w = rootWidth * widthMul * Math.pow(1 - j / last, 1.65);
+      const x = _tentX[j] + _tentNX[j] * w, y = _tentY[j] + _tentNY[j] * w;
+      if (j === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
     }
     for (let j = last - 1; j >= 0; j--) {
-      const s = j / last;
-      const taper = Math.pow(1 - s, 1.65);
-      const w = rootWidth * widthMul * taper;
-      const p = smooth[j], nm = normals[j];
-      ctx.lineTo(p.x - nm.nx * w, p.y - nm.ny * w);
+      const w = rootWidth * widthMul * Math.pow(1 - j / last, 1.65);
+      ctx.lineTo(_tentX[j] - _tentNX[j] * w, _tentY[j] - _tentNY[j] * w);
     }
     ctx.closePath();
-    ctx.fillStyle = style;
+    ctx.fillStyle = layers[li][1];
     ctx.fill();
   }
 }
@@ -1401,11 +1418,7 @@ export function drawRiggedDrifter(ctx, world, e, dt, opts = {}) {
   });
 
   // Draw tapered smooth-curve tentacles BEHIND the bell.
-  const layers = [
-    [1.0, 'rgba(92, 48, 172, 0.56)'],
-    [0.58, 'rgba(156, 108, 238, 0.78)'],
-    [0.24, 'rgba(224, 198, 255, 0.88)'],
-  ];
+  const layers = TENTACLE_LAYERS;
   rig.chains.forEach((chain, i) => {
     const sp = rig.chainSpecs[i];
     drawTaperedTentacle(ctx, chain.nodes, size * sp.rootW, layers);

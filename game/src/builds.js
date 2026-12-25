@@ -2,9 +2,9 @@
 // Every ability and fusion has real runtime effects routed through damageEnemy
 // and unified kill handling — zero dead or penalty-only trap cards.
 
-import { rng } from './random.js?v=20261226c';
-import { damageEnemy } from './enemies.js?v=20261226c';
-import { sound } from './audio.js?v=20261226c';
+import { rng } from './random.js?v=20261226d';
+import { damageEnemy } from './enemies.js?v=20261226d';
+import { sound } from './audio.js?v=20261226d';
 
 export const SCHOOLS = {
   thunder: { name: '雷霆连锁', color: '#facc15' },
@@ -695,14 +695,17 @@ export function updateBuild(world, dt) {
   // Crystal funnels
   const funnelCount = (has('funnel_one') ? 1 : 0) + (has('funnel_twin') ? 1 : 0) + (has('orbit_array') ? 1 : 0);
   while (world.funnels.length < funnelCount) {
-    world.funnels.push({ angle: rng.angle(), cooldown: 0 });
+    world.funnels.push({ angle: 0, cooldown: 0 });
   }
   world.funnels.length = funnelCount;
   const orbitR = has('orbit_array') ? 96 : 68;
+  // One shared orbit angle: funnels stay evenly spaced (orbital_grid links
+  // keep their geometry) instead of independent random phases collapsing.
+  world.funnelAngle = (world.funnelAngle || 0) + dt * 1.6;
   world.funnels.forEach((f, i) => {
-    f.angle += dt * 1.6;
-    f.x = player.x + Math.cos(f.angle + (i * Math.PI * 2) / Math.max(1, funnelCount)) * orbitR;
-    f.y = player.y + Math.sin(f.angle + (i * Math.PI * 2) / Math.max(1, funnelCount)) * orbitR;
+    f.angle = world.funnelAngle + (i * Math.PI * 2) / Math.max(1, funnelCount);
+    f.x = player.x + Math.cos(f.angle) * orbitR;
+    f.y = player.y + Math.sin(f.angle) * orbitR;
     f.cooldown -= dt;
     const target = nearest(world, f.x, f.y, has('orbit_array') ? 380 : 460);
     if (target && f.cooldown <= 0) {
@@ -725,7 +728,10 @@ export function updateBuild(world, dt) {
           trail: [{ x: f.x, y: f.y }], trailTimer: 0, trailMax: 5,
         });
       }
-      if (has('crystal_reform')) build.shield = Math.min(30, (build.shield || 0) + 1.5);
+      if (has('crystal_reform')) {
+        const cap = has('blood_shield') ? 45 : 30;
+        build.shield = Math.max(build.shield || 0, Math.min(cap, (build.shield || 0) + 1.5));
+      }
     }
   });
 
