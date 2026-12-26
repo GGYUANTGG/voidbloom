@@ -2,14 +2,14 @@
 // level-up draft, game over and victory. Each returns its clickable buttons
 // so main.js can route mouse clicks without knowing the layout.
 
-import { ICON_COLOR, drawIcon, traceCutDiamond } from './icons.js?v=20261226n';
-import { getSettings } from './settings.js?v=20261226n';
-import { MODES, ACHIEVEMENTS, CODEX_ENEMIES, getStats } from './meta.js?v=20261226n';
-import { SCHOOLS, EVOLUTION_NAMES, evolutionStage } from './builds.js?v=20261226n';
-import { sprite, spriteWhite } from './painted.js?v=20261226n';
-import { formatBuildSummary } from './world.js?v=20261226n';
-import { L } from './i18n.js?v=20261226n';
-import { getQuality } from './backdrop.js?v=20261226n';
+import { ICON_COLOR, drawIcon, traceCutDiamond } from './icons.js?v=20261226o';
+import { getSettings } from './settings.js?v=20261226o';
+import { MODES, ACHIEVEMENTS, CODEX_ENEMIES, getStats } from './meta.js?v=20261226o';
+import { SCHOOLS, EVOLUTION_NAMES, evolutionStage } from './builds.js?v=20261226o';
+import { sprite, spriteWhite } from './painted.js?v=20261226o';
+import { formatBuildSummary } from './world.js?v=20261226o';
+import { L } from './i18n.js?v=20261226o';
+import { getQuality } from './backdrop.js?v=20261226o';
 
 // UI language: settings.language switches main-menu/settings/codex chrome.
 // (Ability/enemy names stay bilingual by design.)
@@ -194,6 +194,28 @@ function resolveCardRarity(choice, fusionHint) {
 function panel(ctx, world, alpha = 0.66) {
   ctx.fillStyle = `rgba(5, 4, 14, ${alpha})`;
   ctx.fillRect(0, 0, world.width, world.height);
+}
+
+// Fully opaque deep-space backplate (alpha 1.0 base + subtle radial lift) so
+// zero battlefield entities, bullets, or lasers bleed behind upgrade/pause UI.
+export function drawOpaqueBackplate(ctx, world) {
+  const { width, height } = world;
+  const cx = width / 2;
+  const cy = height * 0.5;
+  ctx.save();
+  ctx.globalAlpha = 1;
+  ctx.fillStyle = '#04030c';
+  ctx.fillRect(0, 0, width, height);
+  const lift = ctx.createRadialGradient(
+    cx, cy, Math.min(width, height) * 0.08,
+    cx, cy, Math.max(width, height) * 0.72,
+  );
+  lift.addColorStop(0, 'rgba(28, 18, 62, 0.42)');
+  lift.addColorStop(0.55, 'rgba(12, 8, 30, 0.18)');
+  lift.addColorStop(1, 'rgba(4, 3, 12, 0)');
+  ctx.fillStyle = lift;
+  ctx.fillRect(0, 0, width, height);
+  ctx.restore();
 }
 
 // Cut-corner octagon button: 45-degree clipped corners, dark glass fill,
@@ -916,7 +938,7 @@ export function drawHelp(ctx, world) {
 }
 
 export function drawPause(ctx, world) {
-  panel(ctx, world, 0.6);
+  drawOpaqueBackplate(ctx, world);
   const cx = world.width / 2;
   ctx.save();
   ctx.textAlign = 'center';
@@ -948,16 +970,9 @@ export function drawLevelUp(ctx, world) {
   const elapsed = (now - draftAnim.startMs) / 1000;
   const timeSec = now / 1000;
 
-  // Deep atmospheric veil with subtle radial center lift (suppresses battlefield bleed-through).
+  // Fully opaque deep-space backplate with subtle radial lift (zero bleed-through).
   const cx = world.width / 2;
-  const veil = ctx.createRadialGradient(
-    cx, world.height * 0.5, Math.min(world.width, world.height) * 0.1,
-    cx, world.height * 0.5, Math.max(world.width, world.height) * 0.72,
-  );
-  veil.addColorStop(0, 'rgba(8, 5, 22, 0.78)');
-  veil.addColorStop(1, 'rgba(3, 2, 10, 0.92)');
-  ctx.fillStyle = veil;
-  ctx.fillRect(0, 0, world.width, world.height);
+  drawOpaqueBackplate(ctx, world);
 
   ctx.save();
   ctx.textAlign = 'center';

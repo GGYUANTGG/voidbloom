@@ -2,14 +2,28 @@
 // hearts, lightning zaps, bullets, the brood, the Warden and the weather of
 // falling petals. Capped screen shake and damage number pop are applied here.
 
-import { sprites, PETAL_BY_BIOME } from './sprites.js?v=20261226n';
-import { drawPlayerBody, drawEnemyBody, drawBolt, drawDeathParts, drawHazards, drawBossTelegraphs } from './art.js?v=20261226n';
-import { drawBackdrop, drawForeground, getQuality } from './backdrop.js?v=20261226n';
-import { biomeForWave } from './world.js?v=20261226n';
-import { rng } from './random.js?v=20261226n';
-import { getSettings } from './settings.js?v=20261226n';
+import { sprites, PETAL_BY_BIOME } from './sprites.js?v=20261226o';
+import { drawPlayerBody, drawEnemyBody, drawBolt, drawDeathParts, drawHazards, drawBossTelegraphs } from './art.js?v=20261226o';
+import { drawBackdrop, drawForeground, getQuality } from './backdrop.js?v=20261226o';
+import { biomeForWave } from './world.js?v=20261226o';
+import { rng } from './random.js?v=20261226o';
+import { getSettings } from './settings.js?v=20261226o';
 
 const SHAKE_CAP = 14;
+export const RECOIL_CAM_CAP = 6.0;
+
+export function computeRecoilCamOffset(recoilCamX, recoilCamY, shakeSetting, maxMag = RECOIL_CAM_CAP) {
+  const s = Math.max(0, shakeSetting || 0);
+  if (s <= 0) return { x: 0, y: 0 };
+  const rx = (recoilCamX || 0) * s;
+  const ry = (recoilCamY || 0) * s;
+  const mag = Math.hypot(rx, ry);
+  if (mag > maxMag && mag > 0) {
+    const k = maxMag / mag;
+    return { x: rx * k, y: ry * k };
+  }
+  return { x: rx, y: ry };
+}
 
 let vignette = null;
 let vignetteKey = '';
@@ -69,8 +83,9 @@ export function drawWorld(ctx, world) {
   // stay inside backdrop overscan. Both respect the shake setting.
   const shakeSetting = getSettings().shake;
   const shake = Math.min(SHAKE_CAP, Math.max(0, world.shake || 0)) * shakeSetting;
-  let ox = (world.recoilCamX || 0) * shakeSetting;
-  let oy = (world.recoilCamY || 0) * shakeSetting;
+  const recoilOff = computeRecoilCamOffset(world.recoilCamX, world.recoilCamY, shakeSetting);
+  let ox = recoilOff.x;
+  let oy = recoilOff.y;
   let rot = 0;
   if (shake > 0.15) {
     const angle = rng.angle();

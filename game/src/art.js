@@ -7,14 +7,14 @@
 // violet-magenta-organic with one accent hue per kind. Backgrounds stay
 // darker and less saturated than anything that can hurt you.
 
-import { sprite, spriteWhite } from './painted.js?v=20261226n';
+import { sprite, spriteWhite } from './painted.js?v=20261226o';
 import {
   drawRiggedPlayer, drawRiggedDrifter, drawRiggedDarter, drawRiggedSpitter,
   drawRiggedWeaver, drawRiggedBrute, drawRiggedBoss,
   drawRiggedRooter, drawRiggedPrism, drawRiggedSiphon, drawRiggedSplitter,
   drawRiggedShieldbearer, drawRiggedHealer, drawRiggedSniper,
-} from './rigged.js?v=20261226n';
-import { getSettings } from './settings.js?v=20261226n';
+} from './rigged.js?v=20261226o';
+import { getSettings } from './settings.js?v=20261226o';
 
 let cachedFrameTime = -1;
 let cachedFrameDt = 1 / 60;
@@ -197,6 +197,23 @@ const MUZZLE_BLOOM_STOPS = [
   [1, 'rgba(251,191,36,0)'],
 ];
 
+// Pure muzzle flash geometry helper (exported for unit tests).
+export function computeMuzzleFlashMetrics(flash) {
+  const frac = Math.max(0, Math.min(1, (flash?.life || 0) / (flash?.maxLife || 0.12)));
+  const ease = Math.pow(frac, 0.65);
+  const shotsBoost = 1 + Math.max(0, (flash?.shots || 1) - 1) * 0.07;
+  const scale = (0.52 + (flash?.level || 1) * 0.045) * shotsBoost * (0.46 + 0.74 * ease);
+  return {
+    frac,
+    ease,
+    scale,
+    bloomRadius: 38 * scale,
+    lanceLen: 48 * scale,
+    sideW: 19 * scale,
+    waist: 4.2 * scale,
+  };
+}
+
 // Petal-tip energy charge glow + crisp directional muzzle flash.
 function drawPetalMuzzleFx(ctx, world, p, tipDist) {
   const flashSetting = getSettings().flash;
@@ -220,14 +237,14 @@ function drawPetalMuzzleFx(ctx, world, p, tipDist) {
   // Energy charge glow gathering at the petal tip while firing/cycling.
   if (charge > 0.04) {
     const pulse = 0.88 + Math.sin(t * 26) * 0.12;
-    const r = (10 + charge * 12) * pulse;
-    blitGlow(ctx, 'muzzleCharge', MUZZLE_CHARGE_STOPS, 0, 0, r, Math.min(1, charge * intensity));
+    const r = (8 + charge * 9) * pulse;
+    blitGlow(ctx, 'muzzleCharge', MUZZLE_CHARGE_STOPS, 0, 0, r, Math.min(0.85, charge * intensity * 0.85));
 
     // Subtle converging energy arcs around tip when charge is strong.
     if (charge > 0.3) {
-      ctx.strokeStyle = `rgba(165,243,252,${Math.min(1, (charge - 0.25) * 0.72 * intensity).toFixed(3)})`;
-      ctx.lineWidth = 1.3;
-      const arcR = 6 + (1 - charge) * 7;
+      ctx.strokeStyle = `rgba(165,243,252,${Math.min(1, (charge - 0.25) * 0.65 * intensity).toFixed(3)})`;
+      ctx.lineWidth = 1.2;
+      const arcR = 5 + (1 - charge) * 5;
       for (const side of [-1, 1]) {
         ctx.beginPath();
         ctx.arc(0, 0, arcR, side * 0.35 + t * 5 * side, side * 1.25 + t * 5 * side);
@@ -236,33 +253,27 @@ function drawPetalMuzzleFx(ctx, world, p, tipDist) {
     }
   }
 
-  // Muzzle flash burst on pulse shot.
+  // Muzzle flash burst on pulse shot (compact, crisp, directional).
   if (hasFlash) {
-    const frac = Math.max(0, Math.min(1, flash.life / (flash.maxLife || 0.12)));
-    const ease = Math.pow(frac, 0.58);
-    const shotsBoost = 1 + Math.max(0, (flash.shots || 1) - 1) * 0.10;
-    const scale = (1.02 + (flash.level || 1) * 0.09) * shotsBoost * (0.48 + 0.76 * ease);
+    const { frac, ease, scale, bloomRadius, lanceLen: fLen, sideW, waist } = computeMuzzleFlashMetrics(flash);
     const alpha = Math.min(1, ease * intensity);
 
     // Warm outer bloom (cached sprite, zero per-frame gradient allocation).
-    blitGlow(ctx, 'muzzleBloom', MUZZLE_BLOOM_STOPS, 6, 0, 42 * scale, alpha);
+    blitGlow(ctx, 'muzzleBloom', MUZZLE_BLOOM_STOPS, 3, 0, bloomRadius, alpha * 0.78);
 
     // Crisp expanding muzzle shock ring during initial blast.
     if (frac > 0.35) {
       const ringProg = (1 - frac) / 0.65;
-      const ringR = (7 + ringProg * 20) * scale;
-      ctx.globalAlpha = alpha * (1 - ringProg) * 0.85;
+      const ringR = (6 + ringProg * 16) * scale;
+      ctx.globalAlpha = alpha * (1 - ringProg) * 0.8;
       ctx.strokeStyle = '#fef08a';
-      ctx.lineWidth = Math.max(1.2, 3.0 * (1 - ringProg));
+      ctx.lineWidth = Math.max(1.0, 2.2 * (1 - ringProg));
       ctx.beginPath();
-      ctx.arc(4, 0, ringR, 0, TAU);
+      ctx.arc(3, 0, ringR, 0, TAU);
       ctx.stroke();
     }
 
-    // Directional forward energy lance + wide cross flare.
-    const fLen = 48 * scale;
-    const sideW = 22 * scale;
-    const waist = 4.6 * scale;
+    // Directional forward energy lance + tight cross flare.
     ctx.globalAlpha = alpha;
     ctx.fillStyle = '#fef08a';
     ctx.beginPath();
@@ -270,7 +281,7 @@ function drawPetalMuzzleFx(ctx, world, p, tipDist) {
     ctx.lineTo(waist, waist);
     ctx.lineTo(0, sideW);
     ctx.lineTo(-waist * 0.9, waist * 0.72);
-    ctx.lineTo(-12 * scale, 0);
+    ctx.lineTo(-9 * scale, 0);
     ctx.lineTo(-waist * 0.9, -waist * 0.72);
     ctx.lineTo(0, -sideW);
     ctx.lineTo(waist, -waist);
@@ -280,9 +291,9 @@ function drawPetalMuzzleFx(ctx, world, p, tipDist) {
     // Hot white inner diamond core.
     ctx.fillStyle = '#ffffff';
     ctx.beginPath();
-    ctx.moveTo(fLen * 0.62, 0);
+    ctx.moveTo(fLen * 0.65, 0);
     ctx.lineTo(0, sideW * 0.42);
-    ctx.lineTo(-5 * scale, 0);
+    ctx.lineTo(-4 * scale, 0);
     ctx.lineTo(0, -sideW * 0.42);
     ctx.closePath();
     ctx.fill();

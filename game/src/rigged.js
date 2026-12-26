@@ -3,10 +3,10 @@
 // and counter-rotate on their own pivots, jellyfish tentacles are smooth tapered
 // verlet splines tucked under a feathered bell, armor plates hinge and breathe.
 // Whole-image translation/rotation only places the rig; it is not the motion.
-import { sprite, spriteWhite } from './painted.js?v=20261226n';
-import { getSettings } from './settings.js?v=20261226n';
-import { evolutionStage, dominantSchool, SCHOOLS } from './builds.js?v=20261226n';
-import { MASS_TIER } from './config.js?v=20261226n';
+import { sprite, spriteWhite } from './painted.js?v=20261226o';
+import { getSettings } from './settings.js?v=20261226o';
+import { evolutionStage, dominantSchool, SCHOOLS } from './builds.js?v=20261226o';
+import { MASS_TIER } from './config.js?v=20261226o';
 export { MASS_TIER };
 
 const TAU = Math.PI * 2;
@@ -1200,7 +1200,7 @@ export function stepAccelStretch(cur, speed, prevSpeed, dt, { dashing = false } 
   const sdt = Math.min(dt, 0.05);
   const accelTerm = ((speed - prevSpeed) / sdt) / 1750;
   const speedFrac = dashing ? 0 : clamp(speed / 265, 0, 1.2);
-  const stretchTarget = clamp(accelTerm + 0.10 * speedFrac, -0.16, 0.24);
+  const stretchTarget = clamp(accelTerm + 0.15 * speedFrac, -0.16, 0.26);
   const growing = Math.abs(stretchTarget) > Math.abs(stretchCur)
     || (stretchTarget * stretchCur < 0 && Math.abs(stretchTarget) > 0.03);
   const stretchRate = growing ? 10 : 7;
@@ -1312,6 +1312,48 @@ export function dashCohesionTarget(px, py, tx, ty, size, out = { x: 0, y: 0 }) {
   return out;
 }
 
+// Player body recoil tuning: visual-only reverse displacement during sustained
+// fire locked cleanly into the 4-8px band at normal gameplay size (75.6px).
+export const PLAYER_RECOIL = {
+  maxPx: 8.0,
+  sizeFrac: 0.105,
+  sustainedFloor: 0.62,
+  snapDuration: 0.055,
+  snapRate: 78,
+  firingDecayRate: 8.5,
+  releaseDecayRate: 9.0,
+};
+
+export function stepPlayerRecoil(rig, dt, { firing = false, fired = false, firedCount = 1, aim = 0 } = {}) {
+  if (fired) {
+    rig.recoilSnap = PLAYER_RECOIL.snapDuration;
+    rig.recoilGain = Math.min(1.05, 0.90 + 0.05 * (firedCount || 1));
+    rig.recoilDirX = Math.cos(aim);
+    rig.recoilDirY = Math.sin(aim);
+  } else if (firing) {
+    rig.recoilDirX = Math.cos(aim);
+    rig.recoilDirY = Math.sin(aim);
+  }
+  if (dt > 0) {
+    if (rig.recoilSnap > 0) {
+      rig.recoilSnap = Math.max(0, rig.recoilSnap - dt);
+      rig.recoilVal = lerp(rig.recoilVal || 0, rig.recoilGain || 0.95, 1 - Math.exp(-dt * PLAYER_RECOIL.snapRate));
+    } else {
+      const hold = rig.fireHold !== undefined ? rig.fireHold : (firing ? 1 : 0);
+      const floor = firing ? PLAYER_RECOIL.sustainedFloor * hold : 0;
+      const rate = firing ? PLAYER_RECOIL.firingDecayRate : PLAYER_RECOIL.releaseDecayRate;
+      rig.recoilVal = lerp(rig.recoilVal || 0, floor, 1 - Math.exp(-dt * rate));
+      if (!firing && rig.recoilVal < 0.002) rig.recoilVal = 0;
+    }
+  }
+  return rig.recoilVal || 0;
+}
+
+export function playerRecoilOffsetPx(recoilVal, size = 75.6) {
+  if (!(recoilVal > 0.002) || !(size > 0)) return 0;
+  return Math.min(PLAYER_RECOIL.maxPx, recoilVal * size * PLAYER_RECOIL.sizeFrac);
+}
+
 export function drawRiggedPlayer(ctx, world, p, dt, opts = {}) {
   const img = sprite('player');
   if (!img) return false;
@@ -1351,14 +1393,17 @@ export function drawRiggedPlayer(ctx, world, p, dt, opts = {}) {
   }
   const fireHold = rig.fireHold;
 
-  // Asymmetric recoil (fast-out ~55ms, crisp return ~220ms) on shot.
-  // Drives body kickback, petal snap-flare, emitter punch, core squeeze, and
-  // shard shock independently of the slow organic openSpring (k=20).
+  // Asymmetric recoil (fast-out ~55ms, sustained 4-8px reverse brace while
+  // firing, smooth spring-back on release). Drives body kickback, petal
+  // snap-flare, emitter punch, core squeeze, and shard shock independently
+  // of the slow organic openSpring (k=20). Visual-only: never mutates p.x/p.y.
+  stepPlayerRecoil(rig, dt, {
+    firing: Boolean(opts.firing),
+    fired: Boolean(opts.fired),
+    firedCount: opts.firedCount || 1,
+    aim,
+  });
   if (opts.fired) {
-    rig.recoilSnap = 0.055;
-    rig.recoilGain = Math.min(1.45, 1.0 + 0.16 * (opts.firedCount || 1));
-    rig.recoilDirX = Math.cos(aim);
-    rig.recoilDirY = Math.sin(aim);
     rig.corePulse.kick(-3.4);
     openSpring.kick(1.6);
     // Kick closest 3-4 petals around aim angle asymmetrically. Petal i's world
@@ -1384,13 +1429,6 @@ export function drawRiggedPlayer(ctx, world, p, dt, opts = {}) {
     }
   }
   if (dt > 0) {
-    if (rig.recoilSnap > 0) {
-      rig.recoilSnap = Math.max(0, rig.recoilSnap - dt);
-      rig.recoilVal = lerp(rig.recoilVal, rig.recoilGain || 1.15, 1 - Math.exp(-dt * 78));
-    } else {
-      rig.recoilVal *= Math.exp(-dt * 7.8);
-      if (rig.recoilVal < 0.002) rig.recoilVal = 0;
-    }
     for (let i = 0; i < 8; i++) {
       const pr = rig.petalRecoil[i];
       if (pr.snap > 0) {
@@ -1403,6 +1441,7 @@ export function drawRiggedPlayer(ctx, world, p, dt, opts = {}) {
   }
 
   // World-space spring-lag independent floating shards (drawn behind body).
+  const recoilPx = playerRecoilOffsetPx(rig.recoilVal, size);
   ctx.save();
   if (opts.alpha !== undefined) ctx.globalAlpha = opts.alpha;
   const clear = clamp((Math.abs(rig.accelStretch) - 0.03) / 0.17, 0, 1) * (dashing ? 0.3 : 1);
@@ -1413,8 +1452,8 @@ export function drawRiggedPlayer(ctx, world, p, dt, opts = {}) {
     const localX = Math.cos(s.angle) * r;
     const localY = Math.sin(s.angle) * r * s.ecc;
     const ct = Math.cos(s.tilt), st = Math.sin(s.tilt);
-    const targetX = p.x + localX * ct - localY * st - rig.recoilDirX * rig.recoilVal * size * 0.11;
-    const targetY = p.y + localX * st + localY * ct - rig.recoilDirY * rig.recoilVal * size * 0.11;
+    const targetX = p.x + localX * ct - localY * st - rig.recoilDirX * recoilPx * 0.55;
+    const targetY = p.y + localX * st + localY * ct - rig.recoilDirY * recoilPx * 0.55;
     if (!s.inited || Math.hypot(targetX - s.wx.x, targetY - s.wy.x) > size * 3.5) {
       s.wx.x = targetX; s.wx.v = 0;
       s.wy.x = targetY; s.wy.v = 0;
@@ -1439,12 +1478,12 @@ export function drawRiggedPlayer(ctx, world, p, dt, opts = {}) {
   if (opts.alpha !== undefined) ctx.globalAlpha = opts.alpha;
   applyHitTransform(ctx, hit, rig.hitAngle, size, rig.hitArcBoost);
 
-  // Asymmetric recoil kickback along -aim + brief aim-axis compression.
-  if (rig.recoilVal > 0.002) {
+  // Asymmetric recoil kickback along -aim (4-8px sustained band) + aim-axis compression.
+  if (recoilPx > 0) {
     const rv = rig.recoilVal;
-    ctx.translate(-rig.recoilDirX * rv * size * 0.21, -rig.recoilDirY * rv * size * 0.21);
+    ctx.translate(-rig.recoilDirX * recoilPx, -rig.recoilDirY * recoilPx);
     ctx.rotate(aim);
-    ctx.scale(1 - rv * 0.20, 1 + rv * 0.14);
+    ctx.scale(1 - rv * 0.14, 1 + rv * 0.10);
     ctx.rotate(-aim);
   }
 

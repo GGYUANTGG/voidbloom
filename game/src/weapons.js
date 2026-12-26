@@ -3,11 +3,11 @@
 // bullet flight, bullet trails, directional hit sparks, crit feedback,
 // build ability hooks, and Prism enemy bullet reflection live here.
 
-import { rng } from './random.js?v=20261226n';
-import { damageEnemy } from './enemies.js?v=20261226n';
-import { sound } from './audio.js?v=20261226n';
-import { playerDamageMult, addCoreHeat, onHitEnemy } from './builds.js?v=20261226n';
-import { getSettings } from './settings.js?v=20261226n';
+import { rng } from './random.js?v=20261226o';
+import { damageEnemy } from './enemies.js?v=20261226o';
+import { sound } from './audio.js?v=20261226o';
+import { playerDamageMult, addCoreHeat, onHitEnemy } from './builds.js?v=20261226o';
+import { getSettings } from './settings.js?v=20261226o';
 
 export const WEAPONS = {
   pulse: { name: 'Pulse Blaster', color: '#fde68a', maxLevel: 5 },
@@ -31,12 +31,13 @@ export const COMBAT_FEEL = {
   shakeKillCap: 8.2,
   shakeBruteKill: 6.5,
   shakeBossKill: 12.0,
-  recoilKickPulse: 2.8,
-  recoilKickPulsePerLevel: 0.25,
-  recoilKickNova: 3.4,
+  recoilKickPulse: 4.5,
+  recoilKickPulsePerLevel: 0.3,
+  recoilKickNova: 3.8,
   recoilKickHit: 1.4,
   recoilKickCrit: 3.0,
-  recoilKickCap: 6.5,
+  recoilKickCap: 6.0,
+  recoilKickDecay: 9.5,
   hitStopKill: 0.015,        // 15ms (~1 frame) micro-thump on normal kill (cooldown-gated)
   hitStopCritKill: 0.022,    // 22ms on crit kill (cooldown-gated)
   hitStopKillCooldown: 0.22, // min gap between normal/crit kill micro-stops to prevent stutter
@@ -206,7 +207,7 @@ export function updateWeapons(world, input, dt) {
         world.petalCharge = 1.0;
         // Directional recoil screen kick opposite aim (crisp punch without random jitter nausea).
         const kick = COMBAT_FEEL.recoilKickPulse + (weapon.level - 1) * COMBAT_FEEL.recoilKickPulsePerLevel;
-        addScreenKick(world, -Math.cos(player.aimAngle) * kick, -Math.sin(player.aimAngle) * kick, 6.0);
+        addScreenKick(world, -Math.cos(player.aimAngle) * kick, -Math.sin(player.aimAngle) * kick, COMBAT_FEEL.recoilKickCap);
         addShake(world, COMBAT_FEEL.shakePulseShot, COMBAT_FEEL.shakePulseShotCap);
         if (!world.fxOff && world.particles && typeof world.particles.muzzleBurst === 'function') {
           world.particles.muzzleBurst(tipX, tipY, player.aimAngle, { level: weapon.level, color: '#fde68a' });

@@ -1,5 +1,5 @@
 # HANDOFF — 接力信息
-更新: 2026-12-26 n版 (?v=20261226n)。
+更新: 2026-12-26 n版 (?v=20261226o)。
 n修(老大反馈发射冲击弱,Neon staging主Claude审查): 根因art.js firing/fired/firedCount被并入i-frame注释行,玩家后坐全死;另同tick shake衰减吃掉射击震屏、open慢弹簧使kick迟钝。修复传参+方向性屏幕后坐(射2.8px/命中1.4/暴3.0,尊重shake设置)+后坐加大(0.21size)+枪口闪120ms/48px+子弹r6速720拖尾13+命中火花/冲击环+普通击杀微hitstop15ms(220ms冷却)+音效瞬态。25测试过。
 m修(五小陈k清单,Neon staging主Claude审查合入): 共鸣每次触发中央大横幅(刷新不排队)+青色边缘脉冲屏效(fxOff/flash设置尊重,hitStop下realDt衰减); UI残影清: 非playing抑制瞬态战斗物(弹/激光/电索/飘字/预警/危害/粒子),结算over/win只留背景氛围(敌/玩家/激光全抑制),升级veil加深0.78-0.92,clearTransientCombatState统一清startRun/endless/title; 飘字数字全整数(sanitizeFloaterText守卫+调用点round); 大敌压HUD: 顶/底HUD scrim渐变; 日常WASD持续拉伸(stepAccelStretch速度分量+0.10巡航保持,松开平滑衰减,dash跳过); 重抽锁卡(Q/W/E或点锁定徽章锁1张,金边已锁定)+稀有度不降(rerollChoices同槽tier>=旧卡,池耗尽保留旧卡,武器卡显式稀有度)。22测试过,截图upgrade/boss目检正常。待五小陈m动态复审,真机未验。
 l修: 根目录跳转透传query+hash(fps/hud/cap不再丢),noscript meta兜底。17测试过。
@@ -12,3 +12,4 @@ h修: Boss lag软饱和tanh+巡航归一boost+Boss像素限速(≤1.85px/帧@250
 v修: Boss羽化底衬消缝/红晶碎片钳制/dash凝聚/触须根弧线/急停收敛/受击弧上层堆叠/全卡行为优先/公告队列/Boss出生分离/自动开火+瞄准辅助设置/练习Boss血倍率/前期软化/?fps=1。11测试过。
 待办: 五小陈复审y动态; Neon y复评; 真机触控/FPS/手柄未验; README截图二进制推不了; PWA图标未推; LICENSE侧栏未验。
 推送: 整包game全部.js/.html/.webmanifest(push-files),升?v=,npm test先行,curl实查。批准被拒报父代理不重试。
+o版: 五小陈n清单五项(火光减半/本体后坐4-8px/屏踢可感钳6px/升级暂停不透明背板/日常拉伸15%)。29测试过。待五小陈o动态复审;真机未验。

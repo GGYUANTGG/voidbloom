@@ -2,19 +2,19 @@
 // spawning, kills and their rewards, experience shards, hearts, collisions
 // and the win/lose edges of a run. Rendering and input live elsewhere.
 
-import { RUN, ARENA, STORAGE_KEY, isBossWave, enemyHpScale, biomeForWave, biomeIndexForWave, xpNextForLevel } from './config.js?v=20261226n';
-import { resonanceThreshold, addResonanceKind, updateResonance, resetResonance } from './resonance.js?v=20261226n';
+import { RUN, ARENA, STORAGE_KEY, isBossWave, enemyHpScale, biomeForWave, biomeIndexForWave, xpNextForLevel } from './config.js?v=20261226o';
+import { resonanceThreshold, addResonanceKind, updateResonance, resetResonance } from './resonance.js?v=20261226o';
 export { isBossWave, enemyHpScale, biomeForWave, biomeIndexForWave };
-import { ParticleField } from './particles.js?v=20261226n';
-import { createPlayer, updatePlayer, damagePlayer, playerMagnet } from './player.js?v=20261226n';
-import { spawnEnemy, spawnBoss, updateEnemies, damageEnemy } from './enemies.js?v=20261226n';
-import { updateWeapons, updateBullets, giveWeapon, COMBAT_FEEL } from './weapons.js?v=20261226n';
-import { rng } from './random.js?v=20261226n';
-import { sound } from './audio.js?v=20261226n';
-import { updateBuild, SCHOOLS, FUSIONS, evolutionStage, EVOLUTION_NAMES, healPlayer } from './builds.js?v=20261226n';
-import { recordRun, CODEX_ENEMIES } from './meta.js?v=20261226n';
-import { createTutorialState, updateTutorial } from './tutorial.js?v=20261226n';
-import { L } from './i18n.js?v=20261226n';
+import { ParticleField } from './particles.js?v=20261226o';
+import { createPlayer, updatePlayer, damagePlayer, playerMagnet } from './player.js?v=20261226o';
+import { spawnEnemy, spawnBoss, updateEnemies, damageEnemy } from './enemies.js?v=20261226o';
+import { updateWeapons, updateBullets, giveWeapon, COMBAT_FEEL } from './weapons.js?v=20261226o';
+import { rng } from './random.js?v=20261226o';
+import { sound } from './audio.js?v=20261226o';
+import { updateBuild, SCHOOLS, FUSIONS, evolutionStage, EVOLUTION_NAMES, healPlayer } from './builds.js?v=20261226o';
+import { recordRun, CODEX_ENEMIES } from './meta.js?v=20261226o';
+import { createTutorialState, updateTutorial } from './tutorial.js?v=20261226o';
+import { L } from './i18n.js?v=20261226o';
 
 const ENEMY_NAMES = Object.fromEntries(CODEX_ENEMIES.map(([id, name]) => [id, name]));
 const BOSS_NAMES = {
@@ -768,7 +768,7 @@ export function updateWorld(world, input, dt) {
   // peak on the event frame instead of decaying away before first draw.
   world.shake = Math.max(0, (world.shake || 0) - dt * 22);
   if (world.recoilCamX || world.recoilCamY) {
-    const kickDecay = Math.exp(-realDt * 22);
+    const kickDecay = Math.exp(-realDt * COMBAT_FEEL.recoilKickDecay);
     world.recoilCamX *= kickDecay;
     world.recoilCamY *= kickDecay;
     if (Math.abs(world.recoilCamX) < 0.05) world.recoilCamX = 0;
