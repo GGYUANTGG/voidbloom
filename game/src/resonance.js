@@ -4,7 +4,7 @@
 // Pure state logic here so world/enemies/hud share one definition and the
 // numbers can be unit/sim checked without a canvas.
 
-import { isBossWave } from './config.js?v=20261226k';
+import { isBossWave } from './config.js?v=20261226m';
 
 // Distinct kinds needed: W1=2, W2-5=3, W6-10=4 (boss waves included —
 // boss tokens at 75% HP / phase change cover scarce adds); endless 4,

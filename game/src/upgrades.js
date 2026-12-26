@@ -2,13 +2,13 @@
 // weapon the Warden already carries, a school ability, a fusion, or a capped
 // passive boon. The draft always offers three distinct cards.
 
-import { rng } from './random.js?v=20261226k';
-import { L } from './i18n.js?v=20261226k';
-import { WEAPONS, giveWeapon } from './weapons.js?v=20261226k';
+import { rng } from './random.js?v=20261226m';
+import { L } from './i18n.js?v=20261226m';
+import { WEAPONS, giveWeapon } from './weapons.js?v=20261226m';
 import {
   ABILITIES, FUSIONS, SCHOOLS,
   applyAbility, applyFusion, availableFusions, fusionHintForAbility, healPlayer,
-} from './builds.js?v=20261226k';
+} from './builds.js?v=20261226m';
 
 export const PASSIVE_CAPS = {
   speedBonus: 0.85,
@@ -113,7 +113,22 @@ const ABILITY_PREREQS = {
   garden_heart: 'spore_pod',
 };
 
-export function rollChoices(player, challengeSchool = null) {
+export const RARITY_RANK = {
+  common: 0,
+  rare: 1,
+  epic: 2,
+  legendary: 3,
+};
+
+export function rarityRank(rarityOrChoice) {
+  const r = typeof rarityOrChoice === 'string'
+    ? rarityOrChoice
+    : rarityOrChoice?.rarity;
+  if (!r) return 0;
+  return RARITY_RANK[String(r).toLowerCase()] ?? 0;
+}
+
+function buildChoicePool(player, challengeSchool = null) {
   const lockedSchool = typeof challengeSchool === 'string'
     ? challengeSchool
     : (challengeSchool && typeof challengeSchool === 'object' ? challengeSchool.challengeSchool : null);
@@ -122,9 +137,20 @@ export function rollChoices(player, challengeSchool = null) {
     for (const [id, weapon] of Object.entries(WEAPONS)) {
       const owned = player.weapons.find((carried) => carried.id === id);
       if (!owned) {
-        pool.push({ kind: 'weapon', id, title: L(weapon.name), behavior: L(WEAPON_BEHAVIOR[id]), text: L('新武器'), detail: L(WEAPON_STATS[id](1)), color: weapon.color, tag: L('武器'), weight: 1 });
+        pool.push({
+          kind: 'weapon', id, title: L(weapon.name), behavior: L(WEAPON_BEHAVIOR[id]),
+          text: L('新武器'), detail: L(WEAPON_STATS[id](1)),
+          color: weapon.color, rarity: 'rare', tag: L('武器'), weight: 1,
+        });
       } else if (owned.level < weapon.maxLevel) {
-        pool.push({ kind: 'weapon', id, title: L(weapon.name), behavior: L(WEAPON_BEHAVIOR[id]), text: L(`等级 ${owned.level} → ${owned.level + 1}`), detail: L(`${WEAPON_STATS[id](owned.level)}  →  ${WEAPON_STATS[id](owned.level + 1)}`), color: weapon.color, tag: L('武器'), weight: 1.6 });
+        const nextLevel = owned.level + 1;
+        pool.push({
+          kind: 'weapon', id, title: L(weapon.name), behavior: L(WEAPON_BEHAVIOR[id]),
+          text: L(`等级 ${owned.level} → ${nextLevel}`),
+          detail: L(`${WEAPON_STATS[id](owned.level)}  →  ${WEAPON_STATS[id](nextLevel)}`),
+          color: weapon.color, rarity: nextLevel >= weapon.maxLevel ? 'epic' : 'common',
+          tag: L('武器'), weight: 1.6,
+        });
       }
     }
   }
@@ -165,19 +191,86 @@ export function rollChoices(player, challengeSchool = null) {
       }
     }
   }
+  return pool;
+}
+
+function pickWeightedIndex(list) {
+  const total = list.reduce((sum, c) => sum + (c.weight || 1), 0);
+  let roll = rng.next() * total;
+  let index = 0;
+  while (index < list.length - 1 && roll > (list[index].weight || 1)) {
+    roll -= list[index].weight || 1;
+    index += 1;
+  }
+  return index;
+}
+
+export function rollChoices(player, challengeSchool = null) {
   const choices = [];
-  const copy = [...pool];
+  const copy = buildChoicePool(player, challengeSchool);
   while (choices.length < 3 && copy.length > 0) {
-    const total = copy.reduce((sum, c) => sum + (c.weight || 1), 0);
-    let roll = rng.next() * total;
-    let index = 0;
-    while (index < copy.length - 1 && roll > (copy[index].weight || 1)) {
-      roll -= copy[index].weight || 1;
-      index += 1;
-    }
-    choices.push(copy.splice(index, 1)[0]);
+    choices.push(copy.splice(pickWeightedIndex(copy), 1)[0]);
   }
   return choices;
+}
+
+// Reroll draft cards while optionally locking one slot in place. Unlocked
+// slots roll distinct cards (never duplicating the locked kind+id) with
+// rarity tier >= the card being replaced; if the pool is exhausted at that
+// tier, the old card is kept rather than downgrading.
+export function rerollChoices(player, challengeSchool = null, oldChoices = [], lockedIndex = null) {
+  if (!Array.isArray(oldChoices) || oldChoices.length === 0) {
+    return rollChoices(player, challengeSchool);
+  }
+  const pool = buildChoicePool(player, challengeSchool);
+  const cardKey = (c) => `${c.kind}:${c.id}`;
+  const result = new Array(oldChoices.length);
+  const usedKeys = new Set();
+
+  const validLock = Number.isInteger(lockedIndex)
+    && lockedIndex >= 0
+    && lockedIndex < oldChoices.length
+    && Boolean(oldChoices[lockedIndex]);
+  if (validLock) {
+    result[lockedIndex] = oldChoices[lockedIndex];
+    usedKeys.add(cardKey(oldChoices[lockedIndex]));
+  }
+
+  // Process unlocked slots from highest rarity down so scarce high-tier cards
+  // are preserved for the slots that require them.
+  const unlockedIndices = [];
+  for (let i = 0; i < oldChoices.length; i++) {
+    if (!validLock || i !== lockedIndex) unlockedIndices.push(i);
+  }
+  unlockedIndices.sort((a, b) => rarityRank(oldChoices[b]) - rarityRank(oldChoices[a]));
+
+  for (const i of unlockedIndices) {
+    const oldCard = oldChoices[i];
+    const minRank = rarityRank(oldCard);
+    const oldKey = oldCard ? cardKey(oldCard) : '';
+    const fresh = pool.filter((c) => {
+      const k = cardKey(c);
+      return !usedKeys.has(k) && k !== oldKey && rarityRank(c) >= minRank;
+    });
+    if (fresh.length > 0) {
+      const chosen = fresh[pickWeightedIndex(fresh)];
+      result[i] = chosen;
+      usedKeys.add(cardKey(chosen));
+    } else if (oldCard && !usedKeys.has(oldKey)) {
+      result[i] = oldCard;
+      usedKeys.add(oldKey);
+    } else {
+      const anyTier = pool.filter((c) => !usedKeys.has(cardKey(c)) && rarityRank(c) >= minRank);
+      if (anyTier.length > 0) {
+        const chosen = anyTier[pickWeightedIndex(anyTier)];
+        result[i] = chosen;
+        usedKeys.add(cardKey(chosen));
+      } else if (oldCard) {
+        result[i] = oldCard;
+      }
+    }
+  }
+  return result.filter(Boolean);
 }
 
 export function applyChoice(player, choice) {

@@ -7,14 +7,14 @@
 // violet-magenta-organic with one accent hue per kind. Backgrounds stay
 // darker and less saturated than anything that can hurt you.
 
-import { sprite, spriteWhite } from './painted.js?v=20261226k';
+import { sprite, spriteWhite } from './painted.js?v=20261226m';
 import {
   drawRiggedPlayer, drawRiggedDrifter, drawRiggedDarter, drawRiggedSpitter,
   drawRiggedWeaver, drawRiggedBrute, drawRiggedBoss,
   drawRiggedRooter, drawRiggedPrism, drawRiggedSiphon, drawRiggedSplitter,
   drawRiggedShieldbearer, drawRiggedHealer, drawRiggedSniper,
-} from './rigged.js?v=20261226k';
-import { getSettings } from './settings.js?v=20261226k';
+} from './rigged.js?v=20261226m';
+import { getSettings } from './settings.js?v=20261226m';
 
 let cachedFrameTime = -1;
 let cachedFrameDt = 1 / 60;
@@ -154,7 +154,7 @@ const SPRITE_FRAME = {
 
 // Petal-tip energy charge glow + crisp directional muzzle flash.
 function drawPetalMuzzleFx(ctx, world, p, tipDist) {
-  if (world.fxOff || getSettings().flash <= 0) return;
+  if (world.fxOff || getSettings().flash <= 0 || world.state !== 'playing') return;
   const charge = world.petalCharge || 0;
   const flash = world.muzzleFlash;
   const hasFlash = Boolean(flash && flash.life > 0);
@@ -258,7 +258,7 @@ export function drawPlayerBody(ctx, world) {
     ctx.save();
     ctx.translate(p.x, p.y);
     // Comet trail opposite movement.
-    if (speed > 40 && !world.fxOff) {
+    if (speed > 40 && !world.fxOff && world.state === 'playing') {
       const a = Math.atan2(p.vy, p.vx) + Math.PI;
       const len = Math.min(90, speed * 0.32);
       const grad = ctx.createLinearGradient(0, 0, Math.cos(a) * len, Math.sin(a) * len);

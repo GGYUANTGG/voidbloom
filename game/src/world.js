@@ -2,19 +2,19 @@
 // spawning, kills and their rewards, experience shards, hearts, collisions
 // and the win/lose edges of a run. Rendering and input live elsewhere.
 
-import { RUN, ARENA, STORAGE_KEY, isBossWave, enemyHpScale, biomeForWave, biomeIndexForWave, xpNextForLevel } from './config.js?v=20261226k';
-import { resonanceThreshold, addResonanceKind, updateResonance, resetResonance } from './resonance.js?v=20261226k';
+import { RUN, ARENA, STORAGE_KEY, isBossWave, enemyHpScale, biomeForWave, biomeIndexForWave, xpNextForLevel } from './config.js?v=20261226m';
+import { resonanceThreshold, addResonanceKind, updateResonance, resetResonance } from './resonance.js?v=20261226m';
 export { isBossWave, enemyHpScale, biomeForWave, biomeIndexForWave };
-import { ParticleField } from './particles.js?v=20261226k';
-import { createPlayer, updatePlayer, damagePlayer, playerMagnet } from './player.js?v=20261226k';
-import { spawnEnemy, spawnBoss, updateEnemies, damageEnemy } from './enemies.js?v=20261226k';
-import { updateWeapons, updateBullets, giveWeapon, COMBAT_FEEL } from './weapons.js?v=20261226k';
-import { rng } from './random.js?v=20261226k';
-import { sound } from './audio.js?v=20261226k';
-import { updateBuild, SCHOOLS, FUSIONS, evolutionStage, EVOLUTION_NAMES, healPlayer } from './builds.js?v=20261226k';
-import { recordRun, CODEX_ENEMIES } from './meta.js?v=20261226k';
-import { createTutorialState, updateTutorial } from './tutorial.js?v=20261226k';
-import { L } from './i18n.js?v=20261226k';
+import { ParticleField } from './particles.js?v=20261226m';
+import { createPlayer, updatePlayer, damagePlayer, playerMagnet } from './player.js?v=20261226m';
+import { spawnEnemy, spawnBoss, updateEnemies, damageEnemy } from './enemies.js?v=20261226m';
+import { updateWeapons, updateBullets, giveWeapon, COMBAT_FEEL } from './weapons.js?v=20261226m';
+import { rng } from './random.js?v=20261226m';
+import { sound } from './audio.js?v=20261226m';
+import { updateBuild, SCHOOLS, FUSIONS, evolutionStage, EVOLUTION_NAMES, healPlayer } from './builds.js?v=20261226m';
+import { recordRun, CODEX_ENEMIES } from './meta.js?v=20261226m';
+import { createTutorialState, updateTutorial } from './tutorial.js?v=20261226m';
+import { L } from './i18n.js?v=20261226m';
 
 const ENEMY_NAMES = Object.fromEntries(CODEX_ENEMIES.map(([id, name]) => [id, name]));
 const BOSS_NAMES = {
@@ -86,7 +86,7 @@ export function createWorld(width, height) {
     particles: new ParticleField(),
     ambient: [],
     buttons: [],
-    choices: [], rerolls: 2,
+    choices: [], rerolls: 2, lockedChoice: null,
     wave: 0,
     score: 0,
     kills: 0,
@@ -106,6 +106,7 @@ export function createWorld(width, height) {
     overload: 0, overloadActive: 0, grazes: 0, perfectDashes: 0,
     resonanceKinds: [], resonanceBlooms: 0, enemySlowTimer: 0,
     resonanceTimer: 0, resonanceCooldown: 0, resonanceClearKinds: [], resonanceClearTimer: 0, resonanceOneAwayShown: false,
+    resonanceFlash: 0, resonanceFlashMax: 0.75,
     stats: { damageDealt: 0, damageTaken: 0, shotsFired: 0, killsByKind: {}, deathCause: null, levelUps: 0 },
     runRecorded: false,
     _recordedSnapshot: null,
@@ -120,7 +121,8 @@ export function createWorld(width, height) {
     isFullscreen: false,
     showHelp: false,
 
-    addFloater(x, y, text, color) { text = L(text);
+    addFloater(x, y, text, color) {
+      text = sanitizeFloaterText(L(String(text ?? '')));
       this.floaters.push({ x, y, text, color, life: 0.8 });
       if (this.floaters.length > 60) this.floaters.shift();
     },
@@ -382,8 +384,8 @@ export function createWorld(width, height) {
     },
 
     // Resonance bloom reward: heal + field slow + shard vacuum + overload.
-    // First trigger of a run gets a brief slowmo + banner so the mechanic
-    // teaches itself; later triggers stay a floater (no banner spam).
+    // Every trigger gets a central banner (refreshed in place, no spam queue)
+    // plus a soft cyan screen vignette pulse; first trigger keeps brief slowmo.
     applyResonanceReward() {
       this.resonanceBlooms += 1;
       this.enemySlowTimer = 2.5;
@@ -391,9 +393,13 @@ export function createWorld(width, height) {
       this.overload = Math.min(100, this.overload + 10);
       for (const shard of this.shards || []) shard.homingToPlayer = true;
       this.addFloater?.(this.player.x, this.player.y - 40, '生态共鸣!', '#a5f3fc');
+      this.resonanceFlash = 0.75;
+      this.resonanceFlashMax = 0.75;
       if (this.resonanceBlooms === 1) {
         this.hitStop = Math.max(this.hitStop || 0, 0.35);
         pushBanner(this, L('生态共鸣!'), L('不同物种连杀触发:回血·减速·吸晶·过载+10'), 1.8);
+      } else {
+        pushBanner(this, L('生态共鸣!'), L('回血 · 减速 · 吸晶 · 过载+10'), 1.1);
       }
       if (!this.fxOff && this.particles) {
         this.particles.spawn({
@@ -448,6 +454,11 @@ export function createWorld(width, height) {
     finishRun(won) {
       if (this.state === 'win' || this.state === 'over') return;
       if (won && this.endless) return;
+      this.laser = null;
+      this.muzzleFlash = null;
+      this.aimAssistTarget = null;
+      this.firing = false;
+      this.resonanceFlash = 0;
       this.buildSummary = formatBuildSummary(this.player);
       if (this.mode === 'practice') {
         this.newlyUnlocked = [];
@@ -514,6 +525,50 @@ function saveBest(best) {
   }
 }
 
+// Sanitize floater strings so any standalone decimal number is rounded to an
+// integer (preserving leading +/- signs and suffixes like crit '!').
+export function sanitizeFloaterText(text) {
+  const str = String(text ?? '');
+  return str.replace(/([+-]?)(\d+\.\d+)/g, (_, sign, num) => {
+    const rounded = Math.round(Number(num));
+    if (rounded === 0 && sign === '-') return '0';
+    return `${sign}${rounded}`;
+  });
+}
+
+// Clear all transient combat objects and FX state across run transitions
+// (startRun, endless continuation, resetTitleScene).
+export function clearTransientCombatState(world) {
+  world.bullets = [];
+  world.enemyBullets = [];
+  world.laser = null;
+  world.zaps = [];
+  world.floaters = [];
+  world.hazards = [];
+  world.wells = [];
+  world.funnels = [];
+  world.summons = [];
+  world.spaceRifts = [];
+  world.voltTrails = [];
+  world.fireTrails = [];
+  world.spawnWarnings = [];
+  world.deaths = [];
+  world.hurtArcs = [];
+  world.hurtTimer = 0;
+  world.banner = null;
+  world.banners = [];
+  world.resonanceFlash = 0;
+  world.aimAssistTarget = null;
+  world.muzzleFlash = null;
+  world.petalCharge = 0;
+  world.firing = false;
+  world.justFired = false;
+  world.justFiredCount = 0;
+  world.hitStop = 0;
+  world.shake = 0;
+  world.particles?.clear?.();
+}
+
 // Announcement queue: up to 3 banners stack vertically (hud.js), extras wait
 // their turn instead of overwriting/overlapping the current one. Identical
 // text refreshes in place rather than stacking a duplicate.
@@ -543,34 +598,24 @@ export function startRun(world, options = {}) {
   world.camY = Math.max(0, Math.min(world.arenaH - world.height, world.player.y - world.height / 2));
   giveWeapon(world.player, 'pulse');
   world.enemies = [];
-  world.bullets = [];
-  world.enemyBullets = [];
   world.shards = [];
   world.pickups = [];
-  world.zaps = [];
-  world.floaters = [];
-  world.hazards = [];
-  world.spawnWarnings = [];
-  world.voltTrails = [];
-  world.fireTrails = [];
-  world.spaceRifts = [];
+  clearTransientCombatState(world);
   world.hazardTimer = 2.4;
-  world.particles.clear();
   world.wave = 0;
   world.score = 0;
   world.kills = 0;
   world.runTime = 0;
   world.boss = null;
   world.pendingLevels = 0;
+  world.choices = [];
+  world.lockedChoice = null;
   world.rerolls = 2;
-  world.deaths = []; world.wells = []; world.funnels = []; world.summons = []; world.laser = null;
   world.combo = 0; world.comboTimer = 0; world.bestCombo = 0;
   world.overload = 0; world.overloadActive = 0; world.grazes = 0; world.perfectDashes = 0;
   resetResonance(world); world.resonanceBlooms = 0; world.enemySlowTimer = 0;
-  world.hurtAngle = 0; world.hurtTimer = 0; world.hurtArcs = []; world.banner = null; world.banners = [];
-  world.hitStop = 0; world.shake = 0;
+  world.hurtAngle = 0;
   world._endlessContinuation = false;
-  world.muzzleFlash = null; world.petalCharge = 0; world.firing = false; world.justFired = false; world.justFiredCount = 0;
   world.stats = { damageDealt: 0, damageTaken: 0, shotsFired: 0, killsByKind: {}, deathCause: null, levelUps: 0 };
   world.runRecorded = false;
   world._recordedSnapshot = null;
@@ -699,6 +744,7 @@ function spawnFromEdge(world, kind) {
 }
 
 export function updateWorld(world, input, dt) {
+  const realDt = dt;
   if (world.hitStop > 0) {
     world.hitStop -= dt;
     dt *= 0.12;
@@ -789,7 +835,7 @@ export function updateWorld(world, input, dt) {
         if (enemy.elite === 'vampiric' && enemy.hp > 0) {
           const heal = Math.max(6, Math.round(enemy.maxHp * 0.15));
           enemy.hp = Math.min(enemy.maxHp, enemy.hp + heal);
-          world.addFloater(enemy.x, enemy.y - enemy.radius - 10, `+${heal} 吸血`, '#f43f5e');
+          world.addFloater(enemy.x, enemy.y - enemy.radius - 10, `+${Math.round(heal)} 吸血`, '#f43f5e');
         }
       }
       if (player.dead) {
@@ -808,7 +854,7 @@ export function updateWorld(world, input, dt) {
       world.grazes += 1;
       const grazeGain = player.build?.abilities.has('event_horizon') ? 8 : 4;
       world.overload = Math.min(100, world.overload + grazeGain);
-      world.addFloater(player.x, player.y - 30, `擦弹 +${grazeGain}`, '#7df9ff');
+      world.addFloater(player.x, player.y - 30, `擦弹 +${Math.round(grazeGain)}`, '#7df9ff');
     }
     if (bd < bullet.radius + player.radius - 2) {
       // Perfect dash: strictly once per dash (player.dashPerfectUsed) and 50% CD refund (min 0.45s) to prevent infinite dash chaining.
@@ -825,7 +871,7 @@ export function updateWorld(world, input, dt) {
       if (hurtOk && bullet.owner && bullet.owner.elite === 'vampiric' && bullet.owner.hp > 0) {
         const heal = Math.max(6, Math.round(bullet.owner.maxHp * 0.15));
         bullet.owner.hp = Math.min(bullet.owner.maxHp, bullet.owner.hp + heal);
-        world.addFloater(bullet.owner.x, bullet.owner.y - bullet.owner.radius - 10, `+${heal} 吸血`, '#f43f5e');
+        world.addFloater(bullet.owner.x, bullet.owner.y - bullet.owner.radius - 10, `+${Math.round(heal)} 吸血`, '#f43f5e');
       }
       if (player.dead) {
         world.particles.burst(player.x, player.y, { count: 60, color: 'player', speed: 340, size: 18 });
@@ -875,7 +921,7 @@ export function updateWorld(world, input, dt) {
       // Siphon ability cost: heart pickups restore 30% less HP (15 vs 22).
       const healAmt = player.build?.abilities.has('siphon') ? 15 : 22;
       healPlayer(player, healAmt);
-      world.addFloater(player.x, player.y - 26, `+${healAmt}`, '#86efac');
+      world.addFloater(player.x, player.y - 26, `+${Math.round(healAmt)}`, '#86efac');
       sound.pickup();
     }
   }
@@ -894,13 +940,16 @@ export function updateWorld(world, input, dt) {
   }
   if (world.banners?.length) {
     for (let i = Math.min(3, world.banners.length) - 1; i >= 0; i--) {
-      world.banners[i].life -= dt;
+      world.banners[i].life -= realDt;
       if (world.banners[i].life <= 0) world.banners.splice(i, 1);
     }
     world.banner = world.banners[0] || null;
   } else if (world.banner) {
-    world.banner.life -= dt;
+    world.banner.life -= realDt;
     if (world.banner.life <= 0) world.banner = null;
+  }
+  if (world.resonanceFlash > 0) {
+    world.resonanceFlash = Math.max(0, world.resonanceFlash - realDt);
   }
   if (world.hurtArcs?.length) {
     for (let i = world.hurtArcs.length - 1; i >= 0; i--) {

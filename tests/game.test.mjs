@@ -375,3 +375,192 @@ test('g tuning: tutorial resonance before upgrade, early iframes 0.7s', () => {
   assert.equal(mk(2), 0.7);
   assert.equal(mk(3), 0.6);
 });
+
+import { createWorld, startRun, updateWorld, clearTransientCombatState, sanitizeFloaterText } from '../game/src/world.js';
+import { stepAccelStretch } from '../game/src/rigged.js';
+import { RARITY_RANK, rarityRank, rerollChoices } from '../game/src/upgrades.js';
+
+test('resonance triggers banner + screen pulse every time without spam-queuing, decays during hitStop', () => {
+  const world = createWorld(1280, 720);
+  startRun(world, { skipTutorial: true });
+  world.banners = [];
+  world.banner = null;
+
+  // First trigger: slowmo + banner + resonanceFlash
+  world.applyResonanceReward();
+  assert.equal(world.resonanceBlooms, 1);
+  assert.ok(world.hitStop >= 0.35);
+  assert.ok(world.resonanceFlash > 0.5);
+  assert.equal(world.banners.length, 1);
+
+  // Decay during hitStop uses real dt (not scaled by 0.12)
+  const flashBefore = world.resonanceFlash;
+  const bannerBefore = world.banners[0].life;
+  const stubInput = {
+    moveAxis: () => ({ x: 0, y: 0, active: false }),
+    tapped: () => false,
+    isFiring: () => false,
+    aimVector: () => null,
+    touchUsed: false,
+    mouseAimActive: false,
+    mouseX: 640, mouseY: 360,
+  };
+  updateWorld(world, stubInput, 0.1);
+  assert.ok(Math.abs((flashBefore - world.resonanceFlash) - 0.1) < 1e-6);
+  assert.ok(Math.abs((bannerBefore - world.banners[0].life) - 0.1) < 1e-6);
+
+  // Second trigger: still shows banner + pulse, replaces/refreshes in place (no duplicate), no slowmo
+  world.hitStop = 0;
+  world.resonanceFlash = 0;
+  world.applyResonanceReward();
+  assert.equal(world.resonanceBlooms, 2);
+  assert.equal(world.hitStop, 0);
+  assert.ok(world.resonanceFlash > 0.5);
+  assert.equal(world.banners.length, 1);
+  assert.ok(world.banners[0].life >= 1.1);
+});
+
+test('clearTransientCombatState clears all transient arrays and FX flags', () => {
+  const world = createWorld(1280, 720);
+  world.bullets = [{}];
+  world.enemyBullets = [{}];
+  world.laser = { x1: 0, y1: 0, x2: 10, y2: 10 };
+  world.zaps = [{}];
+  world.floaters = [{}];
+  world.hazards = [{}];
+  world.wells = [{}];
+  world.funnels = [{}];
+  world.summons = [{}];
+  world.spaceRifts = [{}];
+  world.voltTrails = [{}];
+  world.fireTrails = [{}];
+  world.spawnWarnings = [{}];
+  world.deaths = [{}];
+  world.hurtArcs = [{}];
+  world.hurtTimer = 1;
+  world.banners = [{ text: 'x', life: 1 }];
+  world.banner = world.banners[0];
+  world.resonanceFlash = 0.7;
+  world.aimAssistTarget = { hp: 10 };
+  world.muzzleFlash = { life: 0.08 };
+  world.shake = 5;
+  world.hitStop = 0.2;
+
+  clearTransientCombatState(world);
+  for (const key of [
+    'bullets', 'enemyBullets', 'zaps', 'floaters', 'hazards', 'wells',
+    'funnels', 'summons', 'spaceRifts', 'voltTrails', 'fireTrails',
+    'spawnWarnings', 'deaths', 'hurtArcs', 'banners',
+  ]) {
+    assert.deepEqual(world[key], [], `${key} should be empty`);
+  }
+  assert.equal(world.laser, null);
+  assert.equal(world.banner, null);
+  assert.equal(world.resonanceFlash, 0);
+  assert.equal(world.aimAssistTarget, null);
+  assert.equal(world.muzzleFlash, null);
+  assert.equal(world.hurtTimer, 0);
+  assert.equal(world.shake, 0);
+  assert.equal(world.hitStop, 0);
+});
+
+test('floater rounding eliminates decimals while preserving crit suffix and labels', () => {
+  assert.equal(sanitizeFloaterText('12.6'), '13');
+  assert.equal(sanitizeFloaterText('42.5!'), '43!');
+  assert.equal(sanitizeFloaterText('-7.34'), '-7');
+  assert.equal(sanitizeFloaterText('+3.8 吸血'), '+4 吸血');
+  assert.equal(sanitizeFloaterText('擦弹 +4.2'), '擦弹 +4');
+  assert.equal(sanitizeFloaterText('-0.2'), '0');
+  assert.equal(sanitizeFloaterText('25!'), '25!');
+  assert.equal(sanitizeFloaterText('生态共鸣!'), '生态共鸣!');
+
+  // Fractional blood shield absorption must not emit decimal damage floater.
+  const world = createWorld(1280, 720);
+  world.player.build.shield = 2.345;
+  damagePlayer(world.player, 10, world, 0, 'test');
+  assert.equal(world.floaters.length, 1);
+  assert.equal(world.floaters[0].text, '-8');
+  assert.ok(!world.floaters[0].text.includes('.'));
+});
+
+test('sustained WASD stretch holds ~+0.10 while moving, decays smoothly on stop, skips dash', () => {
+  assert.equal(stepAccelStretch(0.05, 265, 265, 0), 0.05); // dt=0 frozen
+
+  // Hold steady WASD at base speed 265 -> smoothly ramps up to ~0.10
+  let s = 0;
+  let maxStep = 0;
+  for (let i = 0; i < 60; i++) {
+    const next = stepAccelStretch(s, 265, 265, 1 / 60, { dashing: false });
+    maxStep = Math.max(maxStep, Math.abs(next - s));
+    s = next;
+  }
+  assert.ok(s > 0.095 && s <= 0.105, `sustained WASD stretch ${s} should hold near +0.10`);
+  assert.ok(maxStep < 0.025, `stretch ramp step ${maxStep} should be smooth without pop`);
+
+  // Release WASD -> decays smoothly to 0 without pop
+  let prev = s;
+  for (let i = 0; i < 90; i++) {
+    const next = stepAccelStretch(prev, 0, 0, 1 / 60, { dashing: false });
+    assert.ok(Math.abs(next - prev) < 0.02, 'release decay should not pop');
+    prev = next;
+  }
+  assert.equal(prev, 0);
+
+  // Dashing omits sustained speed component (steady dash speed -> decays toward 0)
+  let ds = 0.10;
+  for (let i = 0; i < 60; i++) {
+    ds = stepAccelStretch(ds, 880, 880, 1 / 60, { dashing: true });
+  }
+  assert.ok(ds < 0.01, `dashing steady stretch ${ds} should not add sustained speed term`);
+});
+
+test('rerollChoices keeps locked card, preserves distinctness, and never downgrades rarity', () => {
+  assert.deepEqual(RARITY_RANK, { common: 0, rare: 1, epic: 2, legendary: 3 });
+
+  // Weapon card rarity assignment: new=rare, upgrade=common, to lv5=epic
+  const wpPlayer = createPlayer(0, 0);
+  wpPlayer.weapons = [{ id: 'pulse', level: 1 }, { id: 'nova', level: 4 }];
+  const seen = new Map();
+  for (let i = 0; i < 120; i++) {
+    for (const c of rollChoices(wpPlayer)) {
+      if (c.kind === 'weapon') seen.set(c.id, c.rarity);
+    }
+  }
+  assert.equal(seen.get('pulse'), 'common'); // lv1 -> lv2
+  assert.equal(seen.get('nova'), 'epic');    // lv4 -> lv5
+  assert.equal(seen.get('blades'), 'rare');  // new weapon
+  assert.equal(seen.get('arc'), 'rare');     // new weapon
+
+  // Lock card + non-downgrade invariant across many rerolls
+  const p = createPlayer(0, 0);
+  p.weapons = [{ id: 'pulse', level: 4 }];
+  applyAbility(p, 'arc_mark');
+  applyAbility(p, 'storm_coil');
+  applyAbility(p, 'micro_singularity'); // unlocks em_singularity fusion (legendary)
+
+  for (let trial = 0; trial < 40; trial++) {
+    const initial = rollChoices(p);
+    const lockIdx = trial % initial.length;
+    const lockedCard = initial[lockIdx];
+    const next = rerollChoices(p, null, initial, lockIdx);
+    assert.equal(next.length, initial.length);
+    assert.equal(next[lockIdx], lockedCard, 'locked card object must remain in same slot');
+    const keys = next.map((c) => `${c.kind}:${c.id}`);
+    assert.equal(new Set(keys).size, next.length, 'rerolled choices must be distinct');
+    for (let i = 0; i < next.length; i++) {
+      assert.ok(
+        rarityRank(next[i]) >= rarityRank(initial[i]),
+        `slot ${i} downgraded from ${initial[i].rarity} to ${next[i].rarity}`,
+      );
+    }
+  }
+
+  // Pool exhausted at legendary tier: sole fusion card stays rather than downgrading
+  const legCard = { kind: 'fusion', id: 'em_singularity', rarity: 'legendary', title: '融合·电磁奇点' };
+  const commonA = { kind: 'passive', id: 'power', rarity: 'common', title: 'Sun Concentration' };
+  const commonB = { kind: 'passive', id: 'vitality', rarity: 'common', title: 'Deep Roots' };
+  const rerolled = rerollChoices(p, null, [legCard, commonA, commonB], 1);
+  assert.equal(rerolled[1], commonA);
+  assert.equal(rerolled[0].id, 'em_singularity');
+  assert.equal(rarityRank(rerolled[0]), 3);
+});

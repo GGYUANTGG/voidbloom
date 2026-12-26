@@ -2,19 +2,35 @@
 // the dash cooldown, carried weapons and the wave banner. Drawn on canvas so
 // screenshots show the full game, chrome and all.
 
-import { WEAPONS } from './weapons.js?v=20261226k';
-import { biomeForWave } from './config.js?v=20261226k';
-import { ICON_COLOR, drawIcon, traceCutRect, traceCutDiamond } from './icons.js?v=20261226k';
-import { SCHOOLS } from './builds.js?v=20261226k';
-import { TUTORIAL_STEPS, currentTutorialStep, wrapTutorialText } from './tutorial.js?v=20261226k';
-import { getSettings } from './settings.js?v=20261226k';
-import { computeTouchLayout } from './input.js?v=20261226k';
-import { L } from './i18n.js?v=20261226k';
-import { resonanceThreshold, resonanceWindow, RESONANCE_COOLDOWN } from './resonance.js?v=20261226k';
+import { WEAPONS } from './weapons.js?v=20261226m';
+import { biomeForWave } from './config.js?v=20261226m';
+import { ICON_COLOR, drawIcon, traceCutRect, traceCutDiamond } from './icons.js?v=20261226m';
+import { SCHOOLS } from './builds.js?v=20261226m';
+import { TUTORIAL_STEPS, currentTutorialStep, wrapTutorialText } from './tutorial.js?v=20261226m';
+import { getSettings } from './settings.js?v=20261226m';
+import { computeTouchLayout } from './input.js?v=20261226m';
+import { L } from './i18n.js?v=20261226m';
+import { resonanceThreshold, resonanceWindow, RESONANCE_COOLDOWN } from './resonance.js?v=20261226m';
 
 // Bar fill gradients are vertical and bars sit at fixed y/h per layout, so
 // cache by geometry+color instead of allocating ~4 gradients per frame.
 const barGradients = new Map();
+let scrimCache = { ctx: null, height: 0, top: null, bottom: null };
+function getHudScrims(ctx, height) {
+  if (scrimCache.ctx === ctx && scrimCache.height === height && scrimCache.top && scrimCache.bottom) {
+    return scrimCache;
+  }
+  const top = ctx.createLinearGradient(0, 0, 0, 124);
+  top.addColorStop(0, 'rgba(5, 3, 15, 0.62)');
+  top.addColorStop(0.55, 'rgba(5, 3, 15, 0.26)');
+  top.addColorStop(1, 'rgba(5, 3, 15, 0)');
+  const bottom = ctx.createLinearGradient(0, Math.max(0, height - 76), 0, height);
+  bottom.addColorStop(0, 'rgba(5, 3, 15, 0)');
+  bottom.addColorStop(0.55, 'rgba(5, 3, 15, 0.22)');
+  bottom.addColorStop(1, 'rgba(5, 3, 15, 0.44)');
+  scrimCache = { ctx, height, top, bottom };
+  return scrimCache;
+}
 function barGradient(ctx, y, h, fill) {
   const key = `${y}|${h}|${fill}`;
   let grad = barGradients.get(key);
@@ -121,6 +137,34 @@ export function drawHud(ctx, world) {
   const biome = biomeForWave(wave);
 
   ctx.save();
+
+  // Top & bottom translucent HUD scrims so large bosses/brutes passing under
+  // the HUD bars never obscure HP/Wave/Score/XP/weapon readouts.
+  const scrims = getHudScrims(ctx, height);
+  ctx.fillStyle = scrims.top;
+  ctx.fillRect(0, 0, width, 124);
+  ctx.fillStyle = scrims.bottom;
+  ctx.fillRect(0, Math.max(0, height - 76), width, 76);
+
+  // Resonance screen pulse: soft cyan edge vignette glow driven by world.resonanceFlash.
+  if ((world.resonanceFlash || 0) > 0 && !world.fxOff && world.state === 'playing') {
+    const flashMul = Math.max(0, Math.min(1.5, getSettings().flash ?? 1));
+    if (flashMul > 0) {
+      const dur = world.resonanceFlashMax || 0.75;
+      const u = Math.max(0, Math.min(1, world.resonanceFlash / dur));
+      const env = Math.pow(u, 1.35);
+      const edgeAlpha = Math.min(0.52, 0.34 * env * flashMul);
+      const pulseGrad = ctx.createRadialGradient(
+        width / 2, height / 2, Math.min(width, height) * 0.32,
+        width / 2, height / 2, Math.max(width, height) * 0.72,
+      );
+      pulseGrad.addColorStop(0, 'rgba(34, 211, 238, 0)');
+      pulseGrad.addColorStop(0.68, `rgba(103, 232, 249, ${(edgeAlpha * 0.35).toFixed(3)})`);
+      pulseGrad.addColorStop(1, `rgba(165, 243, 252, ${edgeAlpha.toFixed(3)})`);
+      ctx.fillStyle = pulseGrad;
+      ctx.fillRect(0, 0, width, height);
+    }
+  }
 
   // Top-left: Health bar + Dash cooldown (kept compact within top-left corner).
   const hpW = Math.min(228, Math.max(150, Math.round(width * 0.18)));

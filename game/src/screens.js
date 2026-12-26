@@ -2,14 +2,14 @@
 // level-up draft, game over and victory. Each returns its clickable buttons
 // so main.js can route mouse clicks without knowing the layout.
 
-import { ICON_COLOR, drawIcon, traceCutDiamond } from './icons.js?v=20261226k';
-import { getSettings } from './settings.js?v=20261226k';
-import { MODES, ACHIEVEMENTS, CODEX_ENEMIES, getStats } from './meta.js?v=20261226k';
-import { SCHOOLS, EVOLUTION_NAMES, evolutionStage } from './builds.js?v=20261226k';
-import { sprite, spriteWhite } from './painted.js?v=20261226k';
-import { formatBuildSummary } from './world.js?v=20261226k';
-import { L } from './i18n.js?v=20261226k';
-import { getQuality } from './backdrop.js?v=20261226k';
+import { ICON_COLOR, drawIcon, traceCutDiamond } from './icons.js?v=20261226m';
+import { getSettings } from './settings.js?v=20261226m';
+import { MODES, ACHIEVEMENTS, CODEX_ENEMIES, getStats } from './meta.js?v=20261226m';
+import { SCHOOLS, EVOLUTION_NAMES, evolutionStage } from './builds.js?v=20261226m';
+import { sprite, spriteWhite } from './painted.js?v=20261226m';
+import { formatBuildSummary } from './world.js?v=20261226m';
+import { L } from './i18n.js?v=20261226m';
+import { getQuality } from './backdrop.js?v=20261226m';
 
 // UI language: settings.language switches main-menu/settings/codex chrome.
 // (Ability/enemy names stay bilingual by design.)
@@ -948,14 +948,14 @@ export function drawLevelUp(ctx, world) {
   const elapsed = (now - draftAnim.startMs) / 1000;
   const timeSec = now / 1000;
 
-  // Deep atmospheric veil with subtle radial center lift.
+  // Deep atmospheric veil with subtle radial center lift (suppresses battlefield bleed-through).
   const cx = world.width / 2;
   const veil = ctx.createRadialGradient(
     cx, world.height * 0.5, Math.min(world.width, world.height) * 0.1,
     cx, world.height * 0.5, Math.max(world.width, world.height) * 0.72,
   );
-  veil.addColorStop(0, 'rgba(10, 7, 26, 0.64)');
-  veil.addColorStop(1, 'rgba(3, 2, 10, 0.84)');
+  veil.addColorStop(0, 'rgba(8, 5, 22, 0.78)');
+  veil.addColorStop(1, 'rgba(3, 2, 10, 0.92)');
   ctx.fillStyle = veil;
   ctx.fillRect(0, 0, world.width, world.height);
 
@@ -999,7 +999,11 @@ export function drawLevelUp(ctx, world) {
 
   ctx.font = `600 ${small ? 12 : 14}px system-ui, sans-serif`;
   ctx.fillStyle = '#cbd5e1';
-  ctx.fillText(`LEVEL ${world.player.level}  ·  CHOOSE A RELIC OR BOON (KEYS 1–${Math.max(1, count)})`, cx, headerY + 26);
+  ctx.fillText(
+    t(`等级 ${world.player.level}  ·  1–${Math.max(1, count)} 选择  ·  Q/W/E 锁定保留`,
+      `LEVEL ${world.player.level}  ·  KEYS 1–${Math.max(1, count)} PICK  ·  Q/W/E LOCK`),
+    cx, headerY + 26, world.width - 32,
+  );
   ctx.restore();
 
   if (count === 0) {
@@ -1027,6 +1031,19 @@ export function drawLevelUp(ctx, world) {
     // Register clickable hitbox on settled card bounds.
     world.buttons.push({ x, y, w: cardW, h: cardH, action: `choice-${i}` });
 
+    const isLocked = world.lockedChoice === i;
+    const showLockControl = (world.rerolls || 0) > 0 || isLocked;
+    const lockW = isLocked ? (small ? 76 : 94) : (small ? 54 : 62);
+    const lockH = 22;
+    const lockLocalX = cardW - lockW - 12;
+    const lockLocalY = -5;
+    if (showLockControl) {
+      // Registered after card button; handleClicks checks lock- buttons first.
+      world.buttons.push({
+        x: x + lockLocalX, y: y + lockLocalY, w: lockW, h: lockH, action: `lock-${i}`,
+      });
+    }
+
     // Staggered entrance timeline (90ms stagger, 340ms duration).
     const delay = i * 0.09;
     const rawIn = fxOff ? 1 : Math.max(0, Math.min(1, (elapsed - delay) / 0.34));
@@ -1040,7 +1057,10 @@ export function drawLevelUp(ctx, world) {
       : 0;
 
     // Hover / focus smooth lift (mouse hover OR world.focusedChoice / choice.focused).
-    const pointerHover = world.mouseX >= x && world.mouseX <= x + cardW
+    const lockHover = showLockControl
+      && world.mouseX >= x + lockLocalX && world.mouseX <= x + lockLocalX + lockW
+      && world.mouseY >= y + lockLocalY && world.mouseY <= y + lockLocalY + lockH;
+    const pointerHover = !lockHover && world.mouseX >= x && world.mouseX <= x + cardW
       && world.mouseY >= y && world.mouseY <= y + cardH;
     const focused = pointerHover || world.focusedChoice === i || Boolean(choice.focused);
     const prevHover = draftAnim.hoverT[i] || 0;
@@ -1054,6 +1074,8 @@ export function drawLevelUp(ctx, world) {
     const rarity = resolveCardRarity(choice, fusionHint);
     const edgeColor = rarity.color;
     const edgeRgb = parseHexRgb(edgeColor);
+    const frameColor = isLocked ? '#fbbf24' : edgeColor;
+    const frameRgb = isLocked ? [251, 191, 36] : edgeRgb;
 
     ctx.save();
     ctx.globalAlpha = enterAlpha;
@@ -1064,15 +1086,15 @@ export function drawLevelUp(ctx, world) {
     const cut = Math.min(18, cardW * 0.09);
     const crown = 7;
 
-    // 1. Rarity-colored multi-layer outer edge glow.
+    // 1. Rarity-colored (or gold when locked) multi-layer outer edge glow.
     if (!fxOff) {
-      const glowBoost = 1 + hoverT * 0.85 + settleFlash;
+      const glowBoost = 1 + hoverT * 0.85 + settleFlash + (isLocked ? 0.55 : 0);
       ctx.save();
       crystalCardPath(ctx, 0, 0, cardW, cardH, cut, crown);
-      ctx.strokeStyle = rgbaStr(edgeRgb, 0.11 * glowBoost);
+      ctx.strokeStyle = rgbaStr(frameRgb, 0.11 * glowBoost);
       ctx.lineWidth = 14;
       ctx.stroke();
-      ctx.strokeStyle = rgbaStr(edgeRgb, 0.22 * glowBoost);
+      ctx.strokeStyle = rgbaStr(frameRgb, 0.24 * glowBoost);
       ctx.lineWidth = 6.5;
       ctx.stroke();
       ctx.restore();
@@ -1140,15 +1162,15 @@ export function drawLevelUp(ctx, world) {
     }
     ctx.restore();
 
-    // 3. Crisp rarity-colored crystal bevel stroke + inner etched filigree.
+    // 3. Crisp rarity-colored (or gold when locked) crystal bevel stroke + inner etched filigree.
     crystalCardPath(ctx, 0, 0, cardW, cardH, cut, crown);
-    ctx.strokeStyle = edgeColor;
-    ctx.lineWidth = 1.7 + hoverT * 1.1;
+    ctx.strokeStyle = frameColor;
+    ctx.lineWidth = (isLocked ? 2.8 : 1.7) + hoverT * 1.1;
     ctx.stroke();
 
     crystalCardPath(ctx, 5, 5, cardW - 10, cardH - 10, Math.max(8, cut - 4), Math.max(4, crown - 2));
-    ctx.strokeStyle = rgbaStr(edgeRgb, 0.24 + hoverT * 0.28);
-    ctx.lineWidth = 0.95;
+    ctx.strokeStyle = rgbaStr(frameRgb, (isLocked ? 0.55 : 0.24) + hoverT * 0.28);
+    ctx.lineWidth = isLocked ? 1.25 : 0.95;
     ctx.stroke();
 
     // Bright top crown highlight bar.
@@ -1244,12 +1266,40 @@ export function drawLevelUp(ctx, world) {
     ctx.fillStyle = hoverT > 0.35 ? '#ffffff' : edgeColor;
     ctx.fillText(`${i + 1}`, cardW * 0.5, keyY + 4.5);
 
+    // 9. Top-corner lock toggle badge (keeps card across one reroll).
+    if (showLockControl) {
+      const lockKey = ['Q', 'W', 'E'][i] || '';
+      const lockLabel = isLocked
+        ? t('已锁定 LOCKED', 'LOCKED')
+        : t(`锁定 ${lockKey}`, `Lock ${lockKey}`);
+      cutRect(ctx, lockLocalX, lockLocalY, lockW, lockH, 5);
+      ctx.fillStyle = isLocked
+        ? 'rgba(251, 191, 36, 0.95)'
+        : lockHover ? 'rgba(30, 41, 78, 0.96)' : 'rgba(10, 8, 28, 0.92)';
+      ctx.fill();
+      ctx.strokeStyle = isLocked
+        ? '#fef3c7'
+        : lockHover ? '#fbbf24' : 'rgba(148, 163, 184, 0.6)';
+      ctx.lineWidth = isLocked || lockHover ? 1.5 : 1;
+      ctx.stroke();
+      ctx.font = `800 ${small ? 9.5 : 10.5}px system-ui, sans-serif`;
+      ctx.fillStyle = isLocked ? '#1c1003' : lockHover ? '#fde68a' : '#cbd5e1';
+      ctx.fillText(lockLabel, lockLocalX + lockW / 2, lockLocalY + lockH / 2 + 3.5, lockW - 8);
+    }
+
     ctx.restore();
   });
 
   if ((world.rerolls || 0) > 0) {
-    button(ctx, world, cx - 110, baseY + cardH + 12, 220, 40,
-      t(`重抽 (R) · 剩 ${world.rerolls} 次`, `Reroll (R) · ${world.rerolls} left`), 'reroll', '#67e8f9');
+    const lockedIdx = Number.isInteger(world.lockedChoice) ? world.lockedChoice : null;
+    const rerollW = Math.min(world.width - 32, 340);
+    const rerollLabel = lockedIdx !== null
+      ? t(`重抽其余 (R) · 剩 ${world.rerolls} 次 · 已锁 #${lockedIdx + 1}`,
+        `Reroll Others (R) · ${world.rerolls} left · #${lockedIdx + 1} Locked`)
+      : t(`重抽 (R) · 剩 ${world.rerolls} 次 · Q/W/E 可锁1张`,
+        `Reroll (R) · ${world.rerolls} left · Q/W/E Lock 1`);
+    button(ctx, world, cx - rerollW / 2, baseY + cardH + 12, rerollW, 40,
+      rerollLabel, 'reroll', '#67e8f9', { fontSize: small ? 12 : 14 });
   }
 
   ctx.restore();

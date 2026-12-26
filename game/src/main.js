@@ -3,22 +3,22 @@
 // pause, game over and victory. Simulation runs at a fixed 60 Hz step so a
 // run plays the same on every display.
 
-import { VIEW, RUN } from './config.js?v=20261226k';
-import { Input } from './input.js?v=20261226k';
-import { sound } from './audio.js?v=20261226k';
-import { createWorld, startRun, beginWave, updateWorld, updateAmbient, seedAmbient, updateCamera } from './world.js?v=20261226k';
-import { spawnEnemy } from './enemies.js?v=20261226k';
-import { drawWorld } from './render.js?v=20261226k';
-import { setQuality, getQuality, isQualityLocked, QualityMonitor } from './backdrop.js?v=20261226k';
-import { drawHud } from './hud.js?v=20261226k';
-import { toggleFullscreen, bindFullscreenSync } from './fullscreen.js?v=20261226k';
-import { drawTitle, drawPause, drawLevelUp, drawGameOver, drawVictory, drawSettings, drawCodex } from './screens.js?v=20261226k';
-import { loadSettings, getSettings, updateSettings } from './settings.js?v=20261226k';
+import { VIEW, RUN } from './config.js?v=20261226m';
+import { Input } from './input.js?v=20261226m';
+import { sound } from './audio.js?v=20261226m';
+import { createWorld, startRun, beginWave, updateWorld, updateAmbient, seedAmbient, updateCamera, clearTransientCombatState } from './world.js?v=20261226m';
+import { spawnEnemy } from './enemies.js?v=20261226m';
+import { drawWorld } from './render.js?v=20261226m';
+import { setQuality, getQuality, isQualityLocked, QualityMonitor } from './backdrop.js?v=20261226m';
+import { drawHud } from './hud.js?v=20261226m';
+import { toggleFullscreen, bindFullscreenSync } from './fullscreen.js?v=20261226m';
+import { drawTitle, drawPause, drawLevelUp, drawGameOver, drawVictory, drawSettings, drawCodex } from './screens.js?v=20261226m';
+import { loadSettings, getSettings, updateSettings } from './settings.js?v=20261226m';
 loadSettings();
-import { rollChoices, applyChoice } from './upgrades.js?v=20261226k';
-import { skipTutorial, updateTutorial } from './tutorial.js?v=20261226k';
-import { setupShot } from './shots.js?v=20261226k';
-import { rng } from './random.js?v=20261226k';
+import { rollChoices, rerollChoices, applyChoice } from './upgrades.js?v=20261226m';
+import { skipTutorial, updateTutorial } from './tutorial.js?v=20261226m';
+import { setupShot } from './shots.js?v=20261226m';
+import { rng } from './random.js?v=20261226m';
 
 const canvas = document.getElementById('game');
 const ctx = canvas.getContext('2d');
@@ -138,24 +138,14 @@ function resetTitleScene() {
   world.state = 'title';
   world.showHelp = false;
   world.enemies = [];
-  world.bullets = [];
-  world.enemyBullets = [];
   world.shards = [];
   world.pickups = [];
-  world.zaps = [];
-  world.hazards = [];
-  world.deaths = [];
-  world.wells = [];
-  world.funnels = [];
-  world.summons = [];
-  world.laser = null;
   world.boss = null;
-  world.banner = null; world.banners = []; world.hurtArcs = []; world.aimAssistTarget = null;
+  world.choices = [];
+  world.lockedChoice = null;
+  clearTransientCombatState(world);
   world.camX = 0; world.camY = 0;
-  world.spawnWarnings = []; world.voltTrails = []; world.fireTrails = [];
-  world.spaceRifts = []; world.floaters = []; world.enemyBullets = [];
-  world.hurtTimer = 0; world.shake = 0; world.hitStop = 0; world.wave = 0;
-  world.particles.clear();
+  world.wave = 0;
   if (world.player) {
     world.player.dead = false;
     world.player.hp = world.player.maxHp;
@@ -225,10 +215,12 @@ function handleAction(action) {
     world.runRecorded = false;
     world._endlessContinuation = true;
     world.enemies = [];
-    world.enemyBullets = [];
-    world.bullets = [];
-    world.hitStop = 0;
-    world.shake = 0;
+    world.shards = [];
+    world.pickups = [];
+    world.boss = null;
+    world.choices = [];
+    world.lockedChoice = null;
+    clearTransientCombatState(world);
     world.state = 'playing';
     beginWave(world, RUN.finalWave + 1);
     announce(`Endless mode started. Wave ${world.wave}.`);
@@ -275,11 +267,19 @@ function handleAction(action) {
     world.state = 'playing';
   } else if (action === 'title') {
     resetTitleScene();
+  } else if (action.startsWith('lock-')) {
+    if (world.state !== 'levelup') return;
+    const index = Number(action.slice('lock-'.length));
+    if (Number.isInteger(index) && index >= 0 && index < (world.choices?.length || 0)) {
+      world.lockedChoice = world.lockedChoice === index ? null : index;
+      sound.confirm?.();
+    }
   } else if (action === 'reroll') {
     if (world.state !== 'levelup' || (world.rerolls || 0) <= 0) return;
     if (performance.now() < (world.choiceLockUntil || 0)) return;
     world.rerolls -= 1;
-    world.choices = rollChoices(world.player, world.challengeSchool);
+    world.choices = rerollChoices(world.player, world.challengeSchool, world.choices, world.lockedChoice);
+    world.lockedChoice = null;
     world.choiceLockUntil = performance.now() + 300;
     sound.confirm?.();
   } else if (action.startsWith('choice-')) {
@@ -288,6 +288,7 @@ function handleAction(action) {
     const index = Number(action.slice('choice-'.length));
     const choice = world.choices[index];
     if (choice) {
+      world.lockedChoice = null;
       applyChoice(world.player, choice);
       updateTutorial(world, 0, 'levelup');
       if (choice.kind === 'fusion') sound.fusion?.();
@@ -318,6 +319,9 @@ function handleKeys() {
     if (input.tapped('Digit1')) handleAction('choice-0');
     if (input.tapped('Digit2')) handleAction('choice-1');
     if (input.tapped('Digit3')) handleAction('choice-2');
+    if (input.tapped('KeyQ')) handleAction('lock-0');
+    if (input.tapped('KeyW')) handleAction('lock-1');
+    if (input.tapped('KeyE')) handleAction('lock-2');
     if (input.tapped('KeyR')) handleAction('reroll');
   } else if (world.state === 'win') {
     // Space is gamepad A, Digit3 is gamepad B: a pad-only player can
@@ -332,12 +336,14 @@ function handleKeys() {
 function handleClicks() {
   for (const click of input.takeClicks()) {
     sound.ensure();
-    for (const button of world.buttons) {
-      if (click.x >= button.x && click.x <= button.x + button.w && click.y >= button.y && click.y <= button.y + button.h) {
-        handleAction(button.action);
-        break;
-      }
-    }
+    // Check lock- buttons first so clicking a card's lock toggle never triggers the card pick underneath.
+    const hit = world.buttons.find((b) =>
+      b.action?.startsWith('lock-')
+      && click.x >= b.x && click.x <= b.x + b.w && click.y >= b.y && click.y <= b.y + b.h
+    ) || world.buttons.find((b) =>
+      click.x >= b.x && click.x <= b.x + b.w && click.y >= b.y && click.y <= b.y + b.h
+    );
+    if (hit) handleAction(hit.action);
   }
 }
 
@@ -364,6 +370,7 @@ function update(dt) {
     }
     if (world.state === 'playing' && world.pendingLevels > 0) {
       world.state = 'levelup';
+      world.lockedChoice = null;
       world.choiceLockUntil = performance.now() + 300;
       world.choices = rollChoices(world.player, world.challengeSchool);
       sound.levelUp();

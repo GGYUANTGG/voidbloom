@@ -3,11 +3,11 @@
 // with multi-phase state machines, entrance telegraphs, output windows, and
 // global cooldown gating so high-danger attacks never stack unfairly.
 
-import { rng } from './random.js?v=20261226k';
-import { sound } from './audio.js?v=20261226k';
-import { biomeIndexForWave, BOSS_BY_BIOME, BOSS_BY_WAVE, MASS_TIER } from './config.js?v=20261226k';
-import { damagePlayer } from './player.js?v=20261226k';
-import { addResonanceKind } from './resonance.js?v=20261226k';
+import { rng } from './random.js?v=20261226m';
+import { sound } from './audio.js?v=20261226m';
+import { biomeIndexForWave, BOSS_BY_BIOME, BOSS_BY_WAVE, MASS_TIER } from './config.js?v=20261226m';
+import { damagePlayer } from './player.js?v=20261226m';
+import { addResonanceKind } from './resonance.js?v=20261226m';
 
 export const BOSS_SPECS = {
   'void-eye': {
@@ -381,7 +381,7 @@ export function updateEnemies(world, dt) {
           if (hurtOk) {
             const heal = 6;
             enemy.hp = Math.min(enemy.maxHp, enemy.hp + heal);
-            world.addFloater?.(enemy.x, enemy.y - enemy.radius - 10, `+${heal}`, '#f472b6');
+            world.addFloater?.(enemy.x, enemy.y - enemy.radius - 10, `+${Math.round(heal)}`, '#f472b6');
           }
         }
       } else {

@@ -2,7 +2,7 @@
 // router. Keys are stored by code (KeyW, ArrowUp, ...) so layout never matters,
 // and every press is also queued once so menus can react to a tap, not a hold.
 
-import { getSettings } from './settings.js?v=20261226k';
+import { getSettings } from './settings.js?v=20261226m';
 
 export const GAMEPAD_DEADZONE = 0.18;
 

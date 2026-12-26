@@ -3,10 +3,10 @@
 // and counter-rotate on their own pivots, jellyfish tentacles are smooth tapered
 // verlet splines tucked under a feathered bell, armor plates hinge and breathe.
 // Whole-image translation/rotation only places the rig; it is not the motion.
-import { sprite, spriteWhite } from './painted.js?v=20261226k';
-import { getSettings } from './settings.js?v=20261226k';
-import { evolutionStage, dominantSchool, SCHOOLS } from './builds.js?v=20261226k';
-import { MASS_TIER } from './config.js?v=20261226k';
+import { sprite, spriteWhite } from './painted.js?v=20261226m';
+import { getSettings } from './settings.js?v=20261226m';
+import { evolutionStage, dominantSchool, SCHOOLS } from './builds.js?v=20261226m';
+import { MASS_TIER } from './config.js?v=20261226m';
 export { MASS_TIER };
 
 const TAU = Math.PI * 2;
@@ -1185,17 +1185,27 @@ function trackVelocity(rig, e, dt, fallbackKind = null) {
   if (fallbackKind !== 'darter' && e?.kind !== 'darter') {
     rig.angVel = lerp(rig.angVel, angDiff(prevHeading, rig.heading) / sdt, 0.35);
   }
-  // Acceleration stretch: body elongates along heading when speeding up,
-  // compresses when braking. Smoothed + clamped so it reads as flesh
-  // inertia, not rubber. Pure geometry: visible fx-off on grey.
-  const accel = (speed - rig.prevSpeed) / sdt;
-  const stretchTarget = clamp(accel / 1750, -0.16, 0.22);
-  const stretchCur = rig.accelStretch || 0;
-  const stretchRate = (Math.abs(stretchTarget) > Math.abs(stretchCur)
-    || (stretchTarget * stretchCur < 0 && Math.abs(stretchTarget) > 0.03)) ? 30 : 7;
-  rig.accelStretch = lerp(stretchCur, stretchTarget, 1 - Math.exp(-sdt * stretchRate));
-  if (Math.abs(rig.accelStretch) < 0.0015) rig.accelStretch = 0;
+  // Acceleration + sustained travel stretch: body elongates along heading when
+  // speeding up or cruising on WASD, compresses when braking. Pure helper
+  // exported for tests; dash already elongates separately so sustained term is
+  // skipped while dashing.
+  const dashing = (e?.dashTimer ?? e?.dashTime ?? 0) > 0;
+  rig.accelStretch = stepAccelStretch(rig.accelStretch, speed, rig.prevSpeed, sdt, { dashing });
   return speed;
+}
+
+export function stepAccelStretch(cur, speed, prevSpeed, dt, { dashing = false } = {}) {
+  const stretchCur = cur || 0;
+  if (!(dt > 0)) return stretchCur;
+  const sdt = Math.min(dt, 0.05);
+  const accelTerm = ((speed - prevSpeed) / sdt) / 1750;
+  const speedFrac = dashing ? 0 : clamp(speed / 265, 0, 1.2);
+  const stretchTarget = clamp(accelTerm + 0.10 * speedFrac, -0.16, 0.24);
+  const growing = Math.abs(stretchTarget) > Math.abs(stretchCur)
+    || (stretchTarget * stretchCur < 0 && Math.abs(stretchTarget) > 0.03);
+  const stretchRate = growing ? 10 : 7;
+  const next = lerp(stretchCur, stretchTarget, 1 - Math.exp(-sdt * stretchRate));
+  return Math.abs(next) < 0.0015 && Math.abs(stretchTarget) < 0.0015 ? 0 : next;
 }
 
 // Subtle per-entity idle micro-motion, applied to individual parts (never as

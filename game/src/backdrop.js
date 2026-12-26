@@ -17,8 +17,8 @@
 // All static layers are pre-rendered into offscreen canvases keyed by
 // dimensions + biome + quality tier so per-frame cost stays minimal.
 
-import { Random } from './random.js?v=20261226k';
-import { backgroundImage } from './painted.js?v=20261226k';
+import { Random } from './random.js?v=20261226m';
+import { backgroundImage } from './painted.js?v=20261226m';
 
 const QUALITY_LEVELS = ['low', 'medium', 'high'];
 let currentQuality = 'high';
