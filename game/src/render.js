@@ -2,12 +2,12 @@
 // hearts, lightning zaps, bullets, the brood, the Warden and the weather of
 // falling petals. Capped screen shake and damage number pop are applied here.
 
-import { sprites, PETAL_BY_BIOME } from './sprites.js?v=20261226m';
-import { drawPlayerBody, drawEnemyBody, drawBolt, drawDeathParts, drawHazards, drawBossTelegraphs } from './art.js?v=20261226m';
-import { drawBackdrop, drawForeground, getQuality } from './backdrop.js?v=20261226m';
-import { biomeForWave } from './world.js?v=20261226m';
-import { rng } from './random.js?v=20261226m';
-import { getSettings } from './settings.js?v=20261226m';
+import { sprites, PETAL_BY_BIOME } from './sprites.js?v=20261226n';
+import { drawPlayerBody, drawEnemyBody, drawBolt, drawDeathParts, drawHazards, drawBossTelegraphs } from './art.js?v=20261226n';
+import { drawBackdrop, drawForeground, getQuality } from './backdrop.js?v=20261226n';
+import { biomeForWave } from './world.js?v=20261226n';
+import { rng } from './random.js?v=20261226n';
+import { getSettings } from './settings.js?v=20261226n';
 
 const SHAKE_CAP = 14;
 
@@ -65,15 +65,24 @@ export function drawWorld(ctx, world) {
   const biome = biomeForWave(Math.max(1, world.wave));
   ctx.save();
 
-  // Scaled screen shake with hard cap so edges stay inside backdrop overscan.
-  const shake = Math.min(SHAKE_CAP, Math.max(0, world.shake || 0)) * getSettings().shake;
+  // Scaled screen shake + directional recoil kick with hard caps so edges
+  // stay inside backdrop overscan. Both respect the shake setting.
+  const shakeSetting = getSettings().shake;
+  const shake = Math.min(SHAKE_CAP, Math.max(0, world.shake || 0)) * shakeSetting;
+  let ox = (world.recoilCamX || 0) * shakeSetting;
+  let oy = (world.recoilCamY || 0) * shakeSetting;
+  let rot = 0;
   if (shake > 0.15) {
     const angle = rng.angle();
-    const mag = shake * rng.range(0.35, 0.72);
-    const ox = Math.cos(angle) * mag;
-    const oy = Math.sin(angle) * mag;
+    const mag = shake * rng.range(0.38, 0.76);
+    ox += Math.cos(angle) * mag;
+    oy += Math.sin(angle) * mag;
     if (shake > 4) {
-      const rot = rng.range(-1, 1) * Math.min(0.0045, (shake - 4) * 0.00045);
+      rot = rng.range(-1, 1) * Math.min(0.0045, (shake - 4) * 0.00045);
+    }
+  }
+  if (Math.abs(ox) > 0.05 || Math.abs(oy) > 0.05 || rot !== 0) {
+    if (rot !== 0) {
       ctx.translate(width / 2 + ox, height / 2 + oy);
       ctx.rotate(rot);
       ctx.translate(-width / 2, -height / 2);

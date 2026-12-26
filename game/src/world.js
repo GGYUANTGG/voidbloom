@@ -2,19 +2,19 @@
 // spawning, kills and their rewards, experience shards, hearts, collisions
 // and the win/lose edges of a run. Rendering and input live elsewhere.
 
-import { RUN, ARENA, STORAGE_KEY, isBossWave, enemyHpScale, biomeForWave, biomeIndexForWave, xpNextForLevel } from './config.js?v=20261226m';
-import { resonanceThreshold, addResonanceKind, updateResonance, resetResonance } from './resonance.js?v=20261226m';
+import { RUN, ARENA, STORAGE_KEY, isBossWave, enemyHpScale, biomeForWave, biomeIndexForWave, xpNextForLevel } from './config.js?v=20261226n';
+import { resonanceThreshold, addResonanceKind, updateResonance, resetResonance } from './resonance.js?v=20261226n';
 export { isBossWave, enemyHpScale, biomeForWave, biomeIndexForWave };
-import { ParticleField } from './particles.js?v=20261226m';
-import { createPlayer, updatePlayer, damagePlayer, playerMagnet } from './player.js?v=20261226m';
-import { spawnEnemy, spawnBoss, updateEnemies, damageEnemy } from './enemies.js?v=20261226m';
-import { updateWeapons, updateBullets, giveWeapon, COMBAT_FEEL } from './weapons.js?v=20261226m';
-import { rng } from './random.js?v=20261226m';
-import { sound } from './audio.js?v=20261226m';
-import { updateBuild, SCHOOLS, FUSIONS, evolutionStage, EVOLUTION_NAMES, healPlayer } from './builds.js?v=20261226m';
-import { recordRun, CODEX_ENEMIES } from './meta.js?v=20261226m';
-import { createTutorialState, updateTutorial } from './tutorial.js?v=20261226m';
-import { L } from './i18n.js?v=20261226m';
+import { ParticleField } from './particles.js?v=20261226n';
+import { createPlayer, updatePlayer, damagePlayer, playerMagnet } from './player.js?v=20261226n';
+import { spawnEnemy, spawnBoss, updateEnemies, damageEnemy } from './enemies.js?v=20261226n';
+import { updateWeapons, updateBullets, giveWeapon, COMBAT_FEEL } from './weapons.js?v=20261226n';
+import { rng } from './random.js?v=20261226n';
+import { sound } from './audio.js?v=20261226n';
+import { updateBuild, SCHOOLS, FUSIONS, evolutionStage, EVOLUTION_NAMES, healPlayer } from './builds.js?v=20261226n';
+import { recordRun, CODEX_ENEMIES } from './meta.js?v=20261226n';
+import { createTutorialState, updateTutorial } from './tutorial.js?v=20261226n';
+import { L } from './i18n.js?v=20261226n';
 
 const ENEMY_NAMES = Object.fromEntries(CODEX_ENEMIES.map(([id, name]) => [id, name]));
 const BOSS_NAMES = {
@@ -93,7 +93,10 @@ export function createWorld(width, height) {
     time: 0,
     runTime: 0,
     shake: 0,
+    recoilCamX: 0,
+    recoilCamY: 0,
     hitStop: 0,
+    killHitStopCd: 0,
     banner: null,
     banners: [],
     hurtArcs: [],
@@ -139,7 +142,7 @@ export function createWorld(width, height) {
       }
     },
 
-    killEnemy(enemy, hitAngle = 0) {
+    killEnemy(enemy, hitAngle = 0, opts = null) {
       if (enemy.hp > 0) return;
       const index = this.enemies.indexOf(enemy);
       if (index === -1) return;
@@ -302,8 +305,16 @@ export function createWorld(width, height) {
         sound.explode();
         this.shake = Math.min(COMBAT_FEEL.shakeCap, (this.shake || 0) + COMBAT_FEEL.shakeBruteKill * 0.7);
         this.hitStop = Math.max(this.hitStop || 0, COMBAT_FEEL.hitStopElite);
-      } else if ((this.shake || 0) < COMBAT_FEEL.shakeKillCap) {
-        this.shake = Math.min(COMBAT_FEEL.shakeKillCap, (this.shake || 0) + COMBAT_FEEL.shakeKill);
+      } else {
+        if ((this.shake || 0) < COMBAT_FEEL.shakeKillCap) {
+          this.shake = Math.min(COMBAT_FEEL.shakeKillCap, (this.shake || 0) + COMBAT_FEEL.shakeKill);
+        }
+        // Cooldown-gated 1-frame micro-hitstop on normal/crit kills: adds crisp
+        // termination weight without ever stuttering during rapid multi-kills.
+        if ((this.killHitStopCd || 0) <= 0 && (this.hitStop || 0) <= 0) {
+          this.hitStop = opts?.crit ? COMBAT_FEEL.hitStopCritKill : COMBAT_FEEL.hitStopKill;
+          this.killHitStopCd = COMBAT_FEEL.hitStopKillCooldown;
+        }
       }
       let remaining = enemy.xp;
       while (remaining > 0) {
@@ -565,7 +576,10 @@ export function clearTransientCombatState(world) {
   world.justFired = false;
   world.justFiredCount = 0;
   world.hitStop = 0;
+  world.killHitStopCd = 0;
   world.shake = 0;
+  world.recoilCamX = 0;
+  world.recoilCamY = 0;
   world.particles?.clear?.();
 }
 
@@ -748,6 +762,20 @@ export function updateWorld(world, input, dt) {
   if (world.hitStop > 0) {
     world.hitStop -= dt;
     dt *= 0.12;
+  }
+  // Decay previous frame's shake and directional screen kick BEFORE this
+  // tick's weapons/hits apply new impulses, so shot/hit kicks render at full
+  // peak on the event frame instead of decaying away before first draw.
+  world.shake = Math.max(0, (world.shake || 0) - dt * 22);
+  if (world.recoilCamX || world.recoilCamY) {
+    const kickDecay = Math.exp(-realDt * 22);
+    world.recoilCamX *= kickDecay;
+    world.recoilCamY *= kickDecay;
+    if (Math.abs(world.recoilCamX) < 0.05) world.recoilCamX = 0;
+    if (Math.abs(world.recoilCamY) < 0.05) world.recoilCamY = 0;
+  }
+  if (world.killHitStopCd > 0) {
+    world.killHitStopCd = Math.max(0, world.killHitStopCd - realDt);
   }
   world.time += dt;
   world.runTime += dt;
@@ -957,7 +985,6 @@ export function updateWorld(world, input, dt) {
       if (world.hurtArcs[i].life <= 0) world.hurtArcs.splice(i, 1);
     }
   }
-  world.shake = Math.max(0, world.shake - dt * 30);
   if (world.comboTimer > 0) {
     world.comboTimer -= dt;
     if (world.comboTimer <= 0) world.combo = 0; // resonance window is decoupled

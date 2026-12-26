@@ -3,10 +3,10 @@
 // and counter-rotate on their own pivots, jellyfish tentacles are smooth tapered
 // verlet splines tucked under a feathered bell, armor plates hinge and breathe.
 // Whole-image translation/rotation only places the rig; it is not the motion.
-import { sprite, spriteWhite } from './painted.js?v=20261226m';
-import { getSettings } from './settings.js?v=20261226m';
-import { evolutionStage, dominantSchool, SCHOOLS } from './builds.js?v=20261226m';
-import { MASS_TIER } from './config.js?v=20261226m';
+import { sprite, spriteWhite } from './painted.js?v=20261226n';
+import { getSettings } from './settings.js?v=20261226n';
+import { evolutionStage, dominantSchool, SCHOOLS } from './builds.js?v=20261226n';
+import { MASS_TIER } from './config.js?v=20261226n';
 export { MASS_TIER };
 
 const TAU = Math.PI * 2;
@@ -1351,45 +1351,53 @@ export function drawRiggedPlayer(ctx, world, p, dt, opts = {}) {
   }
   const fireHold = rig.fireHold;
 
-  // Asymmetric recoil (fast-out ~45ms, slow-return ~280ms) on shot.
+  // Asymmetric recoil (fast-out ~55ms, crisp return ~220ms) on shot.
+  // Drives body kickback, petal snap-flare, emitter punch, core squeeze, and
+  // shard shock independently of the slow organic openSpring (k=20).
   if (opts.fired) {
-    rig.recoilSnap = 0.048;
-    rig.recoilGain = Math.min(1.3, 0.85 + 0.15 * (opts.firedCount || 1));
+    rig.recoilSnap = 0.055;
+    rig.recoilGain = Math.min(1.45, 1.0 + 0.16 * (opts.firedCount || 1));
     rig.recoilDirX = Math.cos(aim);
     rig.recoilDirY = Math.sin(aim);
-    rig.corePulse.kick(-2.4);
-    openSpring.kick(1.4);
-    // Kick closest 3 petals around aim angle asymmetrically. Petal i's world
+    rig.corePulse.kick(-3.4);
+    openSpring.kick(1.6);
+    // Kick closest 3-4 petals around aim angle asymmetrically. Petal i's world
     // angle is (i/8)*TAU + outerRotBase, and outerRotBase includes rig.phase
     // -- omitting it (the old bug) kicked petals rotated `phase` away from aim.
     for (let i = 0; i < 8; i++) {
       const a = (i / 8) * TAU + rig.t * 0.18 + rig.phase;
       const diff = angDiff(a, aim);
       const d = Math.abs(diff);
-      if (d < 0.95) {
-        const w = Math.cos((d / 0.95) * Math.PI * 0.5);
-        rig.petalRecoil[i].snap = 0.045 * w;
+      if (d < 1.15) {
+        const w = Math.cos((d / 1.15) * Math.PI * 0.5);
+        rig.petalRecoil[i].snap = 0.052 * (0.45 + 0.55 * w);
         rig.petalRecoil[i].dir = diff >= 0 ? 1 : -1; // splay away from aim axis
       }
     }
-    // Brief radial shock kick to floating shards.
-    for (const s of rig.shards) s.radius.kick(1.9);
+    // Brief radial + directional shock kick to floating shards.
+    for (const s of rig.shards) {
+      s.radius.kick(2.9);
+      if (s.inited) {
+        s.wx.kick(-rig.recoilDirX * size * 2.2);
+        s.wy.kick(-rig.recoilDirY * size * 2.2);
+      }
+    }
   }
   if (dt > 0) {
     if (rig.recoilSnap > 0) {
       rig.recoilSnap = Math.max(0, rig.recoilSnap - dt);
-      rig.recoilVal = lerp(rig.recoilVal, rig.recoilGain || 1.0, 1 - Math.exp(-dt * 58));
+      rig.recoilVal = lerp(rig.recoilVal, rig.recoilGain || 1.15, 1 - Math.exp(-dt * 78));
     } else {
-      rig.recoilVal *= Math.exp(-dt * 6.8);
+      rig.recoilVal *= Math.exp(-dt * 7.8);
       if (rig.recoilVal < 0.002) rig.recoilVal = 0;
     }
     for (let i = 0; i < 8; i++) {
       const pr = rig.petalRecoil[i];
       if (pr.snap > 0) {
         pr.snap = Math.max(0, pr.snap - dt);
-        pr.val = lerp(pr.val, 1.0, 1 - Math.exp(-dt * 55));
+        pr.val = lerp(pr.val, 1.0, 1 - Math.exp(-dt * 75));
       } else {
-        pr.val *= Math.exp(-dt * 6.2);
+        pr.val *= Math.exp(-dt * 7.5);
       }
     }
   }
@@ -1401,12 +1409,12 @@ export function drawRiggedPlayer(ctx, world, p, dt, opts = {}) {
   for (let i = 0; i < rig.shards.length; i++) {
     const s = rig.shards[i];
     if (dt > 0) s.angle += dt * s.speed * (dashing ? 1.15 : 1);
-    const r = Math.min(s.radius.step(dashing ? 0.60 : 1.0, dt), dashing ? 0.68 : 1.18) * size * s.rMul;
+    const r = Math.min(s.radius.step(dashing ? 0.60 : 1.0, dt), dashing ? 0.68 : 1.28) * size * s.rMul;
     const localX = Math.cos(s.angle) * r;
     const localY = Math.sin(s.angle) * r * s.ecc;
     const ct = Math.cos(s.tilt), st = Math.sin(s.tilt);
-    const targetX = p.x + localX * ct - localY * st - rig.recoilDirX * rig.recoilVal * size * 0.06;
-    const targetY = p.y + localX * st + localY * ct - rig.recoilDirY * rig.recoilVal * size * 0.06;
+    const targetX = p.x + localX * ct - localY * st - rig.recoilDirX * rig.recoilVal * size * 0.11;
+    const targetY = p.y + localX * st + localY * ct - rig.recoilDirY * rig.recoilVal * size * 0.11;
     if (!s.inited || Math.hypot(targetX - s.wx.x, targetY - s.wy.x) > size * 3.5) {
       s.wx.x = targetX; s.wx.v = 0;
       s.wy.x = targetY; s.wy.v = 0;
@@ -1434,9 +1442,9 @@ export function drawRiggedPlayer(ctx, world, p, dt, opts = {}) {
   // Asymmetric recoil kickback along -aim + brief aim-axis compression.
   if (rig.recoilVal > 0.002) {
     const rv = rig.recoilVal;
-    ctx.translate(-rig.recoilDirX * rv * size * 0.15, -rig.recoilDirY * rv * size * 0.15);
+    ctx.translate(-rig.recoilDirX * rv * size * 0.21, -rig.recoilDirY * rv * size * 0.21);
     ctx.rotate(aim);
-    ctx.scale(1 - rv * 0.14, 1 + rv * 0.10);
+    ctx.scale(1 - rv * 0.20, 1 + rv * 0.14);
     ctx.rotate(-aim);
   }
 
@@ -1472,14 +1480,17 @@ export function drawRiggedPlayer(ctx, world, p, dt, opts = {}) {
       + micro(rig, i) * 0.012;
     const rv = rig.petalRecoil[i].val;
     // Sustained fire: aim-side petals flare open, opposite petals tuck in.
+    // On shot: front petals snap back + splay wide while flank/rear petals
+    // briefly flare outward (fast recoil kick independent of slow openSpring).
     const aimResp = petalAimResponse(angDiff(a + outerRotBase, aim));
-    const push = (open - 0.46) * size * 0.12 - rv * size * 0.095
-      + fireHold * size * (aimResp.flare * 0.055 - aimResp.tuck * 0.042);
+    const push = (open - 0.46) * size * 0.12 - rv * size * 0.135
+      + rig.recoilVal * size * 0.055 * (1 - aimResp.flare)
+      + fireHold * size * (aimResp.flare * 0.062 - aimResp.tuck * 0.046);
     ctx.save();
     ctx.translate(lagX * 0.78 + hl.outerX, lagY * 0.78 + hl.outerY);
     sector(ctx, img, size, a - TAU / 16 - 0.035, a + TAU / 16 + 0.035, 0.48, 1.03,
-      outerRotBase + wave + rig.petalRecoil[i].dir * rv * 0.09
-      + fireHold * aimResp.splay * 0.11, push);
+      outerRotBase + wave + rig.petalRecoil[i].dir * rv * 0.16
+      + fireHold * aimResp.splay * 0.12, push);
     ctx.restore();
     if (opts.skeleton) {
       const pa = a + outerRotBase;
@@ -1508,8 +1519,8 @@ export function drawRiggedPlayer(ctx, world, p, dt, opts = {}) {
     // Inner ring echoes the aim response at smaller amplitude, on its own
     // counter-rotating angles, so the flare reads through both layers.
     const aimResp = petalAimResponse(angDiff(a + innerRotBase, aim));
-    const push = (open - 0.46) * size * 0.055 + innerBreathe - rig.recoilVal * size * 0.04
-      + fireHold * size * (aimResp.flare * 0.032 - aimResp.tuck * 0.026);
+    const push = (open - 0.46) * size * 0.055 + innerBreathe - rig.recoilVal * size * 0.065
+      + fireHold * size * (aimResp.flare * 0.036 - aimResp.tuck * 0.028);
     ctx.save();
     ctx.translate(lagX * 0.44 + hl.innerX, lagY * 0.44 + hl.innerY);
     applyHitLayerScale(ctx, rig, HIT_LAYER_DELAY.inner);
@@ -1523,7 +1534,7 @@ export function drawRiggedPlayer(ctx, world, p, dt, opts = {}) {
   }
 
   // Compact circular-clipped energy core (doesn't cover inner petals; pulses + mechanical aperture + 0.08s delayed hit shift).
-  const coreScale = Math.max(rig.corePulse.x * (1 - rig.recoilVal * 0.14), dashing ? 1.14 : 0.98);
+  const coreScale = Math.max(rig.corePulse.x * (1 - rig.recoilVal * 0.18), dashing ? 1.14 : 0.94);
   // Same-tone filled disc under the core crop so the center can never read
   // as a black hole when shards/petals contract during a dash.
   ctx.save();
@@ -1537,7 +1548,7 @@ export function drawRiggedPlayer(ctx, world, p, dt, opts = {}) {
   ctx.save();
   ctx.translate(lagX * 0.58 + hl.outerX, lagY * 0.58 + hl.outerY);
   ctx.rotate(aim);
-  const emitterPush = (opts.firing ? size * 0.035 : 0) - rig.recoilVal * size * 0.085;
+  const emitterPush = (opts.firing ? size * 0.045 : 0) - rig.recoilVal * size * 0.14;
   sector(ctx, img, size * 1.02, -0.28, 0.28, 0.54, 1.02, 0, emitterPush);
   ctx.restore();
 

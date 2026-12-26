@@ -3,11 +3,11 @@
 // bullet flight, bullet trails, directional hit sparks, crit feedback,
 // build ability hooks, and Prism enemy bullet reflection live here.
 
-import { rng } from './random.js?v=20261226m';
-import { damageEnemy } from './enemies.js?v=20261226m';
-import { sound } from './audio.js?v=20261226m';
-import { playerDamageMult, addCoreHeat, onHitEnemy } from './builds.js?v=20261226m';
-import { getSettings } from './settings.js?v=20261226m';
+import { rng } from './random.js?v=20261226n';
+import { damageEnemy } from './enemies.js?v=20261226n';
+import { sound } from './audio.js?v=20261226n';
+import { playerDamageMult, addCoreHeat, onHitEnemy } from './builds.js?v=20261226n';
+import { getSettings } from './settings.js?v=20261226n';
 
 export const WEAPONS = {
   pulse: { name: 'Pulse Blaster', color: '#fde68a', maxLevel: 5 },
@@ -19,32 +19,58 @@ export const WEAPONS = {
 // Combat-feel tuning constants (frame-rate independent).
 export const COMBAT_FEEL = {
   shakeCap: 14,
-  shakePulseShot: 0.65,
-  shakePulseShotCap: 2.2,
+  shakePulseShot: 0.5,
+  shakePulseShotCap: 1.8,
   shakeNovaLaunch: 1.1,
   shakeNovaLaunchCap: 3.4,
-  shakeHit: 0.85,
-  shakeHitCap: 4.0,
-  shakeCrit: 2.8,
-  shakeCritCap: 8.5,
-  shakeKill: 2.1,
-  shakeKillCap: 7.5,
+  shakeHit: 1.5,
+  shakeHitCap: 4.8,
+  shakeCrit: 3.6,
+  shakeCritCap: 9.5,
+  shakeKill: 3.0,
+  shakeKillCap: 8.2,
   shakeBruteKill: 6.5,
   shakeBossKill: 12.0,
-  hitStopBrute: 0.038, // 38ms (within 30-50ms target)
-  hitStopBoss: 0.048,  // 48ms (within 30-50ms target)
-  hitStopElite: 0.028, // elite kill micro-stop
-  hitStopCritKill: 0.016,
-  muzzleFlashDuration: 0.085,
-  pulseTrailMax: 8,
-  novaTrailMax: 12,
-  trailSampleStep: 0.011,
+  recoilKickPulse: 2.8,
+  recoilKickPulsePerLevel: 0.25,
+  recoilKickNova: 3.4,
+  recoilKickHit: 1.4,
+  recoilKickCrit: 3.0,
+  recoilKickCap: 6.5,
+  hitStopKill: 0.015,        // 15ms (~1 frame) micro-thump on normal kill (cooldown-gated)
+  hitStopCritKill: 0.022,    // 22ms on crit kill (cooldown-gated)
+  hitStopKillCooldown: 0.22, // min gap between normal/crit kill micro-stops to prevent stutter
+  hitStopBrute: 0.038,       // 38ms (within 30-50ms target)
+  hitStopBoss: 0.048,        // 48ms (within 30-50ms target)
+  hitStopElite: 0.028,       // elite kill micro-stop
+  muzzleFlashDuration: 0.12,
+  pulseSpeed: 720,
+  pulseRadius: 6,
+  pulseLife: 0.88,           // keeps max range (~634px) aligned with old 640*0.95 (~608px)
+  pulseKnockback: 170,
+  pulseTrailMax: 13,
+  novaTrailMax: 15,
+  trailSampleStep: 0.01,
 };
 
 function addShake(world, amount, softCap = COMBAT_FEEL.shakeCap) {
   const cap = Math.min(COMBAT_FEEL.shakeCap, softCap);
-  if (world.shake < cap) {
-    world.shake = Math.min(cap, world.shake + amount);
+  if ((world.shake || 0) < cap) {
+    world.shake = Math.min(cap, (world.shake || 0) + amount);
+  }
+}
+
+export function addScreenKick(world, dx, dy, maxMag = COMBAT_FEEL.recoilKickCap) {
+  const nx = (world.recoilCamX || 0) + dx;
+  const ny = (world.recoilCamY || 0) + dy;
+  const mag = Math.hypot(nx, ny);
+  if (mag > maxMag && mag > 0) {
+    const s = maxMag / mag;
+    world.recoilCamX = nx * s;
+    world.recoilCamY = ny * s;
+  } else {
+    world.recoilCamX = nx;
+    world.recoilCamY = ny;
   }
 }
 
@@ -63,6 +89,8 @@ function addCombatFloater(world, x, y, amount, color, crit) {
 }
 
 function emitHitFeedback(world, x, y, angle, enemy, crit, color, accent = '#7dd3fc') {
+  const kickMag = crit ? COMBAT_FEEL.recoilKickCrit : COMBAT_FEEL.recoilKickHit;
+  addScreenKick(world, Math.cos(angle) * kickMag, Math.sin(angle) * kickMag, COMBAT_FEEL.recoilKickCap);
   if (crit) {
     enemy.flash = Math.max(enemy.flash || 0, 1.35);
     addShake(world, COMBAT_FEEL.shakeCrit, COMBAT_FEEL.shakeCritCap);
@@ -138,7 +166,7 @@ export function updateWeapons(world, input, dt) {
         const tipX = player.x + Math.cos(player.aimAngle) * 34;
         const tipY = player.y + Math.sin(player.aimAngle) * 34;
         const speedMul = (has('bent_trajectory') ? 0.92 : 1) * (has('molten_rounds') ? 0.95 : 1);
-        const bulletSpeed = 640 * speedMul;
+        const bulletSpeed = COMBAT_FEEL.pulseSpeed * speedMul;
         const baseHoming = has('bent_trajectory') ? 2.2 : 0;
         const baseDamage = (11 + weapon.level * 3) * playerDamageMult(player, world, null, { ranged: true });
         for (let i = 0; i < shots; i++) {
@@ -148,8 +176,8 @@ export function updateWeapons(world, input, dt) {
             x: tipX,
             y: tipY,
             vx: Math.cos(angle) * bulletSpeed, vy: Math.sin(angle) * bulletSpeed,
-            radius: 5, damage: baseDamage,
-            pierce: weapon.level >= 4 ? 1 : 0, life: 0.95, homing: baseHoming, sprite: 'bullet',
+            radius: COMBAT_FEEL.pulseRadius, damage: baseDamage,
+            pierce: weapon.level >= 4 ? 1 : 0, life: COMBAT_FEEL.pulseLife, homing: baseHoming, sprite: 'bullet',
             trail: [{ x: tipX, y: tipY }],
             trailTimer: 0,
             trailMax: COMBAT_FEEL.pulseTrailMax,
@@ -159,15 +187,27 @@ export function updateWeapons(world, input, dt) {
         world.justFired = true;
         world.justFiredCount = (world.justFiredCount || 0) + shots;
         if (world.stats) world.stats.shotsFired += shots;
-        world.muzzleFlash = {
-          life: COMBAT_FEEL.muzzleFlashDuration,
-          maxLife: COMBAT_FEEL.muzzleFlashDuration,
-          angle: player.aimAngle,
-          level: weapon.level,
-          shots,
-        };
+        const mf = world.muzzleFlash;
+        if (mf) {
+          mf.life = COMBAT_FEEL.muzzleFlashDuration;
+          mf.maxLife = COMBAT_FEEL.muzzleFlashDuration;
+          mf.angle = player.aimAngle;
+          mf.level = weapon.level;
+          mf.shots = shots;
+        } else {
+          world.muzzleFlash = {
+            life: COMBAT_FEEL.muzzleFlashDuration,
+            maxLife: COMBAT_FEEL.muzzleFlashDuration,
+            angle: player.aimAngle,
+            level: weapon.level,
+            shots,
+          };
+        }
         world.petalCharge = 1.0;
-        addShake(world, COMBAT_FEEL.shakePulseShot + weapon.level * 0.08, COMBAT_FEEL.shakePulseShotCap);
+        // Directional recoil screen kick opposite aim (crisp punch without random jitter nausea).
+        const kick = COMBAT_FEEL.recoilKickPulse + (weapon.level - 1) * COMBAT_FEEL.recoilKickPulsePerLevel;
+        addScreenKick(world, -Math.cos(player.aimAngle) * kick, -Math.sin(player.aimAngle) * kick, 6.0);
+        addShake(world, COMBAT_FEEL.shakePulseShot, COMBAT_FEEL.shakePulseShotCap);
         if (!world.fxOff && world.particles && typeof world.particles.muzzleBurst === 'function') {
           world.particles.muzzleBurst(tipX, tipY, player.aimAngle, { level: weapon.level, color: '#fde68a' });
         }
@@ -194,6 +234,12 @@ export function updateWeapons(world, input, dt) {
             });
           }
           addCoreHeat(world, 10);
+          addScreenKick(
+            world,
+            -Math.cos(player.aimAngle) * COMBAT_FEEL.recoilKickNova,
+            -Math.sin(player.aimAngle) * COMBAT_FEEL.recoilKickNova,
+            COMBAT_FEEL.recoilKickCap,
+          );
           addShake(world, COMBAT_FEEL.shakeNovaLaunch, COMBAT_FEEL.shakeNovaLaunchCap);
           sound.missile({ level: weapon.level });
         }
@@ -223,7 +269,7 @@ export function updateWeapons(world, input, dt) {
               molten ? '#fb923c' : '#7dd3fc', '#e0f2fe');
             const killed = damageEnemy(world, enemy, amount, angle, 90);
             onHitEnemy(world, enemy, slashAngle, { crit });
-            if (killed) world.killEnemy(enemy, slashAngle);
+            if (killed) world.killEnemy(enemy, slashAngle, { crit });
             if (typeof sound.blade === 'function') sound.blade({ level: weapon.level, crit });
             else sound.hit();
           }
@@ -251,7 +297,7 @@ export function updateWeapons(world, input, dt) {
             fromY = current.y;
             const killed = damageEnemy(world, current, amount, zapAngle, 40);
             onHitEnemy(world, current, zapAngle, { crit });
-            if (killed) world.killEnemy(current, zapAngle);
+            if (killed) world.killEnemy(current, zapAngle, { crit });
             let next = null;
             let bestDistance = 190;
             for (const enemy of world.enemies) {
@@ -304,9 +350,16 @@ export function updateBullets(world, dt) {
       const moved = !last || Math.hypot(bullet.x - last.x, bullet.y - last.y) >= 4;
       if (bullet.trailTimer >= COMBAT_FEEL.trailSampleStep || moved) {
         bullet.trailTimer = 0;
-        bullet.trail.push({ x: bullet.x, y: bullet.y });
         const maxPts = bullet.trailMax || COMBAT_FEEL.pulseTrailMax;
-        if (bullet.trail.length > maxPts) bullet.trail.shift();
+        if (bullet.trail.length >= maxPts) {
+          // Reuse oldest point object to avoid steady-state GC allocation.
+          const reused = bullet.trail.shift();
+          reused.x = bullet.x;
+          reused.y = bullet.y;
+          bullet.trail.push(reused);
+        } else {
+          bullet.trail.push({ x: bullet.x, y: bullet.y });
+        }
       }
     }
 
@@ -368,9 +421,9 @@ export function updateBullets(world, dt) {
           isNova ? '#e879f9' : '#fde68a',
           isNova ? '#a5f3fc' : '#fffbeb',
         );
-        const killed = damageEnemy(world, enemy, amount, angle, 150);
+        const killed = damageEnemy(world, enemy, amount, angle, COMBAT_FEEL.pulseKnockback);
         onHitEnemy(world, enemy, angle, { crit, isBullet: true });
-        if (killed) world.killEnemy(enemy, angle);
+        if (killed) world.killEnemy(enemy, angle, { crit });
         (bullet.hit ??= new Set()).add(enemy);
         sound.hit({ crit, weapon: isNova ? 'nova' : 'pulse' });
         if (bullet.pierce > 0) bullet.pierce -= 1;

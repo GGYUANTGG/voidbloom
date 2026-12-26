@@ -7,14 +7,14 @@
 // violet-magenta-organic with one accent hue per kind. Backgrounds stay
 // darker and less saturated than anything that can hurt you.
 
-import { sprite, spriteWhite } from './painted.js?v=20261226m';
+import { sprite, spriteWhite } from './painted.js?v=20261226n';
 import {
   drawRiggedPlayer, drawRiggedDrifter, drawRiggedDarter, drawRiggedSpitter,
   drawRiggedWeaver, drawRiggedBrute, drawRiggedBoss,
   drawRiggedRooter, drawRiggedPrism, drawRiggedSiphon, drawRiggedSplitter,
   drawRiggedShieldbearer, drawRiggedHealer, drawRiggedSniper,
-} from './rigged.js?v=20261226m';
-import { getSettings } from './settings.js?v=20261226m';
+} from './rigged.js?v=20261226n';
+import { getSettings } from './settings.js?v=20261226n';
 
 let cachedFrameTime = -1;
 let cachedFrameDt = 1 / 60;
@@ -152,14 +152,61 @@ const SPRITE_FRAME = {
   sniper: { scale: 2.8, base: -Math.PI / 2 },
 };
 
+// Pre-rendered radial glow sprites: drawBolt and drawPetalMuzzleFx run per
+// frame, so gradients are baked once and blitted scaled instead of allocated
+// per shot or per frame.
+const glowSprites = new Map();
+function glowSprite(key, stops) {
+  let c = glowSprites.get(key);
+  if (c) return c;
+  c = document.createElement('canvas');
+  c.width = c.height = 64;
+  const g = c.getContext('2d');
+  const grad = g.createRadialGradient(32, 32, 0, 32, 32, 32);
+  for (const [o, col] of stops) grad.addColorStop(o, col);
+  g.fillStyle = grad;
+  g.fillRect(0, 0, 64, 64);
+  if (key === 'orb') {
+    // Bake the old per-bullet circular clip into the sprite: blitted at
+    // (-0.2r,-0.2r) with radius 1.25r, the clip circle (centre 0, radius r)
+    // maps to sprite centre (37.12,37.12) radius 25.6. Same pixels, no clip.
+    g.globalCompositeOperation = 'destination-in';
+    g.beginPath();
+    g.arc(37.12, 37.12, 25.6, 0, Math.PI * 2);
+    g.fill();
+  }
+  glowSprites.set(key, c);
+  return c;
+}
+function blitGlow(ctx, key, stops, x, y, radius, alpha = 1) {
+  if (alpha !== 1) ctx.globalAlpha = alpha;
+  ctx.drawImage(glowSprite(key, stops), x - radius, y - radius, radius * 2, radius * 2);
+  if (alpha !== 1) ctx.globalAlpha = 1;
+}
+
+const MUZZLE_CHARGE_STOPS = [
+  [0, 'rgba(255,253,235,0.92)'],
+  [0.38, 'rgba(253,230,138,0.62)'],
+  [0.72, 'rgba(103,232,249,0.36)'],
+  [1, 'rgba(103,232,249,0)'],
+];
+const MUZZLE_BLOOM_STOPS = [
+  [0, 'rgba(255,255,255,1)'],
+  [0.32, 'rgba(253,224,71,0.86)'],
+  [0.68, 'rgba(103,232,249,0.38)'],
+  [1, 'rgba(251,191,36,0)'],
+];
+
 // Petal-tip energy charge glow + crisp directional muzzle flash.
 function drawPetalMuzzleFx(ctx, world, p, tipDist) {
-  if (world.fxOff || getSettings().flash <= 0 || world.state !== 'playing') return;
+  const flashSetting = getSettings().flash;
+  if (world.fxOff || flashSetting <= 0 || world.state !== 'playing') return;
   const charge = world.petalCharge || 0;
   const flash = world.muzzleFlash;
   const hasFlash = Boolean(flash && flash.life > 0);
   if (charge <= 0.04 && !hasFlash) return;
 
+  const intensity = Math.min(1.5, flashSetting);
   const t = world.time || 0;
   const aim = hasFlash ? flash.angle : p.aimAngle;
   const tipX = p.x + Math.cos(aim) * tipDist;
@@ -173,21 +220,13 @@ function drawPetalMuzzleFx(ctx, world, p, tipDist) {
   // Energy charge glow gathering at the petal tip while firing/cycling.
   if (charge > 0.04) {
     const pulse = 0.88 + Math.sin(t * 26) * 0.12;
-    const r = (9 + charge * 11) * pulse;
-    const grad = ctx.createRadialGradient(0, 0, 0, 0, 0, r);
-    grad.addColorStop(0, `rgba(255,253,235,${(charge * 0.85).toFixed(3)})`);
-    grad.addColorStop(0.38, `rgba(253,230,138,${(charge * 0.58).toFixed(3)})`);
-    grad.addColorStop(0.72, `rgba(103,232,249,${(charge * 0.34).toFixed(3)})`);
-    grad.addColorStop(1, 'rgba(103,232,249,0)');
-    ctx.fillStyle = grad;
-    ctx.beginPath();
-    ctx.arc(0, 0, r, 0, TAU);
-    ctx.fill();
+    const r = (10 + charge * 12) * pulse;
+    blitGlow(ctx, 'muzzleCharge', MUZZLE_CHARGE_STOPS, 0, 0, r, Math.min(1, charge * intensity));
 
     // Subtle converging energy arcs around tip when charge is strong.
     if (charge > 0.3) {
-      ctx.strokeStyle = `rgba(165,243,252,${((charge - 0.25) * 0.65).toFixed(3)})`;
-      ctx.lineWidth = 1.2;
+      ctx.strokeStyle = `rgba(165,243,252,${Math.min(1, (charge - 0.25) * 0.72 * intensity).toFixed(3)})`;
+      ctx.lineWidth = 1.3;
       const arcR = 6 + (1 - charge) * 7;
       for (const side of [-1, 1]) {
         ctx.beginPath();
@@ -199,47 +238,52 @@ function drawPetalMuzzleFx(ctx, world, p, tipDist) {
 
   // Muzzle flash burst on pulse shot.
   if (hasFlash) {
-    const frac = Math.max(0, Math.min(1, flash.life / (flash.maxLife || 0.085)));
-    const ease = Math.pow(frac, 0.65);
-    const scale = (0.9 + (flash.level || 1) * 0.08) * (0.45 + 0.75 * ease);
+    const frac = Math.max(0, Math.min(1, flash.life / (flash.maxLife || 0.12)));
+    const ease = Math.pow(frac, 0.58);
+    const shotsBoost = 1 + Math.max(0, (flash.shots || 1) - 1) * 0.10;
+    const scale = (1.02 + (flash.level || 1) * 0.09) * shotsBoost * (0.48 + 0.76 * ease);
+    const alpha = Math.min(1, ease * intensity);
 
-    // Warm outer bloom
-    const bloomR = 26 * scale;
-    const bloom = ctx.createRadialGradient(4, 0, 0, 4, 0, bloomR);
-    bloom.addColorStop(0, `rgba(255,255,255,${(0.95 * ease).toFixed(3)})`);
-    bloom.addColorStop(0.32, `rgba(253,224,71,${(0.78 * ease).toFixed(3)})`);
-    bloom.addColorStop(0.68, `rgba(103,232,249,${(0.32 * ease).toFixed(3)})`);
-    bloom.addColorStop(1, 'rgba(251,191,36,0)');
-    ctx.fillStyle = bloom;
-    ctx.beginPath();
-    ctx.arc(4, 0, bloomR, 0, TAU);
-    ctx.fill();
+    // Warm outer bloom (cached sprite, zero per-frame gradient allocation).
+    blitGlow(ctx, 'muzzleBloom', MUZZLE_BLOOM_STOPS, 6, 0, 42 * scale, alpha);
 
-    // Directional forward energy lance + cross flare
-    const fLen = 30 * scale;
-    const sideW = 14 * scale;
-    const waist = 3.2 * scale;
-    ctx.globalAlpha = ease;
+    // Crisp expanding muzzle shock ring during initial blast.
+    if (frac > 0.35) {
+      const ringProg = (1 - frac) / 0.65;
+      const ringR = (7 + ringProg * 20) * scale;
+      ctx.globalAlpha = alpha * (1 - ringProg) * 0.85;
+      ctx.strokeStyle = '#fef08a';
+      ctx.lineWidth = Math.max(1.2, 3.0 * (1 - ringProg));
+      ctx.beginPath();
+      ctx.arc(4, 0, ringR, 0, TAU);
+      ctx.stroke();
+    }
+
+    // Directional forward energy lance + wide cross flare.
+    const fLen = 48 * scale;
+    const sideW = 22 * scale;
+    const waist = 4.6 * scale;
+    ctx.globalAlpha = alpha;
     ctx.fillStyle = '#fef08a';
     ctx.beginPath();
     ctx.moveTo(fLen, 0);
     ctx.lineTo(waist, waist);
     ctx.lineTo(0, sideW);
-    ctx.lineTo(-waist * 0.9, waist * 0.7);
-    ctx.lineTo(-9 * scale, 0);
-    ctx.lineTo(-waist * 0.9, -waist * 0.7);
+    ctx.lineTo(-waist * 0.9, waist * 0.72);
+    ctx.lineTo(-12 * scale, 0);
+    ctx.lineTo(-waist * 0.9, -waist * 0.72);
     ctx.lineTo(0, -sideW);
     ctx.lineTo(waist, -waist);
     ctx.closePath();
     ctx.fill();
 
-    // Hot white inner diamond core
+    // Hot white inner diamond core.
     ctx.fillStyle = '#ffffff';
     ctx.beginPath();
-    ctx.moveTo(fLen * 0.56, 0);
-    ctx.lineTo(0, sideW * 0.36);
-    ctx.lineTo(-4 * scale, 0);
-    ctx.lineTo(0, -sideW * 0.36);
+    ctx.moveTo(fLen * 0.62, 0);
+    ctx.lineTo(0, sideW * 0.42);
+    ctx.lineTo(-5 * scale, 0);
+    ctx.lineTo(0, -sideW * 0.42);
     ctx.closePath();
     ctx.fill();
   }
@@ -273,9 +317,14 @@ export function drawPlayerBody(ctx, world) {
       ctx.stroke();
     }
     ctx.restore();
-    drawRiggedPlayer(ctx, world, p, frameDt(world),
-      { alpha: blink ? (Math.sin(t * Math.PI * 16) > 0 ? 0.45 : 0.85) : 1, // 8Hz i-frame blink firing: world.firing, fired: world.justFired, firedCount: world.justFiredCount || 0,
-        hit: Boolean(p.hitPending), hitAngle: p.hitAngle });
+    drawRiggedPlayer(ctx, world, p, frameDt(world), {
+      alpha: blink ? (Math.sin(t * Math.PI * 16) > 0 ? 0.45 : 0.85) : 1, // 8Hz i-frame blink
+      firing: world.firing,
+      fired: world.justFired,
+      firedCount: world.justFiredCount || 0,
+      hit: Boolean(p.hitPending),
+      hitAngle: p.hitAngle,
+    });
     p.hitPending = false;
     world.justFired = false; world.justFiredCount = 0;
     drawPetalMuzzleFx(ctx, world, p, 34);
@@ -854,11 +903,9 @@ function drawTaperedTrail(ctx, pts, headWidth, outerRgb, innerRgb) {
   if (n < 2) return;
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
-  // Trail history is 8-12 points sampled ~11ms apart, so consecutive
-  // segments are a few px long; stroking every segment twice was 14-22
-  // strokes per bullet. Merge pairs of segments (alpha/width taken at the
-  // segment end) — same taper read, half the strokes.
-  const step = n > 5 ? 2 : 1;
+  // Trail history is 12-15 points sampled ~10ms apart; merge pairs of
+  // segments so longer trails keep stroke count low while reading smooth.
+  const step = n > 6 ? 2 : 1;
   let prev = 0;
   for (let i = step; ; i += step) {
     const j = Math.min(i, n - 1); // always land on the head point
@@ -866,20 +913,20 @@ function drawTaperedTrail(ctx, pts, headWidth, outerRgb, innerRgb) {
     const b = pts[j];
     prev = j;
     const frac = j / (n - 1); // 0 at oldest tail -> 1 at bullet head
-    const alpha = frac * frac;
-    const width = Math.max(0.6, headWidth * frac);
+    const alpha = Math.pow(frac, 1.65);
+    const width = Math.max(0.8, headWidth * frac);
 
     // Outer soft trail sheath
-    ctx.strokeStyle = `rgba(${outerRgb},${(alpha * 0.48).toFixed(3)})`;
-    ctx.lineWidth = width * 2.1;
+    ctx.strokeStyle = `rgba(${outerRgb},${(alpha * 0.64).toFixed(3)})`;
+    ctx.lineWidth = width * 2.3;
     ctx.beginPath();
     ctx.moveTo(a.x, a.y);
     ctx.lineTo(b.x, b.y);
     ctx.stroke();
 
     // Inner bright core ribbon
-    ctx.strokeStyle = `rgba(${innerRgb},${(alpha * 0.88).toFixed(3)})`;
-    ctx.lineWidth = width * 0.85;
+    ctx.strokeStyle = `rgba(${innerRgb},${(alpha * 0.98).toFixed(3)})`;
+    ctx.lineWidth = width * 1.02;
     ctx.beginPath();
     ctx.moveTo(a.x, a.y);
     ctx.lineTo(b.x, b.y);
@@ -894,52 +941,21 @@ function drawTaperedTrail(ctx, pts, headWidth, outerRgb, innerRgb) {
 // - Enemy bullets: distinct magenta ringed orbs with dark separation rim and
 //   pulsing crimson-magenta danger outline, unmistakably readable vs player fire.
 
-// Pre-rendered radial glow sprites: drawBolt runs per bullet per frame, so
-// gradients are baked once and blitted scaled instead of allocated per shot.
-const glowSprites = new Map();
-function glowSprite(key, stops) {
-  let c = glowSprites.get(key);
-  if (c) return c;
-  c = document.createElement('canvas');
-  c.width = c.height = 64;
-  const g = c.getContext('2d');
-  const grad = g.createRadialGradient(32, 32, 0, 32, 32, 32);
-  for (const [o, col] of stops) grad.addColorStop(o, col);
-  g.fillStyle = grad;
-  g.fillRect(0, 0, 64, 64);
-  if (key === 'orb') {
-    // Bake the old per-bullet circular clip into the sprite: blitted at
-    // (-0.2r,-0.2r) with radius 1.25r, the clip circle (centre 0, radius r)
-    // maps to sprite centre (37.12,37.12) radius 25.6. Same pixels, no clip.
-    g.globalCompositeOperation = 'destination-in';
-    g.beginPath();
-    g.arc(37.12, 37.12, 25.6, 0, Math.PI * 2);
-    g.fill();
-  }
-  glowSprites.set(key, c);
-  return c;
-}
-function blitGlow(ctx, key, stops, x, y, radius, alpha = 1) {
-  if (alpha !== 1) ctx.globalAlpha = alpha;
-  ctx.drawImage(glowSprite(key, stops), x - radius, y - radius, radius * 2, radius * 2);
-  if (alpha !== 1) ctx.globalAlpha = 1;
-}
-
 export function drawBolt(ctx, bullet, friendly, time = 0) {
   const angle = Math.atan2(bullet.vy, bullet.vx);
   const r = bullet.radius;
 
   if (friendly) {
     const isNova = (bullet.homing || 0) > 0;
-    const outerRgb = isNova ? '192,132,252' : '245,158,11';
-    const innerRgb = isNova ? '165,243,252' : '254,249,195';
+    const outerRgb = isNova ? '192,132,252' : '251,191,36';
+    const innerRgb = isNova ? '165,243,252' : '255,253,230';
 
     // Build trail points: use sampled history if present, else synthesize straight tail.
     let pts;
     if (bullet.trail && bullet.trail.length >= 2) {
       pts = bullet.trail;
     } else {
-      const tailLen = r * (isNova ? 6.2 : 5.4);
+      const tailLen = r * (isNova ? 7.6 : 7.0);
       const dx = Math.cos(angle);
       const dy = Math.sin(angle);
       pts = [
@@ -951,7 +967,7 @@ export function drawBolt(ctx, bullet, friendly, time = 0) {
     }
 
     ctx.save();
-    drawTaperedTrail(ctx, pts, r * (isNova ? 1.15 : 0.95), outerRgb, innerRgb);
+    drawTaperedTrail(ctx, pts, r * (isNova ? 1.24 : 1.12), outerRgb, innerRgb);
 
     // Core projectile body aligned to travel angle
     ctx.translate(bullet.x, bullet.y);
@@ -959,41 +975,41 @@ export function drawBolt(ctx, bullet, friendly, time = 0) {
 
     if (isNova) {
       // Homing Nova Missile: crystalline cyan-violet diamond spearhead
-      blitGlow(ctx, 'nova', [[0, 'rgba(224,242,254,0.85)'], [0.45, 'rgba(192,132,252,0.45)'], [1, 'rgba(192,132,252,0)']], 0, 0, r * 2.2);
+      blitGlow(ctx, 'nova', [[0, 'rgba(224,242,254,0.92)'], [0.45, 'rgba(192,132,252,0.54)'], [1, 'rgba(192,132,252,0)']], 0, 0, r * 2.5);
 
       ctx.fillStyle = '#c084fc';
       ctx.beginPath();
-      ctx.moveTo(r * 1.95, 0);
-      ctx.lineTo(-r * 0.35, r * 0.95);
-      ctx.lineTo(-r * 1.15, 0);
-      ctx.lineTo(-r * 0.35, -r * 0.95);
+      ctx.moveTo(r * 2.15, 0);
+      ctx.lineTo(-r * 0.35, r * 1.02);
+      ctx.lineTo(-r * 1.25, 0);
+      ctx.lineTo(-r * 0.35, -r * 1.02);
       ctx.closePath();
       ctx.fill();
 
       ctx.fillStyle = '#f0f9ff';
       ctx.beginPath();
-      ctx.moveTo(r * 1.45, 0);
-      ctx.lineTo(-r * 0.15, r * 0.45);
-      ctx.lineTo(-r * 0.6, 0);
-      ctx.lineTo(-r * 0.15, -r * 0.45);
+      ctx.moveTo(r * 1.6, 0);
+      ctx.lineTo(-r * 0.15, r * 0.5);
+      ctx.lineTo(-r * 0.65, 0);
+      ctx.lineTo(-r * 0.15, -r * 0.5);
       ctx.closePath();
       ctx.fill();
     } else {
       // Pulse Blaster bolt: crisp luminous gold-white lance core
-      blitGlow(ctx, 'pulse', [[0, 'rgba(255,253,235,0.92)'], [0.45, 'rgba(251,191,36,0.48)'], [1, 'rgba(251,191,36,0)']], r * 0.2, 0, r * 2.1);
+      blitGlow(ctx, 'pulse', [[0, 'rgba(255,253,235,0.98)'], [0.45, 'rgba(251,191,36,0.58)'], [1, 'rgba(251,191,36,0)']], r * 0.25, 0, r * 2.55);
 
-      const len = r * 2.2;
+      const len = r * 2.55;
       ctx.fillStyle = '#fbbf24';
       ctx.beginPath();
       ctx.moveTo(len, 0);
-      ctx.quadraticCurveTo(0, r * 0.85, -len * 0.75, 0);
-      ctx.quadraticCurveTo(0, -r * 0.85, len, 0);
+      ctx.quadraticCurveTo(0, r * 0.96, -len * 0.8, 0);
+      ctx.quadraticCurveTo(0, -r * 0.96, len, 0);
       ctx.closePath();
       ctx.fill();
 
       ctx.fillStyle = '#ffffff';
       ctx.beginPath();
-      ctx.ellipse(r * 0.35, 0, r * 0.85, r * 0.36, 0, 0, TAU);
+      ctx.ellipse(r * 0.42, 0, r * 1.15, r * 0.44, 0, 0, TAU);
       ctx.fill();
     }
     ctx.restore();

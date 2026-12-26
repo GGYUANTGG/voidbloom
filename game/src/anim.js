@@ -6,12 +6,12 @@ import {
   drawRiggedPlayer, drawRiggedDrifter, drawRiggedDarter,
   drawRiggedSpitter, drawRiggedWeaver, drawRiggedBrute, drawRiggedBoss,
   DARTER_CYCLE, evalDarterAttack, MASS_TIER, lerp, angLerp,
-} from './rigged.js?v=20261226m';
+} from './rigged.js?v=20261226n';
 
 const canvas = document.getElementById('c');
 // Keep the loading overlay until painted sprites arrive (or 10s pass),
 // so reviewers never stare at an unexplained grey rectangle.
-import('./painted.js?v=20261226m').then((m) => {
+import('./painted.js?v=20261226n').then((m) => {
   const t0 = Date.now();
   const poll = setInterval(() => {
     if (m.assetsReady || Date.now() - t0 > 10000) {

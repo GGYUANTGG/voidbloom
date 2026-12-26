@@ -4,7 +4,7 @@
 // Includes per-sound rate limiting, priority-aware voice capping, dynamic density
 // attenuation, and a master DynamicsCompressor limiter so dense combat never clips.
 
-import { getSettings } from './settings.js?v=20261226m';
+import { getSettings } from './settings.js?v=20261226n';
 
 const MUSIC_NOTES = [0, 3, 5, 7, 10, 12, 10, 7, 5, 3];
 const MUSIC_ROOT = 196; // G3
@@ -307,22 +307,20 @@ export class SoundEngine {
     const wave = v === 2 ? 'triangle' : 'square';
     this.tone({
       frequency: base,
-      end: base * 0.33,
+      end: base * 0.31,
       type: wave,
-      duration: 0.065,
-      volume: 0.055,
-      filterFreq: 2400 + lv * 180,
+      duration: 0.068,
+      volume: 0.072,
+      filterFreq: 2550 + lv * 180,
     });
-    if (lv >= 3) {
-      // Subtle punchy sub-harmonic on upgraded Pulse Blaster
-      this.tone({
-        frequency: base * 0.5,
-        end: base * 0.22,
-        type: 'triangle',
-        duration: 0.055,
-        volume: 0.035,
-      });
-    }
+    // Crisp low-mid recoil thump on every shot (richer as Pulse levels up).
+    this.tone({
+      frequency: base * (lv >= 3 ? 0.48 : 0.44),
+      end: base * 0.19,
+      type: 'triangle',
+      duration: lv >= 3 ? 0.06 : 0.048,
+      volume: lv >= 3 ? 0.052 : 0.038,
+    });
   }
 
   missile(opts = {}) {
@@ -382,14 +380,14 @@ export class SoundEngine {
     const base = jitter(crit ? 290 : weapon === 'nova' ? 185 : 215, 0.09);
     this.tone({
       frequency: base,
-      end: base * 0.44,
+      end: base * 0.42,
       type: crit ? 'sawtooth' : 'triangle',
-      duration: crit ? 0.075 : 0.05,
-      volume: crit ? 0.078 : 0.052,
-      filterFreq: crit ? 2200 : 1400,
+      duration: crit ? 0.08 : 0.055,
+      volume: crit ? 0.092 : 0.068,
+      filterFreq: crit ? 2350 : 1550,
     });
     if (crit) {
-      this.tone({ frequency: jitter(1360, 0.07), end: 1780, type: 'sine', duration: 0.07, volume: 0.05 });
+      this.tone({ frequency: jitter(1360, 0.07), end: 1780, type: 'sine', duration: 0.075, volume: 0.062 });
     }
   }
 

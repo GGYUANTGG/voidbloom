@@ -3,9 +3,9 @@
 // blooms. Particles are plain data in one array, recycled in place, and drawn
 // with cheap vector primitives or pre-rendered glow sprites.
 
-import { rng } from './random.js?v=20261226m';
-import { sprites } from './sprites.js?v=20261226m';
-import { getSettings } from './settings.js?v=20261226m';
+import { rng } from './random.js?v=20261226n';
+import { sprites } from './sprites.js?v=20261226n';
+import { getSettings } from './settings.js?v=20261226n';
 
 const MAX_PARTICLES = 900;
 const TAU = Math.PI * 2;
@@ -79,26 +79,28 @@ export class ParticleField {
     });
   }
 
-  // Tight forward spark spray at petal tip on pulse fire.
+  // Crisp forward spark spray at petal tip on pulse fire.
   muzzleBurst(x, y, angle, { level = 1, color = '#fde68a' } = {}) {
     const scale = getSettings().particles;
     if (scale <= 0) return;
-    const count = Math.max(1, Math.round((3 + Math.min(3, Math.floor(level / 2))) * scale));
+    const count = Math.max(1, Math.round((6 + Math.min(4, level)) * scale));
     for (let i = 0; i < count; i++) {
-      const a = angle + rng.range(-0.34, 0.34);
-      const speed = rng.range(180, 340);
+      // First 2 sparks stay tight and fast along barrel jet; rest fan wider.
+      const tight = i < 2;
+      const a = angle + rng.range(tight ? -0.14 : -0.44, tight ? 0.14 : 0.44);
+      const speed = rng.range(tight ? 320 : 210, tight ? 480 : 410);
       this.spawn({
-        x: x + Math.cos(a) * rng.range(0, 4),
-        y: y + Math.sin(a) * rng.range(0, 4),
+        x: x + Math.cos(a) * rng.range(0, 5),
+        y: y + Math.sin(a) * rng.range(0, 5),
         vx: Math.cos(a) * speed,
         vy: Math.sin(a) * speed,
-        life: rng.range(0.08, 0.16),
-        size: rng.range(6, 11),
-        length: rng.range(10, 18),
-        width: rng.range(1.6, 2.5),
-        drag: 8.5,
+        life: rng.range(0.09, 0.19),
+        size: rng.range(7, 13),
+        length: rng.range(14, 24),
+        width: rng.range(2.0, 3.1),
+        drag: 8.2,
         kind: 'spark',
-        color,
+        color: i % 4 === 3 ? '#7dd3fc' : color,
         coreColor: '#ffffff',
         additive: true,
       });
@@ -106,27 +108,28 @@ export class ParticleField {
   }
 
   // Directional hit sparks sprayed along the bullet travel vector + ricochet,
-  // with an amplified star flash and shockwave ring on critical hits.
+  // with a crisp impact flash and shockwave ring (amplified on critical hits).
   hitSparks(x, y, angle, { crit = false, color = '#fde68a', accent = '#7dd3fc', count = null } = {}) {
     const scale = getSettings().particles;
     if (scale <= 0) return;
-    const forwardCount = Math.max(1, Math.round((count !== null ? count : (crit ? 12 : 6)) * scale));
+    const flashScale = getSettings().flash;
+    const forwardCount = Math.max(1, Math.round((count !== null ? count : (crit ? 16 : 10)) * scale));
     const sparkColor = crit ? '#fef08a' : color;
 
     // Exit spray along bullet angle.
     for (let i = 0; i < forwardCount; i++) {
-      const spread = crit ? 0.62 : 0.46;
+      const spread = crit ? 0.68 : 0.52;
       const a = angle + rng.range(-spread, spread);
-      const speed = rng.range(crit ? 220 : 150, crit ? 480 : 320);
+      const speed = rng.range(crit ? 270 : 190, crit ? 560 : 390);
       this.spawn({
         x, y,
         vx: Math.cos(a) * speed,
         vy: Math.sin(a) * speed,
-        life: rng.range(crit ? 0.18 : 0.12, crit ? 0.34 : 0.22),
-        size: rng.range(crit ? 10 : 7, crit ? 18 : 13),
-        length: rng.range(crit ? 18 : 11, crit ? 30 : 20),
-        width: crit ? rng.range(2.2, 3.4) : rng.range(1.4, 2.3),
-        drag: 6.2,
+        life: rng.range(crit ? 0.19 : 0.13, crit ? 0.36 : 0.25),
+        size: rng.range(crit ? 11 : 8, crit ? 20 : 15),
+        length: rng.range(crit ? 22 : 14, crit ? 36 : 25),
+        width: crit ? rng.range(2.6, 4.0) : rng.range(1.8, 2.9),
+        drag: 6.0,
         kind: 'spark',
         color: i % 3 === 0 ? accent : sparkColor,
         coreColor: '#ffffff',
@@ -134,19 +137,19 @@ export class ParticleField {
       });
     }
 
-    // Subtle back-ricochet sparks opposite impact normal.
-    const backCount = crit ? 4 : 2;
+    // Back-ricochet sparks opposite impact normal (respects particles setting).
+    const backCount = Math.max(1, Math.round((crit ? 6 : 3) * scale));
     for (let i = 0; i < backCount; i++) {
-      const a = angle + Math.PI + rng.range(-0.65, 0.65);
-      const speed = rng.range(80, crit ? 220 : 150);
+      const a = angle + Math.PI + rng.range(-0.68, 0.68);
+      const speed = rng.range(100, crit ? 260 : 185);
       this.spawn({
         x, y,
         vx: Math.cos(a) * speed,
         vy: Math.sin(a) * speed,
-        life: rng.range(0.1, 0.19),
-        length: rng.range(8, 15),
-        width: crit ? 2.1 : 1.4,
-        drag: 7.5,
+        life: rng.range(0.11, 0.21),
+        length: rng.range(10, 18),
+        width: crit ? 2.5 : 1.8,
+        drag: 7.2,
         kind: 'spark',
         color: sparkColor,
         coreColor: '#ffffff',
@@ -154,30 +157,31 @@ export class ParticleField {
       });
     }
 
-    // Impact star flash (much larger on crit).
-    this.spawn({
-      x, y,
-      vx: Math.cos(angle) * 18,
-      vy: Math.sin(angle) * 18,
-      life: crit ? 0.17 : 0.09,
-      size: crit ? 28 : 13,
-      rotation: angle,
-      drag: 10,
-      kind: 'flash',
-      color: crit ? '#fde047' : sparkColor,
-      coreColor: '#ffffff',
-      additive: true,
-    });
-
-    if (crit) {
+    // Impact star flash + shockwave ring (respects flash setting).
+    if (flashScale > 0) {
+      const fMul = Math.min(1.35, 0.55 + 0.45 * flashScale);
       this.spawn({
         x, y,
-        life: 0.24,
-        size: 8,
-        endSize: 40,
-        width: 3.0,
+        vx: Math.cos(angle) * 20,
+        vy: Math.sin(angle) * 20,
+        life: crit ? 0.21 : 0.12,
+        size: (crit ? 36 : 20) * fMul,
+        rotation: angle,
+        drag: 10,
+        kind: 'flash',
+        color: crit ? '#fde047' : sparkColor,
+        coreColor: '#ffffff',
+        additive: true,
+      });
+
+      this.spawn({
+        x, y,
+        life: crit ? 0.24 : 0.14,
+        size: crit ? 8 : 4,
+        endSize: (crit ? 48 : 22) * fMul,
+        width: crit ? 3.4 : 2.1,
         kind: 'ring',
-        color: '#fde68a',
+        color: crit ? '#fde68a' : sparkColor,
         coreColor: '#ffffff',
         additive: true,
       });
