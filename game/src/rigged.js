@@ -3,10 +3,10 @@
 // and counter-rotate on their own pivots, jellyfish tentacles are smooth tapered
 // verlet splines tucked under a feathered bell, armor plates hinge and breathe.
 // Whole-image translation/rotation only places the rig; it is not the motion.
-import { sprite, spriteWhite } from './painted.js?v=20261226o';
-import { getSettings } from './settings.js?v=20261226o';
-import { evolutionStage, dominantSchool, SCHOOLS } from './builds.js?v=20261226o';
-import { MASS_TIER } from './config.js?v=20261226o';
+import { sprite, spriteWhite } from './painted.js?v=20261227a';
+import { getSettings } from './settings.js?v=20261227a';
+import { evolutionStage, dominantSchool, SCHOOLS } from './builds.js?v=20261227a';
+import { MASS_TIER } from './config.js?v=20261227a';
 export { MASS_TIER };
 
 const TAU = Math.PI * 2;
@@ -1200,7 +1200,7 @@ export function stepAccelStretch(cur, speed, prevSpeed, dt, { dashing = false } 
   const sdt = Math.min(dt, 0.05);
   const accelTerm = ((speed - prevSpeed) / sdt) / 1750;
   const speedFrac = dashing ? 0 : clamp(speed / 265, 0, 1.2);
-  const stretchTarget = clamp(accelTerm + 0.15 * speedFrac, -0.16, 0.26);
+  const stretchTarget = clamp(accelTerm + 0.18 * speedFrac, -0.16, 0.28);
   const growing = Math.abs(stretchTarget) > Math.abs(stretchCur)
     || (stretchTarget * stretchCur < 0 && Math.abs(stretchTarget) > 0.03);
   const stretchRate = growing ? 10 : 7;
@@ -1354,6 +1354,47 @@ export function playerRecoilOffsetPx(recoilVal, size = 75.6) {
   return Math.min(PLAYER_RECOIL.maxPx, recoilVal * size * PLAYER_RECOIL.sizeFrac);
 }
 
+// Pure rotationally symmetric player recoil transform: displacement strictly
+// opposite the recoil unit vector and squash/bulge strictly along that axis.
+export function computePlayerRecoilTransform(recoilVal, recoilDirX = 1, recoilDirY = 0, size = 75.6) {
+  const recoilPx = playerRecoilOffsetPx(recoilVal, size);
+  const mag = Math.hypot(recoilDirX || 0, recoilDirY || 0);
+  const ux = mag > 1e-6 ? recoilDirX / mag : 1;
+  const uy = mag > 1e-6 ? recoilDirY / mag : 0;
+  const angle = Math.atan2(uy, ux);
+  if (!(recoilPx > 0)) {
+    return { active: false, recoilPx: 0, dx: 0, dy: 0, angle, scaleAlong: 1, scalePerp: 1 };
+  }
+  const rv = recoilVal || 0;
+  return {
+    active: true,
+    recoilPx,
+    dx: -ux * recoilPx,
+    dy: -uy * recoilPx,
+    angle,
+    scaleAlong: 1 - rv * 0.14,
+    scalePerp: 1 + rv * 0.10,
+  };
+}
+
+// Pure rotationally symmetric movement lean + cruise/acceleration stretch
+// applied strictly in the heading frame (identical across E/W/N/S and diagonals).
+export function computePlayerMoveTransform(speed, heading = 0, accelStretch = 0) {
+  const spd = Math.max(0, speed || 0);
+  const lean = clamp(spd / 850, 0, 0.22);
+  const stretch = accelStretch || 0;
+  const scaleAlong = (1 + lean * 0.22) * (1 + stretch);
+  const scalePerp = (1 - lean * 0.12) * (1 - stretch * 0.55);
+  const active = Math.abs(scaleAlong - 1) > 1e-4 || Math.abs(scalePerp - 1) > 1e-4;
+  return {
+    active,
+    angle: heading || 0,
+    lean,
+    scaleAlong,
+    scalePerp,
+  };
+}
+
 export function drawRiggedPlayer(ctx, world, p, dt, opts = {}) {
   const img = sprite('player');
   if (!img) return false;
@@ -1441,7 +1482,7 @@ export function drawRiggedPlayer(ctx, world, p, dt, opts = {}) {
   }
 
   // World-space spring-lag independent floating shards (drawn behind body).
-  const recoilPx = playerRecoilOffsetPx(rig.recoilVal, size);
+  const recoilTf = computePlayerRecoilTransform(rig.recoilVal, rig.recoilDirX, rig.recoilDirY, size);
   ctx.save();
   if (opts.alpha !== undefined) ctx.globalAlpha = opts.alpha;
   const clear = clamp((Math.abs(rig.accelStretch) - 0.03) / 0.17, 0, 1) * (dashing ? 0.3 : 1);
@@ -1452,8 +1493,8 @@ export function drawRiggedPlayer(ctx, world, p, dt, opts = {}) {
     const localX = Math.cos(s.angle) * r;
     const localY = Math.sin(s.angle) * r * s.ecc;
     const ct = Math.cos(s.tilt), st = Math.sin(s.tilt);
-    const targetX = p.x + localX * ct - localY * st - rig.recoilDirX * recoilPx * 0.55;
-    const targetY = p.y + localX * st + localY * ct - rig.recoilDirY * recoilPx * 0.55;
+    const targetX = p.x + localX * ct - localY * st + recoilTf.dx * 0.55;
+    const targetY = p.y + localX * st + localY * ct + recoilTf.dy * 0.55;
     if (!s.inited || Math.hypot(targetX - s.wx.x, targetY - s.wy.x) > size * 3.5) {
       s.wx.x = targetX; s.wx.v = 0;
       s.wy.x = targetY; s.wy.v = 0;
@@ -1472,29 +1513,26 @@ export function drawRiggedPlayer(ctx, world, p, dt, opts = {}) {
   }
   ctx.restore();
 
-  // Main flower body with directional hit squash + asymmetric recoil punch.
+  // Main flower body with directional hit squash + symmetric recoil punch.
   ctx.save();
   ctx.translate(p.x, p.y);
   if (opts.alpha !== undefined) ctx.globalAlpha = opts.alpha;
   applyHitTransform(ctx, hit, rig.hitAngle, size, rig.hitArcBoost);
 
-  // Asymmetric recoil kickback along -aim (4-8px sustained band) + aim-axis compression.
-  if (recoilPx > 0) {
-    const rv = rig.recoilVal;
-    ctx.translate(-rig.recoilDirX * recoilPx, -rig.recoilDirY * recoilPx);
-    ctx.rotate(aim);
-    ctx.scale(1 - rv * 0.14, 1 + rv * 0.10);
-    ctx.rotate(-aim);
+  // Rotationally symmetric recoil kickback along -recoilDir (4-8px sustained band) + axis compression.
+  if (recoilTf.active) {
+    ctx.translate(recoilTf.dx, recoilTf.dy);
+    ctx.rotate(recoilTf.angle);
+    ctx.scale(recoilTf.scaleAlong, recoilTf.scalePerp);
+    ctx.rotate(-recoilTf.angle);
   }
 
-  // Movement lean + acceleration stretch along heading axis.
-  const tilt = clamp(speed / 850, 0, 0.22);
-  ctx.rotate(Math.sin(rig.heading) * tilt * 0.38);
-  ctx.scale(1 + Math.cos(rig.heading) * tilt * 0.22, 1 - Math.cos(rig.heading) * tilt * 0.12);
-  if (rig.accelStretch) {
-    ctx.rotate(rig.heading);
-    ctx.scale(1 + rig.accelStretch, 1 - rig.accelStretch * 0.55);
-    ctx.rotate(-rig.heading);
+  // Rotationally symmetric movement lean + acceleration/cruise stretch along heading axis.
+  const moveTf = computePlayerMoveTransform(speed, rig.heading, rig.accelStretch);
+  if (moveTf.active) {
+    ctx.rotate(moveTf.angle);
+    ctx.scale(moveTf.scaleAlong, moveTf.scalePerp);
+    ctx.rotate(-moveTf.angle);
   }
 
   // Clamped layered lag: wider outer-to-core spread (0.78 / 0.44 / 0.20) for

@@ -92,3 +92,9 @@ export const sprites = new Proxy(spriteCache, {
 });
 
 export const PETAL_BY_BIOME = ['petalViolet', 'petalTeal', 'petalAmber', 'petalRose'];
+
+export function prewarmSprites() {
+  for (const key of Object.keys(SPRITE_BUILDERS)) {
+    if (!(key in spriteCache)) spriteCache[key] = SPRITE_BUILDERS[key]();
+  }
+}

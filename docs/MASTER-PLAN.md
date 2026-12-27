@@ -92,3 +92,5 @@ P0 崩溃阻断、P1 重要失效/纸片动画/严重性能/UI 遮挡、P2 一�
 - 2026-12-26 k版: 三残留(Neon staging,主Claude审查合入)。Boss lag三次死区mag^3/(mag^2+0.28^2)+中段boost2.4: 巡航层间4.33px(>=4)+idle抖动mag0.15层间0.55px(<=1)同时成立,小信号斜率0.32,限速1.85px/帧不变。熔核open专属慢弹簧接线(magma-beast规格0.03/16/5.6,不再共用rig.plate)。dash碎片内聚进弹簧目标(dashCohesionTarget纯函数软钳目标,删绘制层软钳,消状态/绘制不一致)。17测试过(数值锁定更新)。目标未达,真机未验。
 - 2026-12-26 m版(含l本地改动): 五小陈k清单(Neon staging,主Claude审查合入)。共鸣每次中央横幅+屏脉冲; UI残影清(非playing抑制瞬态/结算只留背景/升级veil加深/统一清瞬态); 飘字整数; HUD scrim防大敌压字; WASD持续拉伸+0.10; 重抽锁1卡+稀有度不降。22测试过,截图目检正常。目标未达,真机未验。
 - 2026-12-26 o版: 五小陈n清单(Neon staging,主Claude审查合入)。枪口火光减半(scale1.38->0.68,bloom57.8->25.8px); 本体持续开火反向位移锁4-8px带(实测5.5-7.5 lv1,硬钳8,纯视觉); 方向屏踢pulse2.8->4.5px+衰减22->9.5/s,硬钳6px,shake=0关; 升级/暂停全不透明背板(#04030c alpha1.0+径向光,零透帧); 日常持续拉伸0.10->0.15(15%,上限0.26)。29测试过。目标未达,真机未验。
+
+- p/20261227a: recoil symmetry, daily stretch, opaque settlement, early fps warmup. 33 tests pass.

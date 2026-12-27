@@ -2,14 +2,14 @@
 // level-up draft, game over and victory. Each returns its clickable buttons
 // so main.js can route mouse clicks without knowing the layout.
 
-import { ICON_COLOR, drawIcon, traceCutDiamond } from './icons.js?v=20261226o';
-import { getSettings } from './settings.js?v=20261226o';
-import { MODES, ACHIEVEMENTS, CODEX_ENEMIES, getStats } from './meta.js?v=20261226o';
-import { SCHOOLS, EVOLUTION_NAMES, evolutionStage } from './builds.js?v=20261226o';
-import { sprite, spriteWhite } from './painted.js?v=20261226o';
-import { formatBuildSummary } from './world.js?v=20261226o';
-import { L } from './i18n.js?v=20261226o';
-import { getQuality } from './backdrop.js?v=20261226o';
+import { ICON_COLOR, drawIcon, traceCutDiamond } from './icons.js?v=20261227a';
+import { getSettings } from './settings.js?v=20261227a';
+import { MODES, ACHIEVEMENTS, CODEX_ENEMIES, getStats } from './meta.js?v=20261227a';
+import { SCHOOLS, EVOLUTION_NAMES, evolutionStage } from './builds.js?v=20261227a';
+import { sprite, spriteWhite } from './painted.js?v=20261227a';
+import { formatBuildSummary } from './world.js?v=20261227a';
+import { L } from './i18n.js?v=20261227a';
+import { getQuality } from './backdrop.js?v=20261227a';
 
 // UI language: settings.language switches main-menu/settings/codex chrome.
 // (Ability/enemy names stay bilingual by design.)
@@ -1335,7 +1335,7 @@ function drawSettlementCard(ctx, world, { won, topY }) {
   const y = topY;
 
   cutRect(ctx, x, y, cardW, cardH, compact ? 10 : 14);
-  ctx.fillStyle = 'rgba(12, 11, 28, 0.9)';
+  ctx.fillStyle = '#0c0b1c';
   ctx.fill();
   ctx.strokeStyle = won ? 'rgba(253, 224, 71, 0.65)' : 'rgba(251, 113, 133, 0.6)';
   ctx.lineWidth = 1.6;
@@ -1419,7 +1419,7 @@ function modeSubtitle(world) {
 }
 
 export function drawGameOver(ctx, world) {
-  panel(ctx, world, 0.74);
+  drawOpaqueBackplate(ctx, world);
   const cx = world.width / 2;
   const compact = world.height < 480;
   const small = world.width < 640 || compact;
@@ -1444,7 +1444,7 @@ export function drawGameOver(ctx, world) {
 }
 
 export function drawVictory(ctx, world) {
-  panel(ctx, world, 0.68);
+  drawOpaqueBackplate(ctx, world);
   const cx = world.width / 2;
   const compact = world.height < 480;
   const small = world.width < 640 || compact;

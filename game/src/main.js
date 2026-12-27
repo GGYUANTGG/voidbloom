@@ -3,22 +3,27 @@
 // pause, game over and victory. Simulation runs at a fixed 60 Hz step so a
 // run plays the same on every display.
 
-import { VIEW, RUN } from './config.js?v=20261226o';
-import { Input } from './input.js?v=20261226o';
-import { sound } from './audio.js?v=20261226o';
-import { createWorld, startRun, beginWave, updateWorld, updateAmbient, seedAmbient, updateCamera, clearTransientCombatState } from './world.js?v=20261226o';
-import { spawnEnemy } from './enemies.js?v=20261226o';
-import { drawWorld } from './render.js?v=20261226o';
-import { setQuality, getQuality, isQualityLocked, QualityMonitor } from './backdrop.js?v=20261226o';
-import { drawHud } from './hud.js?v=20261226o';
-import { toggleFullscreen, bindFullscreenSync } from './fullscreen.js?v=20261226o';
-import { drawTitle, drawPause, drawLevelUp, drawGameOver, drawVictory, drawSettings, drawCodex } from './screens.js?v=20261226o';
-import { loadSettings, getSettings, updateSettings } from './settings.js?v=20261226o';
+import { VIEW, RUN } from './config.js?v=20261227a';
+import { Input } from './input.js?v=20261227a';
+import { sound } from './audio.js?v=20261227a';
+import { createWorld, startRun, beginWave, updateWorld, updateAmbient, seedAmbient, updateCamera, clearTransientCombatState, biomeForWave } from './world.js?v=20261227a';
+import { spawnEnemy } from './enemies.js?v=20261227a';
+import { drawWorld } from './render.js?v=20261227a';
+import {
+  setQuality, getQuality, isQualityLocked, QualityMonitor, prewarmBackdrop,
+  RENDER_CAPS, WARMUP_DURATION_SEC, WARMUP_CAP_IDX,
+  resolveInitialPerfConfig, createAdaptiveCapState, stepAdaptiveCap,
+} from './backdrop.js?v=20261227a';
+import { prewarmSprites } from './sprites.js?v=20261227a';
+import { drawHud } from './hud.js?v=20261227a';
+import { toggleFullscreen, bindFullscreenSync } from './fullscreen.js?v=20261227a';
+import { drawTitle, drawPause, drawLevelUp, drawGameOver, drawVictory, drawSettings, drawCodex } from './screens.js?v=20261227a';
+import { loadSettings, getSettings, updateSettings } from './settings.js?v=20261227a';
 loadSettings();
-import { rollChoices, rerollChoices, applyChoice } from './upgrades.js?v=20261226o';
-import { skipTutorial, updateTutorial } from './tutorial.js?v=20261226o';
-import { setupShot } from './shots.js?v=20261226o';
-import { rng } from './random.js?v=20261226o';
+import { rollChoices, rerollChoices, applyChoice } from './upgrades.js?v=20261227a';
+import { skipTutorial, updateTutorial } from './tutorial.js?v=20261227a';
+import { setupShot } from './shots.js?v=20261227a';
+import { rng } from './random.js?v=20261227a';
 
 const canvas = document.getElementById('game');
 const ctx = canvas.getContext('2d');
@@ -36,7 +41,12 @@ const shotSeed = Number(params.get('seed') || 1);
 const qualityParam = params.get('quality');
 // ?hud=0 draws HUD on the world canvas instead (A/B for HUD layer cost).
 const hudLayerEnabled = params.get('hud') !== '0';
-if (qualityParam) setQuality(qualityParam, { lock: true });
+const perfInit = resolveInitialPerfConfig({
+  capParam: params.get('cap'),
+  qualityParam,
+  shotMode: Boolean(shotName),
+});
+setQuality(perfInit.quality, { lock: perfInit.qualityLocked });
 // ?fps=1: small frame-time overlay (avg FPS, 1% low, avg ms). Absent = no
 // sampling, no drawing, zero impact.
 const fpsEnabled = params.get('fps') === '1';
@@ -67,18 +77,13 @@ let dpr = 1;
 let hudDpr = 1;
 let viewScale = 1, viewOffX = 0, viewOffY = 0;
 // Dynamic resolution: cap the effective render scale (dpr * viewScale).
-// A 1080p window at dpr 2 used to back the canvas at 3840x2160 — 9x the
-// pixels of the 720p logical view — which is why real browsers ran at
-// 22-38fps while the anim lab (small canvas) showed 115+. Cap at 1.5x
-// logical (1920x1080 backing) and step down adaptively if frames stay slow.
-// The 0.7 floor only engages after sustained >21ms EMA at 0.85 (a machine
-// already failing to hold ~48fps); stepping back up is unchanged. Boss-wave
-// reviews sat at 39-45fps pinned on the old 0.85 floor with no lever left.
-const RENDER_CAPS = [1.5, 1.25, 1.0, 0.85, 0.7];
-let renderCapIdx = 1; // default 1.25; 1.5 only via upgrade
-let capLocked = false;
-const capParam = Number(params.get('cap'));
-if (RENDER_CAPS.includes(capParam)) { renderCapIdx = RENDER_CAPS.indexOf(capParam); capLocked = true; }
+// Starts conservatively at 1.0 (and quality 'medium') during the first 30s
+// warmup unless locked via ?cap/?quality or running in ?shot mode, stepping
+// down quickly if slow and only stepping up to 1.25/1.5 with headroom after
+// warmup. The 0.7 floor engages when fill-bound machines cannot hold 60fps.
+let capState = createAdaptiveCapState(perfInit.renderCapIdx);
+let renderCapIdx = capState.capIdx;
+const capLocked = perfInit.capLocked;
 function fitCanvas() {
   // Fixed logical view (1280x720) letterboxed into any window: layout and
   // difficulty no longer depend on screen size.
@@ -189,6 +194,17 @@ function handleAction(action) {
       ? (world.mode || world.selectedMode || 'standard')
       : (world.selectedMode || 'standard');
     startRun(world, { mode, practiceWave: world.practiceWave || 1 });
+    if (!capLocked && !shotName) {
+      const clampedIdx = Math.max(capState.capIdx, WARMUP_CAP_IDX);
+      capState.cooldown = 0.5;
+      capState.slowTime = 0;
+      capState.fastTime = 0;
+      if (clampedIdx !== capState.capIdx) {
+        capState.capIdx = clampedIdx;
+        renderCapIdx = clampedIdx;
+        fitCanvas();
+      }
+    }
     announce(`Run started (${mode}). Wave ${world.wave}.`);
   } else if (action.startsWith('mode-')) {
     const mode = action.slice('mode-'.length);
@@ -485,11 +501,12 @@ if (shotName) {
   world.player.x = world.width / 2;
   world.player.y = world.height / 2;
   resetTitleScene();
+  prewarmBackdrop(biomeForWave(1), VIEW.width, VIEW.height, { quality: getQuality(), fxOff: world.fxOff });
+  prewarmSprites();
   announce('Voidbloom. Press Enter or click Start Run.');
 
   const STEP = 1 / 60;
   const qualityMonitor = new QualityMonitor({ initial: getQuality() });
-  let frameEma = 16.7; let capCooldown = 1; let slowTime = 0; let fastTime = 0;
   let accumulator = 0;
   let lastTime = performance.now();
   function frame(now) {
@@ -500,37 +517,21 @@ if (shotName) {
       if (fpsSamples.length > 180) fpsSamples.shift();
     }
     if (!isQualityLocked() && !world.quality) {
-      const nextQuality = qualityMonitor.sample(frameMs);
+      const allowQualityUpgrade = world.state === 'playing' && (world.runTime || 0) >= WARMUP_DURATION_SEC;
+      const nextQuality = qualityMonitor.sample(frameMs, { allowUpgrade: allowQualityUpgrade });
       if (nextQuality) setQuality(nextQuality);
     }
-    // Adaptive resolution, in-run only: very slow frames jump straight to
-    // the 1.0 tier, sustained slow frames step down, stepping up needs real
-    // headroom (EMA < 14ms) so 60Hz screens never oscillate around vsync.
-    if (frameMs > 0 && frameMs < 250) {
-      if (world.state === 'playing' && !capLocked) {
-        frameEma = frameEma * 0.92 + frameMs * 0.08;
-        capCooldown = Math.max(0, capCooldown - frameMs / 1000);
-        if (capCooldown <= 0 && frameEma > 28 && renderCapIdx < RENDER_CAPS.length - 1) {
-          renderCapIdx = Math.max(renderCapIdx + 1, RENDER_CAPS.indexOf(1.0));
-          capCooldown = 3; slowTime = 0; fitCanvas();
-        } else if (capCooldown <= 0 && frameEma > 19) {
-          slowTime += frameMs / 1000; fastTime = 0;
-          if (slowTime >= 0.5 && renderCapIdx < RENDER_CAPS.length - 1) {
-            renderCapIdx++; capCooldown = 2.5; slowTime = 0; fitCanvas();
-          }
-        } else if (capCooldown <= 0 && frameEma < 14) {
-          fastTime += frameMs / 1000; slowTime = 0;
-          if (fastTime >= 10 && renderCapIdx > 0) {
-            renderCapIdx--; capCooldown = 10; fastTime = 0; fitCanvas();
-          }
-        } else {
-          slowTime = Math.max(0, slowTime - frameMs / 1000);
-          fastTime = 0;
-        }
-      } else {
-        frameEma += (16.7 - frameEma) * 0.05;
-        slowTime = 0; fastTime = 0;
-      }
+    // Adaptive resolution with first-30s warmup: stays <= 1.0 during warmup,
+    // steps down quickly if slow, and only steps up with sustained headroom.
+    capState = stepAdaptiveCap(capState, frameMs, {
+      playing: world.state === 'playing',
+      runTime: world.runTime || 0,
+      capLocked,
+      shotMode: false,
+    });
+    if (capState.changed) {
+      renderCapIdx = capState.capIdx;
+      fitCanvas();
     }
     world.renderDt = Math.min(0.05, Math.max(0, frameMs / 1000));
     accumulator += Math.min(0.25, frameMs / 1000);

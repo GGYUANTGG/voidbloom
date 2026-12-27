@@ -17,8 +17,8 @@
 // All static layers are pre-rendered into offscreen canvases keyed by
 // dimensions + biome + quality tier so per-frame cost stays minimal.
 
-import { Random } from './random.js?v=20261226o';
-import { backgroundImage } from './painted.js?v=20261226o';
+import { Random } from './random.js?v=20261227a';
+import { backgroundImage } from './painted.js?v=20261227a';
 
 const QUALITY_LEVELS = ['low', 'medium', 'high'];
 let currentQuality = 'high';
@@ -1938,6 +1938,149 @@ export function drawForeground(ctx, world, biome) {
   }
 }
 
+export function prewarmBackdrop(biome, width = 1280, height = 720, { quality = currentQuality, fxOff = false } = {}) {
+  const w = Math.max(1, Math.round(width || 1280));
+  const h = Math.max(1, Math.round(height || 720));
+  const q = QUALITY_LEVELS.includes(quality) ? quality : currentQuality;
+  const palette = buildPalette(biome);
+  const painting = backgroundImage(biome);
+  if (painting) {
+    prescaledPainting(painting, biome, w, h, palette, fxOff, q);
+  } else {
+    getStaticLayer(w, h, biome, palette, q);
+  }
+  if (!fxOff && q !== 'low') {
+    getDriftingNebula(w, h, biome, palette);
+    getAmbientBackdropSprites(biome, palette);
+    getForegroundSprites(biome, palette);
+  }
+  return getBackdropCacheInfo();
+}
+
+// ---------------------------------------------------------------------------
+// Adaptive Frame-Rate Warmup & Cap Policy (pure helpers used by main.js)
+// ---------------------------------------------------------------------------
+
+export const RENDER_CAPS = [1.5, 1.25, 1.0, 0.85, 0.7];
+export const WARMUP_DURATION_SEC = 30;
+export const WARMUP_CAP = 1.0;
+export const WARMUP_CAP_IDX = RENDER_CAPS.indexOf(WARMUP_CAP);
+export const DEFAULT_CAP_IDX = RENDER_CAPS.indexOf(1.25);
+
+export function resolveInitialPerfConfig({
+  capParam = null,
+  qualityParam = null,
+  shotMode = false,
+} = {}) {
+  const capNum = capParam === null || capParam === '' ? NaN : Number(capParam);
+  const capLocked = RENDER_CAPS.includes(capNum);
+  const qualityLocked = QUALITY_LEVELS.includes(qualityParam);
+
+  let renderCapIdx;
+  if (capLocked) renderCapIdx = RENDER_CAPS.indexOf(capNum);
+  else if (shotMode) renderCapIdx = DEFAULT_CAP_IDX;
+  else renderCapIdx = WARMUP_CAP_IDX;
+
+  let quality;
+  if (qualityLocked) quality = qualityParam;
+  else if (shotMode) quality = 'high';
+  else quality = 'medium';
+
+  return {
+    renderCapIdx,
+    cap: RENDER_CAPS[renderCapIdx],
+    capLocked,
+    quality,
+    qualityLocked,
+  };
+}
+
+export function createAdaptiveCapState(initialCapIdx = WARMUP_CAP_IDX) {
+  return {
+    capIdx: Math.max(0, Math.min(RENDER_CAPS.length - 1, initialCapIdx)),
+    frameEma: 16.7,
+    cooldown: 0.5,
+    slowTime: 0,
+    fastTime: 0,
+  };
+}
+
+export function stepAdaptiveCap(state, frameMs, {
+  playing = false,
+  runTime = 0,
+  capLocked = false,
+  shotMode = false,
+} = {}) {
+  const inWarmup = (runTime || 0) < WARMUP_DURATION_SEC;
+  if (capLocked || shotMode) {
+    return { ...state, changed: false, inWarmup: false };
+  }
+  if (!Number.isFinite(frameMs) || frameMs <= 0 || frameMs >= 250) {
+    return { ...state, changed: false, inWarmup };
+  }
+
+  let { capIdx, frameEma, cooldown, slowTime, fastTime } = state;
+  let changed = false;
+
+  if (!playing) {
+    frameEma += (16.7 - frameEma) * 0.05;
+    slowTime = 0;
+    fastTime = 0;
+    return { capIdx, frameEma, cooldown, slowTime, fastTime, changed: false, inWarmup };
+  }
+
+  const dt = frameMs / 1000;
+  const maxIdx = RENDER_CAPS.length - 1;
+  const minCapIdx = inWarmup ? WARMUP_CAP_IDX : 0;
+
+  if (inWarmup && capIdx < WARMUP_CAP_IDX) {
+    capIdx = WARMUP_CAP_IDX;
+    cooldown = Math.max(cooldown, 0.5);
+    slowTime = 0;
+    fastTime = 0;
+    changed = true;
+  }
+
+  const emaAlpha = inWarmup ? 0.12 : 0.08;
+  frameEma = frameEma * (1 - emaAlpha) + frameMs * emaAlpha;
+  cooldown = Math.max(0, cooldown - dt);
+
+  const severeCooldown = inWarmup ? 1.2 : 3.0;
+  const slowCooldown = inWarmup ? 1.2 : 2.5;
+  const slowHoldSec = inWarmup ? 0.35 : 0.5;
+
+  if (cooldown <= 0 && frameEma > 28 && capIdx < maxIdx) {
+    capIdx = Math.max(capIdx + 1, WARMUP_CAP_IDX);
+    cooldown = severeCooldown;
+    slowTime = 0;
+    fastTime = 0;
+    changed = true;
+  } else if (cooldown <= 0 && frameEma > 19) {
+    slowTime += dt;
+    fastTime = 0;
+    if (slowTime >= slowHoldSec && capIdx < maxIdx) {
+      capIdx += 1;
+      cooldown = slowCooldown;
+      slowTime = 0;
+      changed = true;
+    }
+  } else if (cooldown <= 0 && frameEma < 14 && capIdx > minCapIdx) {
+    fastTime += dt;
+    slowTime = 0;
+    if (fastTime >= 10) {
+      capIdx -= 1;
+      cooldown = 10;
+      fastTime = 0;
+      changed = true;
+    }
+  } else {
+    slowTime = Math.max(0, slowTime - dt);
+    fastTime = 0;
+  }
+
+  return { capIdx, frameEma, cooldown, slowTime, fastTime, changed, inWarmup };
+}
+
 // ---------------------------------------------------------------------------
 // Adaptive Frame-Rate Quality Monitor (used by main.js)
 // ---------------------------------------------------------------------------
@@ -1963,7 +2106,7 @@ export class QualityMonitor {
     this.cooldown = 0;
   }
 
-  sample(frameMs) {
+  sample(frameMs, { allowUpgrade = true } = {}) {
     // Ignore tab switches, pauses, or invalid deltas
     if (!Number.isFinite(frameMs) || frameMs <= 0 || frameMs > 250) return null;
     const dtSec = frameMs / 1000;
@@ -1984,7 +2127,7 @@ export class QualityMonitor {
         this.cooldown = this.cooldownSec;
         return this.level;
       }
-    } else if (this.emaMs < this.upgradeMs && idx < QUALITY_LEVELS.length - 1) {
+    } else if (allowUpgrade && this.emaMs < this.upgradeMs && idx < QUALITY_LEVELS.length - 1) {
       this.fastSec += dtSec;
       this.slowSec = 0;
       if (this.fastSec >= this.upgradeHoldSec) {
@@ -1995,7 +2138,7 @@ export class QualityMonitor {
       }
     } else {
       this.slowSec = Math.max(0, this.slowSec - dtSec * 0.5);
-      this.fastSec = Math.max(0, this.fastSec - dtSec * 0.5);
+      this.fastSec = allowUpgrade ? Math.max(0, this.fastSec - dtSec * 0.5) : 0;
     }
     return null;
   }
