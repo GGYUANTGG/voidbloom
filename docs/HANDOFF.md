@@ -15,3 +15,4 @@ v修: Boss羽化底衬消缝/红晶碎片钳制/dash凝聚/触须根弧线/急�
 o版: 五小陈n清单五项(火光减半/本体后坐4-8px/屏踢可感钳6px/升级暂停不透明背板/日常拉伸15%)。29测试过。待五小陈o动态复审;真机未验。
 
 p/20261227a修: 后坐四向对称(去世界轴lean,heading轴变换);日常拉伸18%纵向+23.7%/横向-12.3%四向一致;结算屏全不透明背板+卡面;开局warmup前30s cap<=1.0/quality medium+背景精灵预热,30s后有余量升档,尊重cap/quality/shot锁。33测试过。待五小陈动态复审;真机未验。
+q/20261228a修(Neon staging主Claude审查合入,审查修shot同步预建rigged atlas): 菜单冷启动spike: 预热改首帧后idle切片(backdrop→sprites→rigged atlas,懒缓存兜底,shot同步); 标题屏atlas每帧至多建一个。cap直达降档: EMA>26ms持续0.3s直达0.85、>30ms直达0.7(跳档,warmup内外均可,菜单独立menuEma可降不升不污染战斗EMA),升档仍须EMA<14持续10s。localStorage记settled cap(voidbloom-perf-cap-v1,锁cap/shot不写),settled为0.85/0.7下次直接该档开局。rigged预缩: W10锁cap0.85无头avg45.2ms>20ms条件成立(软件光栅非真机),部件按bucket预缩缓存(dest>=src/2用原图不糊Boss)。左向后坐核查: 本体+屏踢四向对称无真不对称,新增屏踢四向测试锁定。38测试过。待五小陈动态复审;真机未验。

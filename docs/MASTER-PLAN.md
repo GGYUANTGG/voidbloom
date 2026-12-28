@@ -94,3 +94,4 @@ P0 崩溃阻断、P1 重要失效/纸片动画/严重性能/UI 遮挡、P2 一�
 - 2026-12-26 o版: 五小陈n清单(Neon staging,主Claude审查合入)。枪口火光减半(scale1.38->0.68,bloom57.8->25.8px); 本体持续开火反向位移锁4-8px带(实测5.5-7.5 lv1,硬钳8,纯视觉); 方向屏踢pulse2.8->4.5px+衰减22->9.5/s,硬钳6px,shake=0关; 升级/暂停全不透明背板(#04030c alpha1.0+径向光,零透帧); 日常持续拉伸0.10->0.15(15%,上限0.26)。29测试过。目标未达,真机未验。
 
 - p/20261227a: recoil symmetry, daily stretch, opaque settlement, early fps warmup. 33 tests pass.
+- q/20261228a: menu cold-start idle-sliced prewarm, cap direct-drop (EMA>26ms 0.3s->0.85, >30ms->0.7) + localStorage settled cap, rigged prescale buckets, left recoil verified symmetric. 38 tests pass.

@@ -3,10 +3,10 @@
 // and counter-rotate on their own pivots, jellyfish tentacles are smooth tapered
 // verlet splines tucked under a feathered bell, armor plates hinge and breathe.
 // Whole-image translation/rotation only places the rig; it is not the motion.
-import { sprite, spriteWhite } from './painted.js?v=20261227a';
-import { getSettings } from './settings.js?v=20261227a';
-import { evolutionStage, dominantSchool, SCHOOLS } from './builds.js?v=20261227a';
-import { MASS_TIER } from './config.js?v=20261227a';
+import { sprite, spriteWhite } from './painted.js?v=20261228a';
+import { getSettings } from './settings.js?v=20261228a';
+import { evolutionStage, dominantSchool, SCHOOLS } from './builds.js?v=20261228a';
+import { MASS_TIER } from './config.js?v=20261228a';
 export { MASS_TIER };
 
 const TAU = Math.PI * 2;
@@ -490,14 +490,93 @@ function applyHitTransform(ctx, hit, angle, size, arcBoost = 1) {
   ctx.rotate(-angle);
 }
 
-// ---------- Offscreen sprite preprocessing (feathered parts + green despill) ----------
+// ---------- Offscreen sprite preprocessing (feathered parts + green despill + prescale) ----------
 const atlasCache = typeof WeakMap !== 'undefined' ? new WeakMap() : null;
+const prescaleCache = typeof WeakMap !== 'undefined' ? new WeakMap() : null;
+let riggedCanvasFactory = null;
+let lastTitleAtlasBuildTime = -1;
+
+export function setRiggedCanvasFactory(fn) {
+  riggedCanvasFactory = typeof fn === 'function' ? fn : null;
+}
 
 function makeCanvas(w, h) {
+  if (riggedCanvasFactory) return riggedCanvasFactory(w, h);
   if (typeof document === 'undefined') return null;
   const c = document.createElement('canvas');
   c.width = w; c.height = h;
   return c;
+}
+
+// Bucketed target sizes for downscaled rigged sprites/atlas parts.
+export const PRESCALE_BUCKETS = [32, 48, 64, 96, 128, 192, 256];
+
+// Pure bucket selector: only prescales when dest is strictly smaller than half
+// of source in both axes (never upscales, never blurs large boss draws where
+// dest >= source/2). Includes 1.25x headroom for cap 1.0-1.25 and rig stretch.
+export function selectPrescaleBucket(srcW, srcH, destW, destH) {
+  if (!(srcW > 0) || !(srcH > 0) || !(destW > 0) || !(destH > 0)) return null;
+  if (destW >= srcW * 0.5 || destH >= srcH * 0.5) return null;
+  const srcMax = Math.max(srcW, srcH);
+  const destMax = Math.max(destW, destH);
+  const desired = destMax * 1.25;
+  let bucket = null;
+  for (let i = 0; i < PRESCALE_BUCKETS.length; i++) {
+    if (PRESCALE_BUCKETS[i] >= desired) {
+      bucket = PRESCALE_BUCKETS[i];
+      break;
+    }
+  }
+  if (bucket === null || bucket >= srcMax * 0.75) return null;
+  return bucket;
+}
+
+export function getPrescaledSprite(src, destW, destH) {
+  if (!src || !prescaleCache) return src;
+  const srcW = src.naturalWidth || src.width || 0;
+  const srcH = src.naturalHeight || src.height || 0;
+  const bucket = selectPrescaleBucket(srcW, srcH, Math.abs(destW), Math.abs(destH));
+  if (bucket === null) return src;
+  let byBucket = prescaleCache.get(src);
+  if (!byBucket) {
+    byBucket = new Map();
+    prescaleCache.set(src, byBucket);
+  }
+  const cached = byBucket.get(bucket);
+  if (cached) return cached;
+  const scale = bucket / Math.max(srcW, srcH);
+  const outW = Math.max(1, Math.round(srcW * scale));
+  const outH = Math.max(1, Math.round(srcH * scale));
+  const c = makeCanvas(outW, outH);
+  if (!c) return src;
+  const g = c.getContext('2d');
+  if (!g) return src;
+  g.imageSmoothingEnabled = true;
+  if ('imageSmoothingQuality' in g) g.imageSmoothingQuality = 'high';
+  g.drawImage(src, 0, 0, outW, outH);
+  byBucket.set(bucket, c);
+  return c;
+}
+
+function canBuildAtlasNow(world, img) {
+  if (!atlasCache || !img || !img.naturalWidth) return false;
+  if (atlasCache.has(img)) return true;
+  // On the title menu, allow at most one new getImageData atlas build per frame
+  // so drifter + darter arriving after async asset load do not double-spike a
+  // single frame. Gameplay and ?shot always build synchronously.
+  if (world && world.state === 'title') {
+    const t = world.time ?? -1;
+    if (lastTitleAtlasBuildTime === t) return false;
+    lastTitleAtlasBuildTime = t;
+  }
+  return true;
+}
+
+export function createRiggedPrewarmTasks() {
+  return [
+    () => { const img = sprite('drifter'); if (img && img.naturalWidth) getDrifterAtlas(img); },
+    () => { const img = sprite('darter'); if (img && img.naturalWidth) getDarterAtlas(img); },
+  ];
 }
 
 function despillGreen(ctx, w, h) {
@@ -761,6 +840,7 @@ function wedgeBox(a0, a1, rIn, rOut) {
 
 function sector(ctx, img, size, a0, a1, r0, r1, rot, push = 0) {
   const half = size / 2;
+  const src = getPrescaledSprite(img, size, size);
   ctx.save();
   ctx.rotate(rot);
   ctx.translate(Math.cos((a0 + a1) / 2) * push, Math.sin((a0 + a1) / 2) * push);
@@ -769,7 +849,7 @@ function sector(ctx, img, size, a0, a1, r0, r1, rot, push = 0) {
   ctx.arc(0, 0, half * r0, a1, a0, true);
   ctx.closePath();
   ctx.clip();
-  const nw = img.naturalWidth || img.width, nh = img.naturalHeight || img.height;
+  const nw = src.naturalWidth || src.width, nh = src.naturalHeight || src.height;
   if (nw && nh) {
     const b = wedgeBox(a0, a1, half * r0, half * r1);
     const sx = Math.max(0, (b.x + half) / size * nw);
@@ -777,17 +857,19 @@ function sector(ctx, img, size, a0, a1, r0, r1, rot, push = 0) {
     const sw = Math.min(nw - sx, b.w / size * nw);
     const sh = Math.min(nh - sy, b.h / size * nh);
     if (sw > 0 && sh > 0) {
-      ctx.drawImage(img, sx, sy, sw, sh,
+      ctx.drawImage(src, sx, sy, sw, sh,
         -half + sx / nw * size, -half + sy / nh * size, sw / nw * size, sh / nh * size);
     }
   } else {
-    ctx.drawImage(img, -half, -half, size, size);
+    ctx.drawImage(src, -half, -half, size, size);
   }
   ctx.restore();
 }
 
 function circleCrop(ctx, img, size, clipRadiusFrac, dx, dy, scale, rot = 0) {
   const half = size / 2;
+  const eff = size * Math.abs(scale);
+  const src = getPrescaledSprite(img, eff, eff);
   ctx.save();
   ctx.translate(dx, dy);
   ctx.rotate(rot);
@@ -796,16 +878,20 @@ function circleCrop(ctx, img, size, clipRadiusFrac, dx, dy, scale, rot = 0) {
   ctx.arc(0, 0, half * clipRadiusFrac, 0, TAU);
   ctx.closePath();
   ctx.clip();
-  ctx.drawImage(img, -half, -half, size, size);
+  ctx.drawImage(src, -half, -half, size, size);
   ctx.restore();
 }
 
 function crop(ctx, img, sx, sy, sw, sh, dx, dy, dw, dh, rot = 0) {
+  const fullW = Math.abs(dw) / Math.max(sw, 0.01);
+  const fullH = Math.abs(dh) / Math.max(sh, 0.01);
+  const src = getPrescaledSprite(img, fullW, fullH);
+  const nw = src.naturalWidth || src.width;
+  const nh = src.naturalHeight || src.height;
   ctx.save();
   ctx.translate(dx, dy);
   ctx.rotate(rot);
-  ctx.drawImage(img, img.naturalWidth * sx, img.naturalHeight * sy,
-    img.naturalWidth * sw, img.naturalHeight * sh, -dw / 2, -dh / 2, dw, dh);
+  ctx.drawImage(src, nw * sx, nh * sy, nw * sw, nh * sh, -dw / 2, -dh / 2, dw, dh);
   ctx.restore();
 }
 
@@ -819,6 +905,7 @@ function aspectDims(img, size) {
 
 function sectorAspect(ctx, img, w, h, a0, a1, r0, r1, rot, push = 0) {
   const maxR = Math.max(w, h) * 0.55;
+  const src = getPrescaledSprite(img, w, h);
   ctx.save();
   ctx.rotate(rot);
   const mid = (a0 + a1) * 0.5;
@@ -828,7 +915,7 @@ function sectorAspect(ctx, img, w, h, a0, a1, r0, r1, rot, push = 0) {
   ctx.arc(0, 0, maxR * r0, a1, a0, true);
   ctx.closePath();
   ctx.clip();
-  const nw = img.naturalWidth || img.width, nh = img.naturalHeight || img.height;
+  const nw = src.naturalWidth || src.width, nh = src.naturalHeight || src.height;
   if (nw && nh) {
     const b = wedgeBox(a0, a1, maxR * r0, maxR * r1);
     const sx = Math.max(0, (b.x + w * 0.5) / w * nw);
@@ -836,17 +923,18 @@ function sectorAspect(ctx, img, w, h, a0, a1, r0, r1, rot, push = 0) {
     const sw = Math.min(nw - sx, b.w / w * nw);
     const sh = Math.min(nh - sy, b.h / h * nh);
     if (sw > 0 && sh > 0) {
-      ctx.drawImage(img, sx, sy, sw, sh,
+      ctx.drawImage(src, sx, sy, sw, sh,
         -w * 0.5 + sx / nw * w, -h * 0.5 + sy / nh * h, sw / nw * w, sh / nh * h);
     }
   } else {
-    ctx.drawImage(img, -w * 0.5, -h * 0.5, w, h);
+    ctx.drawImage(src, -w * 0.5, -h * 0.5, w, h);
   }
   ctx.restore();
 }
 
 function circleCropAspect(ctx, img, w, h, clipRadiusFrac, dx, dy, scale, rot = 0, srcOffX = 0, srcOffY = 0) {
   const baseR = Math.min(w, h) * 0.5;
+  const src = getPrescaledSprite(img, w * Math.abs(scale), h * Math.abs(scale));
   ctx.save();
   ctx.translate(dx, dy);
   ctx.rotate(rot);
@@ -855,7 +943,7 @@ function circleCropAspect(ctx, img, w, h, clipRadiusFrac, dx, dy, scale, rot = 0
   ctx.arc(0, 0, baseR * clipRadiusFrac, 0, TAU);
   ctx.closePath();
   ctx.clip();
-  ctx.drawImage(img, -w * 0.5 - srcOffX, -h * 0.5 - srcOffY, w, h);
+  ctx.drawImage(src, -w * 0.5 - srcOffX, -h * 0.5 - srcOffY, w, h);
   ctx.restore();
 }
 
@@ -914,12 +1002,14 @@ function drawFeatheredDisc(ctx, img, w, h, dx, dy, radiusFrac, opts = {}) {
   ctx.scale(scale, scale);
   if (alpha !== 1) ctx.globalAlpha *= alpha;
   if (feathered) {
-    ctx.drawImage(feathered, -w / 2 - srcOffX, -h / 2 - srcOffY, w, h);
+    const src = getPrescaledSprite(feathered, w * Math.abs(scale), h * Math.abs(scale));
+    ctx.drawImage(src, -w / 2 - srcOffX, -h / 2 - srcOffY, w, h);
   } else {
+    const src = getPrescaledSprite(img, w * Math.abs(scale), h * Math.abs(scale));
     ctx.beginPath();
     ctx.arc(0, 0, halfMin * radiusFrac, 0, TAU);
     ctx.clip();
-    ctx.drawImage(img, -w / 2 - srcOffX, -h / 2 - srcOffY, w, h);
+    ctx.drawImage(src, -w / 2 - srcOffX, -h / 2 - srcOffY, w, h);
   }
   ctx.restore();
 }
@@ -935,10 +1025,11 @@ function flashOverlayDims(ctx, name, drawW, drawH, rot, flash, opts = {}) {
   // and lowering alpha keeps the hit read without revealing the disc edge.
   const { softEdge = 0, inset = 1, alphaScale = 1 } = opts;
   const img = softEdge ? (featheredSprite(w, softEdge, 0, 0, 0.28) || w) : w;
+  const src = getPrescaledSprite(img, drawW * inset, drawH * inset);
   ctx.save();
   ctx.globalAlpha = clamp(flash * flashGain, 0, 1) * 0.62 * alphaScale;
   ctx.rotate(rot);
-  ctx.drawImage(img, -drawW * 0.5 * inset, -drawH * 0.5 * inset, drawW * inset, drawH * inset);
+  ctx.drawImage(src, -drawW * 0.5 * inset, -drawH * 0.5 * inset, drawW * inset, drawH * inset);
   ctx.restore();
 }
 const BOSS_FLASH = { softEdge: 1.05, inset: 0.92, alphaScale: 0.58 };
@@ -951,10 +1042,11 @@ function flashOverlay(ctx, name, size, rot, flash, customWhite = null) {
   const natW = w.naturalWidth || w.width || 1;
   const natH = w.naturalHeight || w.height || 1;
   const drawW = customWhite ? size : size * (natW / natH);
+  const src = getPrescaledSprite(w, drawW, size);
   ctx.save();
   ctx.globalAlpha = clamp(flash * flashGain, 0, 1) * 0.62;
   ctx.rotate(rot);
-  ctx.drawImage(w, -drawW / 2, -size / 2, drawW, size);
+  ctx.drawImage(src, -drawW / 2, -size / 2, drawW, size);
   ctx.restore();
 }
 
@@ -1820,7 +1912,7 @@ export function drawRiggedDrifter(ctx, world, e, dt, opts = {}) {
   });
 
   // Bell body drawn OVER tentacle roots with feathered lower edge and gelatinous turn flex.
-  const atlas = getDrifterAtlas(img);
+  const atlas = canBuildAtlasNow(world, img) ? getDrifterAtlas(img) : null;
   ctx.save();
   // Bell lag: dome trails the body by half the inertia lag, tentacle roots
   // stay anchored — the stretch between them is the jelly weight read.
@@ -1857,6 +1949,8 @@ export function drawRiggedDrifter(ctx, world, e, dt, opts = {}) {
 
   if (atlas) {
     // 1. Soft fluttering translucent lappets tucked just under the feathered rim.
+    const lappetW = size * 0.34, lappetH = size * 0.22;
+    const lappetSrc = getPrescaledSprite(atlas.lappet, lappetW, lappetH);
     for (let i = 0; i < 5; i++) {
       const off = (i - 2) / 2;
       const flutter = Math.sin(rig.t * 5.2 + i * 1.6 + rig.phase) * size * 0.024 * (0.45 + bell);
@@ -1865,17 +1959,19 @@ export function drawRiggedDrifter(ctx, world, e, dt, opts = {}) {
       ctx.translate(off * size * 0.30, size * 0.07 + flutter);
       ctx.rotate(rot);
       ctx.globalAlpha = 0.78;
-      ctx.drawImage(atlas.lappet, -size * 0.17, -size * 0.11, size * 0.34, size * 0.22);
+      ctx.drawImage(lappetSrc, -size * 0.17, -size * 0.11, lappetW, lappetH);
       ctx.restore();
     }
     // 2. Floating inner organ nucleus with liquid lag.
+    const organW = size * 0.56, organH = size * 0.48;
+    const organSrc = getPrescaledSprite(atlas.organ, organW, organH);
     ctx.save();
     ctx.translate(
       Math.sin(rig.t * 1.9 + rig.phase) * size * 0.03 + organDriftX,
       -size * 0.09 + bell * size * 0.045 + organDriftY
     );
     ctx.rotate(Math.sin(rig.t * 1.4 + rig.phase) * 0.12 - turnFlex * 0.6);
-    ctx.drawImage(atlas.organ, -size * 0.28, -size * 0.24, size * 0.56, size * 0.48);
+    ctx.drawImage(organSrc, -size * 0.28, -size * 0.24, organW, organH);
     ctx.restore();
     // 3. Feathered bell dome smoothly overlapping all tentacle roots.
     // Feathered skirt shade under the rim (radial gradient, no hard ellipse
@@ -1885,7 +1981,8 @@ export function drawRiggedDrifter(ctx, world, e, dt, opts = {}) {
     ctx.scale(1, 0.38);
     fillUnitRadial(ctx, unitRadial(ctx, 'drifter-skirt', GRAD_STOPS.drifterSkirt), size * 0.42);
     ctx.restore();
-    ctx.drawImage(atlas.bell, -size * 0.54, -size * 0.48, size * 1.08, size * 0.74);
+    const bellW = size * 1.08, bellH = size * 0.74;
+    ctx.drawImage(getPrescaledSprite(atlas.bell, bellW, bellH), -size * 0.54, -size * 0.48, bellW, bellH);
   } else {
     crop(ctx, img, 0.28, 0.12, 0.44, 0.34,
       Math.sin(rig.t * 1.9 + rig.phase) * size * 0.03, -size * 0.08 + bell * size * 0.04,
@@ -2030,7 +2127,7 @@ export function drawRiggedDarter(ctx, world, e, dt, opts = {}) {
   const darterAngVel = stepDarterAngVel(rig, heading, dt);
   const turnShear = clamp(darterAngVel * 0.08, -0.32, 0.32);
 
-  const atlas = getDarterAtlas(img);
+  const atlas = canBuildAtlasNow(world, img) ? getDarterAtlas(img) : null;
   // Dash speed streaks so the lunge segment reads at a glance.
   if (nextPhase === 'dash') {
     ctx.save();
@@ -2069,7 +2166,7 @@ export function drawRiggedDarter(ctx, world, e, dt, opts = {}) {
     // Near-opaque while fragments are clamped early in brake/recover so any
     // vacated area matches the body tone instead of showing a faint ghost.
     ctx.globalAlpha = (nextPhase === 'brake' || nextPhase === 'recover') ? lerp(0.94, 0.82, fragMul) : 0.82;
-    ctx.drawImage(atlas.base, -half, -half, S, S);
+    ctx.drawImage(getPrescaledSprite(atlas.base, S, S), -half, -half, S, S);
     ctx.restore();
 
     // 1. Rear crystal tail / thruster fins: whips opposite turns, compresses on brake overshoot.
@@ -2078,7 +2175,7 @@ export function drawRiggedDarter(ctx, world, e, dt, opts = {}) {
     ctx.save();
     ctx.translate(clamp(tailSlide + brakeOver * 0.02, -0.09, 0.07) * size * fragMul, 0);
     ctx.rotate(tailFlex);
-    ctx.drawImage(atlas.tail, -half, -half, S, S);
+    ctx.drawImage(getPrescaledSprite(atlas.tail, S, S), -half, -half, S, S);
     ctx.restore();
 
     // 2. Left & right hinged armor wing plates (breathe visibly, clamp on charge, flare wide on brake).
@@ -2096,7 +2193,7 @@ export function drawRiggedDarter(ctx, world, e, dt, opts = {}) {
       ctx.translate(shoulderX + shiftX, shoulderY + pushY);
       ctx.rotate(wingAngle);
       ctx.translate(-shoulderX, -shoulderY);
-      ctx.drawImage(side < 0 ? atlas.wingTop : atlas.wingBot, -half, -half, S, S);
+      ctx.drawImage(getPrescaledSprite(side < 0 ? atlas.wingTop : atlas.wingBot, S, S), -half, -half, S, S);
       ctx.restore();
       if (opts.skeleton) dot(ctx, shoulderX + shiftX, shoulderY + pushY, '#ffd166');
     }
@@ -2104,7 +2201,7 @@ export function drawRiggedDarter(ctx, world, e, dt, opts = {}) {
     // 3. Central crimson crystal core spine.
     ctx.save();
     ctx.translate(localLagX * 0.18 * fragMul, localLagY * 0.14 * fragMul);
-    ctx.drawImage(atlas.core, -half, -half, S, S);
+    ctx.drawImage(getPrescaledSprite(atlas.core, S, S), -half, -half, S, S);
     ctx.restore();
 
     // 4. Front crystal spearhead prow (retracts on charge, extends on dash, slings forward on brake).
@@ -2113,14 +2210,14 @@ export function drawRiggedDarter(ctx, world, e, dt, opts = {}) {
     const tipY = (Math.sin(rig.t * 5.0 + rig.phase) * size * 0.012 - turnShear * size * 0.03) * fragMul;
     ctx.translate(tipX, tipY);
     ctx.rotate(turnShear * 0.25);
-    ctx.drawImage(atlas.tip, -half, -half, S, S);
+    ctx.drawImage(getPrescaledSprite(atlas.tip, S, S), -half, -half, S, S);
     ctx.restore();
     if (opts.skeleton) dot(ctx, size * 0.34 + tipX, tipY, '#7df9ff');
   } else {
     // Non-DOM fallback (e.g. headless Node unit tests).
     ctx.save();
     ctx.rotate(Math.PI / 2);
-    ctx.drawImage(img, -size * 0.4, -size * 0.5, size * 0.8, size);
+    ctx.drawImage(getPrescaledSprite(img, size * 0.8, size), -size * 0.4, -size * 0.5, size * 0.8, size);
     ctx.restore();
   }
   ctx.restore();
@@ -2167,7 +2264,7 @@ export function drawRiggedSpitter(ctx, world, e, dt, opts = {}) {
   // Backing body so gaps between sac/jaw/tendril slices never show background.
   ctx.save();
   ctx.globalAlpha = 0.9;
-  ctx.drawImage(img, -w * 0.46, -size * 0.5, w * 0.92, size);
+  ctx.drawImage(getPrescaledSprite(img, w * 0.92, size), -w * 0.46, -size * 0.5, w * 0.92, size);
   ctx.restore();
 
   // 1. Articulated outer venom tendrils (left & right organic fringes, NOT the skull!).
@@ -2569,7 +2666,7 @@ export function drawRiggedSplitter(ctx, world, e, dt, opts = {}) {
   // 1. Outer wobbling gelatinous cell membrane (stretches along mitosis axis).
   ctx.save();
   ctx.scale(1 + hpLost * 0.14 + wobble * 0.06, 1 - hpLost * 0.08 - wobble * 0.05);
-  ctx.drawImage(img, -size * 0.5, -size * 0.5, size, size);
+  ctx.drawImage(getPrescaledSprite(img, size, size), -size * 0.5, -size * 0.5, size, size);
   ctx.restore();
 
   // 2. Two independently oscillating glowing cyan nuclei pulling apart.
@@ -2972,7 +3069,7 @@ function drawBossVoidEye(ctx, world, e, rig, img, spriteName, size, dt, hit, opt
   ctx.translate(trackX, trackY);
   applyHitLayerScale(ctx, rig, HIT_LAYER_DELAY.core, HIT_LAYER_DELAY.inner);
   ctx.scale(locking ? irisScale * 0.92 : irisScale, irisScale);
-  ctx.drawImage(img, -w * 0.5, -h * 0.5, w, h);
+  ctx.drawImage(getPrescaledSprite(img, w * irisScale, h * irisScale), -w * 0.5, -h * 0.5, w, h);
 
   // Crisp glowing slit-pupil emphasis so lock-on/tracking reads cleanly in combat.
   if (locking || exposed) {
@@ -3045,7 +3142,7 @@ function drawBossVoidEye(ctx, world, e, rig, img, spriteName, size, dt, hit, opt
   ctx.clip('evenodd');
   const browPulse = 1 + Math.sin(rig.t * 2.2 + rig.phase) * 0.007;
   ctx.scale(browPulse, browPulse);
-  ctx.drawImage(img, -w * 0.5, -h * 0.5, w, h);
+  ctx.drawImage(getPrescaledSprite(img, w, h), -w * 0.5, -h * 0.5, w, h);
   ctx.restore();
 
   ctx.save();

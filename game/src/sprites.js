@@ -93,6 +93,21 @@ export const sprites = new Proxy(spriteCache, {
 
 export const PETAL_BY_BIOME = ['petalViolet', 'petalTeal', 'petalAmber', 'petalRose'];
 
+export function createSpritePrewarmTasks(batchSize = 4) {
+  const keys = Object.keys(SPRITE_BUILDERS);
+  const step = Math.max(1, Math.floor(batchSize || 1));
+  const tasks = [];
+  for (let i = 0; i < keys.length; i += step) {
+    const slice = keys.slice(i, i + step);
+    tasks.push(() => {
+      for (const key of slice) {
+        if (!(key in spriteCache)) spriteCache[key] = SPRITE_BUILDERS[key]();
+      }
+    });
+  }
+  return tasks;
+}
+
 export function prewarmSprites() {
   for (const key of Object.keys(SPRITE_BUILDERS)) {
     if (!(key in spriteCache)) spriteCache[key] = SPRITE_BUILDERS[key]();

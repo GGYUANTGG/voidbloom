@@ -17,8 +17,8 @@
 // All static layers are pre-rendered into offscreen canvases keyed by
 // dimensions + biome + quality tier so per-frame cost stays minimal.
 
-import { Random } from './random.js?v=20261227a';
-import { backgroundImage } from './painted.js?v=20261227a';
+import { Random } from './random.js?v=20261228a';
+import { backgroundImage } from './painted.js?v=20261228a';
 
 const QUALITY_LEVELS = ['low', 'medium', 'high'];
 let currentQuality = 'high';
@@ -1938,27 +1938,117 @@ export function drawForeground(ctx, world, biome) {
   }
 }
 
-export function prewarmBackdrop(biome, width = 1280, height = 720, { quality = currentQuality, fxOff = false } = {}) {
+export function createBackdropPrewarmTasks(biome, width = 1280, height = 720, { quality = currentQuality, fxOff = false } = {}) {
   const w = Math.max(1, Math.round(width || 1280));
   const h = Math.max(1, Math.round(height || 720));
   const q = QUALITY_LEVELS.includes(quality) ? quality : currentQuality;
   const palette = buildPalette(biome);
-  const painting = backgroundImage(biome);
-  if (painting) {
-    prescaledPainting(painting, biome, w, h, palette, fxOff, q);
-  } else {
-    getStaticLayer(w, h, biome, palette, q);
-  }
+  const tasks = [
+    () => {
+      const painting = backgroundImage(biome);
+      if (painting) prescaledPainting(painting, biome, w, h, palette, fxOff, q);
+      else getStaticLayer(w, h, biome, palette, q);
+    },
+  ];
   if (!fxOff && q !== 'low') {
-    getDriftingNebula(w, h, biome, palette);
-    getAmbientBackdropSprites(biome, palette);
-    getForegroundSprites(biome, palette);
+    tasks.push(
+      () => { getDriftingNebula(w, h, biome, palette); },
+      () => { getAmbientBackdropSprites(biome, palette); },
+      () => { getForegroundSprites(biome, palette); },
+    );
+  }
+  return tasks;
+}
+
+export function prewarmBackdrop(biome, width = 1280, height = 720, { quality = currentQuality, fxOff = false } = {}) {
+  for (const task of createBackdropPrewarmTasks(biome, width, height, { quality, fxOff })) {
+    task();
   }
   return getBackdropCacheInfo();
 }
 
 // ---------------------------------------------------------------------------
-// Adaptive Frame-Rate Warmup & Cap Policy (pure helpers used by main.js)
+// Idle-Sliced Prewarm Queue (pure chunking helpers used by main.js after paint)
+// ---------------------------------------------------------------------------
+
+export function createPrewarmQueue(tasks = []) {
+  return {
+    tasks: Array.isArray(tasks) ? tasks.filter((fn) => typeof fn === 'function') : [],
+    index: 0,
+    done: false,
+  };
+}
+
+export function runPrewarmSlice(queue, {
+  maxTasks = 2,
+  budgetMs = 6,
+  now = () => (typeof performance !== 'undefined' ? performance.now() : Date.now()),
+  deadline = null,
+} = {}) {
+  if (!queue || queue.done || queue.index >= queue.tasks.length) {
+    if (queue) queue.done = true;
+    return { ran: 0, remaining: 0, done: true };
+  }
+  const limit = Math.max(1, Math.floor(maxTasks || 1));
+  const start = now();
+  let ran = 0;
+  while (queue.index < queue.tasks.length && ran < limit) {
+    if (ran > 0) {
+      if (deadline && typeof deadline.timeRemaining === 'function' && deadline.timeRemaining() <= 1) break;
+      if (budgetMs > 0 && (now() - start) >= budgetMs) break;
+    }
+    const task = queue.tasks[queue.index++];
+    try { task(); } catch { /* lazy caches cover if a prewarm task fails */ }
+    ran += 1;
+  }
+  const remaining = Math.max(0, queue.tasks.length - queue.index);
+  queue.done = remaining === 0;
+  return { ran, remaining, done: queue.done };
+}
+
+export function scheduleIdlePrewarm(tasks, {
+  maxTasksPerSlice = 2,
+  budgetMs = 6,
+  timeoutMs = 250,
+  scheduleIdle = null,
+  now = null,
+  onComplete = null,
+} = {}) {
+  const queue = createPrewarmQueue(tasks);
+  if (queue.tasks.length === 0) {
+    queue.done = true;
+    onComplete?.();
+    return { queue, cancel() { queue.done = true; } };
+  }
+  let cancelled = false;
+  const defaultSchedule = (cb) => {
+    if (typeof requestIdleCallback === 'function') {
+      requestIdleCallback((deadline) => cb(deadline), { timeout: timeoutMs });
+    } else {
+      setTimeout(() => cb(null), 16);
+    }
+  };
+  const sched = typeof scheduleIdle === 'function' ? scheduleIdle : defaultSchedule;
+  const step = (deadline) => {
+    if (cancelled || queue.done) return;
+    const res = runPrewarmSlice(queue, {
+      maxTasks: maxTasksPerSlice,
+      budgetMs,
+      ...(now ? { now } : {}),
+      deadline,
+    });
+    if (!res.done && !cancelled) sched(step);
+    else if (res.done && !cancelled) onComplete?.();
+  };
+  sched(step);
+  return {
+    queue,
+    cancel() { cancelled = true; queue.done = true; },
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Adaptive Frame-Rate Warmup, Direct-Drop & Settled-Cap Policy (pure helpers)
 // ---------------------------------------------------------------------------
 
 export const RENDER_CAPS = [1.5, 1.25, 1.0, 0.85, 0.7];
@@ -1966,20 +2056,93 @@ export const WARMUP_DURATION_SEC = 30;
 export const WARMUP_CAP = 1.0;
 export const WARMUP_CAP_IDX = RENDER_CAPS.indexOf(WARMUP_CAP);
 export const DEFAULT_CAP_IDX = RENDER_CAPS.indexOf(1.25);
+export const DIRECT_DROP_085_IDX = RENDER_CAPS.indexOf(0.85);
+export const DIRECT_DROP_070_IDX = RENDER_CAPS.indexOf(0.7);
+export const DIRECT_DROP_085_MS = 26;
+export const DIRECT_DROP_070_MS = 30;
+export const DIRECT_DROP_HOLD_SEC = 0.3;
+
+export const SETTLED_CAP_STORAGE_KEY = 'voidbloom-perf-cap-v1';
+export const SETTLED_CAP_VERSION = 1;
+
+export function serializeSettledCap(cap) {
+  if (typeof cap !== 'number' || !RENDER_CAPS.includes(cap)) return null;
+  return JSON.stringify({ v: SETTLED_CAP_VERSION, cap });
+}
+
+export function parseSettledCap(raw) {
+  if (typeof raw !== 'string' || !raw.trim()) return null;
+  try {
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object') return null;
+    if (parsed.v !== SETTLED_CAP_VERSION) return null;
+    if (typeof parsed.cap !== 'number' || !RENDER_CAPS.includes(parsed.cap)) return null;
+    return parsed.cap;
+  } catch {
+    return null;
+  }
+}
+
+export function loadSettledCap(storage = null) {
+  try {
+    const store = storage || (typeof localStorage !== 'undefined' ? localStorage : null);
+    if (!store || typeof store.getItem !== 'function') return null;
+    return parseSettledCap(store.getItem(SETTLED_CAP_STORAGE_KEY));
+  } catch {
+    return null;
+  }
+}
+
+export function saveSettledCap(cap, { capLocked = false, shotMode = false, storage = null } = {}) {
+  if (capLocked || shotMode) return false;
+  const payload = serializeSettledCap(cap);
+  if (!payload) return false;
+  try {
+    const store = storage || (typeof localStorage !== 'undefined' ? localStorage : null);
+    if (!store || typeof store.setItem !== 'function') return false;
+    store.setItem(SETTLED_CAP_STORAGE_KEY, payload);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function resolveInitialCapIdx({
+  capParam = null,
+  shotMode = false,
+  settledCap = null,
+} = {}) {
+  const capNum = capParam === null || capParam === '' ? NaN : Number(capParam);
+  if (RENDER_CAPS.includes(capNum)) return RENDER_CAPS.indexOf(capNum);
+  if (shotMode) return DEFAULT_CAP_IDX;
+  // Slow devices that previously settled at 0.85 or 0.7 start there immediately
+  // so they do not re-suffer a rough opening on every page load; devices that
+  // settled at >=1.0 still begin at the conservative 1.0 warmup cap.
+  if (typeof settledCap === 'number' && RENDER_CAPS.includes(settledCap) && settledCap < WARMUP_CAP) {
+    return RENDER_CAPS.indexOf(settledCap);
+  }
+  return WARMUP_CAP_IDX;
+}
 
 export function resolveInitialPerfConfig({
   capParam = null,
   qualityParam = null,
   shotMode = false,
+  settledCap = null,
+  storage = null,
 } = {}) {
   const capNum = capParam === null || capParam === '' ? NaN : Number(capParam);
   const capLocked = RENDER_CAPS.includes(capNum);
   const qualityLocked = QUALITY_LEVELS.includes(qualityParam);
+  const effectiveSettled = settledCap !== null
+    ? settledCap
+    : (storage ? loadSettledCap(storage) : null);
 
-  let renderCapIdx;
-  if (capLocked) renderCapIdx = RENDER_CAPS.indexOf(capNum);
-  else if (shotMode) renderCapIdx = DEFAULT_CAP_IDX;
-  else renderCapIdx = WARMUP_CAP_IDX;
+  const renderCapIdx = resolveInitialCapIdx({
+    capParam,
+    shotMode,
+    settledCap: effectiveSettled,
+  });
 
   let quality;
   if (qualityLocked) quality = qualityParam;
@@ -1992,6 +2155,7 @@ export function resolveInitialPerfConfig({
     capLocked,
     quality,
     qualityLocked,
+    settledCap: effectiveSettled,
   };
 }
 
@@ -1999,14 +2163,20 @@ export function createAdaptiveCapState(initialCapIdx = WARMUP_CAP_IDX) {
   return {
     capIdx: Math.max(0, Math.min(RENDER_CAPS.length - 1, initialCapIdx)),
     frameEma: 16.7,
-    cooldown: 0.5,
+    menuEma: 16.7,
+    cooldown: 0,
     slowTime: 0,
     fastTime: 0,
+    drop26Time: 0,
+    drop30Time: 0,
+    menuDrop26Time: 0,
+    menuDrop30Time: 0,
   };
 }
 
 export function stepAdaptiveCap(state, frameMs, {
   playing = false,
+  menu = undefined,
   runTime = 0,
   capLocked = false,
   shotMode = false,
@@ -2019,18 +2189,74 @@ export function stepAdaptiveCap(state, frameMs, {
     return { ...state, changed: false, inWarmup };
   }
 
-  let { capIdx, frameEma, cooldown, slowTime, fastTime } = state;
+  let capIdx = state.capIdx;
+  let frameEma = state.frameEma ?? 16.7;
+  let menuEma = state.menuEma ?? 16.7;
+  let cooldown = state.cooldown ?? 0;
+  let slowTime = state.slowTime ?? 0;
+  let fastTime = state.fastTime ?? 0;
+  let drop26Time = state.drop26Time ?? 0;
+  let drop30Time = state.drop30Time ?? 0;
+  let menuDrop26Time = state.menuDrop26Time ?? 0;
+  let menuDrop30Time = state.menuDrop30Time ?? 0;
   let changed = false;
-
-  if (!playing) {
-    frameEma += (16.7 - frameEma) * 0.05;
-    slowTime = 0;
-    fastTime = 0;
-    return { capIdx, frameEma, cooldown, slowTime, fastTime, changed: false, inWarmup };
-  }
 
   const dt = frameMs / 1000;
   const maxIdx = RENDER_CAPS.length - 1;
+
+  if (!playing) {
+    // Menu / non-playing state:
+    // Allow direct-drop ONLY via an isolated menuEma so a cold slow device
+    // (e.g. >26ms/>30ms on the title screen) drops to 0.85/0.7 before combat
+    // begins, while fast menu frames NEVER raise cap and NEVER pull gameplay
+    // frameEma down (preventing false upgrades or delayed combat drops).
+    const allowMenuDrop = menu === undefined ? true : Boolean(menu);
+    slowTime = 0;
+    fastTime = 0;
+    drop26Time = 0;
+    drop30Time = 0;
+    cooldown = Math.max(0, cooldown - dt);
+
+    if (allowMenuDrop) {
+      menuEma = menuEma * (1 - 0.14) + frameMs * 0.14;
+      if (cooldown <= 0) {
+        menuDrop30Time = menuEma > DIRECT_DROP_070_MS ? menuDrop30Time + dt : 0;
+        menuDrop26Time = menuEma > DIRECT_DROP_085_MS ? menuDrop26Time + dt : 0;
+        if (menuEma > DIRECT_DROP_070_MS && menuDrop30Time >= DIRECT_DROP_HOLD_SEC && capIdx < DIRECT_DROP_070_IDX) {
+          capIdx = DIRECT_DROP_070_IDX;
+          cooldown = 1.5;
+          menuDrop26Time = 0;
+          menuDrop30Time = 0;
+          changed = true;
+        } else if (menuEma > DIRECT_DROP_085_MS && menuEma <= DIRECT_DROP_070_MS
+          && menuDrop26Time >= DIRECT_DROP_HOLD_SEC && capIdx < DIRECT_DROP_085_IDX) {
+          capIdx = DIRECT_DROP_085_IDX;
+          cooldown = 1.5;
+          menuDrop26Time = 0;
+          menuDrop30Time = 0;
+          changed = true;
+        }
+      } else {
+        menuDrop26Time = 0;
+        menuDrop30Time = 0;
+      }
+    } else {
+      menuDrop26Time = 0;
+      menuDrop30Time = 0;
+    }
+
+    return {
+      capIdx, frameEma, menuEma, cooldown, slowTime, fastTime,
+      drop26Time, drop30Time, menuDrop26Time, menuDrop30Time,
+      changed, inWarmup,
+    };
+  }
+
+  // Playing state: clear menu tracking so menu spikes never bleed into gameplay.
+  menuEma = 16.7;
+  menuDrop26Time = 0;
+  menuDrop30Time = 0;
+
   const minCapIdx = inWarmup ? WARMUP_CAP_IDX : 0;
 
   if (inWarmup && capIdx < WARMUP_CAP_IDX) {
@@ -2038,6 +2264,8 @@ export function stepAdaptiveCap(state, frameMs, {
     cooldown = Math.max(cooldown, 0.5);
     slowTime = 0;
     fastTime = 0;
+    drop26Time = 0;
+    drop30Time = 0;
     changed = true;
   }
 
@@ -2045,40 +2273,71 @@ export function stepAdaptiveCap(state, frameMs, {
   frameEma = frameEma * (1 - emaAlpha) + frameMs * emaAlpha;
   cooldown = Math.max(0, cooldown - dt);
 
-  const severeCooldown = inWarmup ? 1.2 : 3.0;
+  const directDropCooldown = inWarmup ? 1.5 : 2.5;
   const slowCooldown = inWarmup ? 1.2 : 2.5;
   const slowHoldSec = inWarmup ? 0.35 : 0.5;
 
-  if (cooldown <= 0 && frameEma > 28 && capIdx < maxIdx) {
-    capIdx = Math.max(capIdx + 1, WARMUP_CAP_IDX);
-    cooldown = severeCooldown;
+  if (cooldown > 0) {
+    drop26Time = 0;
+    drop30Time = 0;
     slowTime = 0;
     fastTime = 0;
-    changed = true;
-  } else if (cooldown <= 0 && frameEma > 19) {
-    slowTime += dt;
-    fastTime = 0;
-    if (slowTime >= slowHoldSec && capIdx < maxIdx) {
-      capIdx += 1;
-      cooldown = slowCooldown;
-      slowTime = 0;
-      changed = true;
-    }
-  } else if (cooldown <= 0 && frameEma < 14 && capIdx > minCapIdx) {
-    fastTime += dt;
-    slowTime = 0;
-    if (fastTime >= 10) {
-      capIdx -= 1;
-      cooldown = 10;
-      fastTime = 0;
-      changed = true;
-    }
   } else {
-    slowTime = Math.max(0, slowTime - dt);
-    fastTime = 0;
+    drop30Time = frameEma > DIRECT_DROP_070_MS ? drop30Time + dt : 0;
+    drop26Time = frameEma > DIRECT_DROP_085_MS ? drop26Time + dt : 0;
+    const pendingDirectDrop = (frameEma > DIRECT_DROP_070_MS && capIdx < DIRECT_DROP_070_IDX)
+      || (frameEma > DIRECT_DROP_085_MS && capIdx < DIRECT_DROP_085_IDX);
+
+    if (frameEma > DIRECT_DROP_070_MS && drop30Time >= DIRECT_DROP_HOLD_SEC && capIdx < DIRECT_DROP_070_IDX) {
+      capIdx = DIRECT_DROP_070_IDX;
+      cooldown = directDropCooldown;
+      slowTime = 0;
+      fastTime = 0;
+      drop26Time = 0;
+      drop30Time = 0;
+      changed = true;
+    } else if (frameEma > DIRECT_DROP_085_MS && frameEma <= DIRECT_DROP_070_MS
+      && drop26Time >= DIRECT_DROP_HOLD_SEC && capIdx < DIRECT_DROP_085_IDX) {
+      capIdx = DIRECT_DROP_085_IDX;
+      cooldown = directDropCooldown;
+      slowTime = 0;
+      fastTime = 0;
+      drop26Time = 0;
+      drop30Time = 0;
+      changed = true;
+    } else if (frameEma > 19) {
+      slowTime += dt;
+      fastTime = 0;
+      if (!pendingDirectDrop && slowTime >= slowHoldSec && capIdx < maxIdx) {
+        capIdx += 1;
+        cooldown = slowCooldown;
+        slowTime = 0;
+        drop26Time = 0;
+        drop30Time = 0;
+        changed = true;
+      }
+    } else if (frameEma < 14 && capIdx > minCapIdx) {
+      // Upgrade path: only sustained headroom (<14ms for 10s) raises one tier;
+      // warmup expiry alone never raises cap.
+      fastTime += dt;
+      slowTime = 0;
+      if (fastTime >= 10) {
+        capIdx -= 1;
+        cooldown = 10;
+        fastTime = 0;
+        changed = true;
+      }
+    } else {
+      slowTime = Math.max(0, slowTime - dt);
+      fastTime = 0;
+    }
   }
 
-  return { capIdx, frameEma, cooldown, slowTime, fastTime, changed, inWarmup };
+  return {
+    capIdx, frameEma, menuEma, cooldown, slowTime, fastTime,
+    drop26Time, drop30Time, menuDrop26Time, menuDrop30Time,
+    changed, inWarmup,
+  };
 }
 
 // ---------------------------------------------------------------------------

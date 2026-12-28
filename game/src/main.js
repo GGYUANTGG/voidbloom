@@ -3,27 +3,30 @@
 // pause, game over and victory. Simulation runs at a fixed 60 Hz step so a
 // run plays the same on every display.
 
-import { VIEW, RUN } from './config.js?v=20261227a';
-import { Input } from './input.js?v=20261227a';
-import { sound } from './audio.js?v=20261227a';
-import { createWorld, startRun, beginWave, updateWorld, updateAmbient, seedAmbient, updateCamera, clearTransientCombatState, biomeForWave } from './world.js?v=20261227a';
-import { spawnEnemy } from './enemies.js?v=20261227a';
-import { drawWorld } from './render.js?v=20261227a';
+import { VIEW, RUN } from './config.js?v=20261228a';
+import { Input } from './input.js?v=20261228a';
+import { sound } from './audio.js?v=20261228a';
+import { createWorld, startRun, beginWave, updateWorld, updateAmbient, seedAmbient, updateCamera, clearTransientCombatState, biomeForWave } from './world.js?v=20261228a';
+import { spawnEnemy } from './enemies.js?v=20261228a';
+import { drawWorld } from './render.js?v=20261228a';
 import {
   setQuality, getQuality, isQualityLocked, QualityMonitor, prewarmBackdrop,
+  createBackdropPrewarmTasks, scheduleIdlePrewarm,
   RENDER_CAPS, WARMUP_DURATION_SEC, WARMUP_CAP_IDX,
   resolveInitialPerfConfig, createAdaptiveCapState, stepAdaptiveCap,
-} from './backdrop.js?v=20261227a';
-import { prewarmSprites } from './sprites.js?v=20261227a';
-import { drawHud } from './hud.js?v=20261227a';
-import { toggleFullscreen, bindFullscreenSync } from './fullscreen.js?v=20261227a';
-import { drawTitle, drawPause, drawLevelUp, drawGameOver, drawVictory, drawSettings, drawCodex } from './screens.js?v=20261227a';
-import { loadSettings, getSettings, updateSettings } from './settings.js?v=20261227a';
+  loadSettledCap, saveSettledCap,
+} from './backdrop.js?v=20261228a';
+import { prewarmSprites, createSpritePrewarmTasks } from './sprites.js?v=20261228a';
+import { createRiggedPrewarmTasks } from './rigged.js?v=20261228a';
+import { drawHud } from './hud.js?v=20261228a';
+import { toggleFullscreen, bindFullscreenSync } from './fullscreen.js?v=20261228a';
+import { drawTitle, drawPause, drawLevelUp, drawGameOver, drawVictory, drawSettings, drawCodex } from './screens.js?v=20261228a';
+import { loadSettings, getSettings, updateSettings } from './settings.js?v=20261228a';
 loadSettings();
-import { rollChoices, rerollChoices, applyChoice } from './upgrades.js?v=20261227a';
-import { skipTutorial, updateTutorial } from './tutorial.js?v=20261227a';
-import { setupShot } from './shots.js?v=20261227a';
-import { rng } from './random.js?v=20261227a';
+import { rollChoices, rerollChoices, applyChoice } from './upgrades.js?v=20261228a';
+import { skipTutorial, updateTutorial } from './tutorial.js?v=20261228a';
+import { setupShot } from './shots.js?v=20261228a';
+import { rng } from './random.js?v=20261228a';
 
 const canvas = document.getElementById('game');
 const ctx = canvas.getContext('2d');
@@ -45,6 +48,7 @@ const perfInit = resolveInitialPerfConfig({
   capParam: params.get('cap'),
   qualityParam,
   shotMode: Boolean(shotName),
+  settledCap: loadSettledCap(),
 });
 setQuality(perfInit.quality, { lock: perfInit.qualityLocked });
 // ?fps=1: small frame-time overlay (avg FPS, 1% low, avg ms). Absent = no
@@ -199,6 +203,10 @@ function handleAction(action) {
       capState.cooldown = 0.5;
       capState.slowTime = 0;
       capState.fastTime = 0;
+      capState.drop26Time = 0;
+      capState.drop30Time = 0;
+      capState.menuDrop26Time = 0;
+      capState.menuDrop30Time = 0;
       if (clampedIdx !== capState.capIdx) {
         capState.capIdx = clampedIdx;
         renderCapIdx = clampedIdx;
@@ -493,6 +501,12 @@ seedAmbient(world);
 
 if (shotName) {
   setupShot(world, shotName, shotSeed);
+  prewarmBackdrop(biomeForWave(Math.max(1, world.wave)), VIEW.width, VIEW.height, { quality: getQuality(), fxOff: world.fxOff });
+  prewarmSprites();
+  // Shot mode: build rigged atlases synchronously too (title shot has static
+  // world.time, so the one-atlas-per-frame title throttle would never let
+  // the second atlas build and screenshots would show the fallback crop).
+  for (const task of createRiggedPrewarmTasks()) task();
   draw();
   let redraws = 0;
   const timer = setInterval(() => { draw(); if (++redraws > 50) clearInterval(timer); }, 100);
@@ -501,14 +515,13 @@ if (shotName) {
   world.player.x = world.width / 2;
   world.player.y = world.height / 2;
   resetTitleScene();
-  prewarmBackdrop(biomeForWave(1), VIEW.width, VIEW.height, { quality: getQuality(), fxOff: world.fxOff });
-  prewarmSprites();
   announce('Voidbloom. Press Enter or click Start Run.');
 
   const STEP = 1 / 60;
   const qualityMonitor = new QualityMonitor({ initial: getQuality() });
   let accumulator = 0;
   let lastTime = performance.now();
+  let prewarmScheduled = false;
   function frame(now) {
     const frameMs = now - lastTime;
     lastTime = now;
@@ -521,10 +534,12 @@ if (shotName) {
       const nextQuality = qualityMonitor.sample(frameMs, { allowUpgrade: allowQualityUpgrade });
       if (nextQuality) setQuality(nextQuality);
     }
-    // Adaptive resolution with first-30s warmup: stays <= 1.0 during warmup,
-    // steps down quickly if slow, and only steps up with sustained headroom.
+    // Adaptive resolution with first-30s warmup, direct-drop on slow frames
+    // (including title cold spikes via isolated menuEma), and localStorage
+    // persistence of the settled cap (never persisting ?cap/?shot locks).
     capState = stepAdaptiveCap(capState, frameMs, {
       playing: world.state === 'playing',
+      menu: world.state === 'title',
       runTime: world.runTime || 0,
       capLocked,
       shotMode: false,
@@ -532,6 +547,7 @@ if (shotName) {
     if (capState.changed) {
       renderCapIdx = capState.capIdx;
       fitCanvas();
+      saveSettledCap(RENDER_CAPS[renderCapIdx], { capLocked, shotMode: false });
     }
     world.renderDt = Math.min(0.05, Math.max(0, frameMs / 1000));
     accumulator += Math.min(0.25, frameMs / 1000);
@@ -540,6 +556,17 @@ if (shotName) {
       accumulator -= STEP;
     }
     draw();
+    if (!prewarmScheduled) {
+      prewarmScheduled = true;
+      // Spread heavy cache prewarming across idle slices AFTER first paint
+      // (backdrop first, then sprites, then rigged atlases) so title renders
+      // immediately. All caches remain lazy if the player starts early.
+      scheduleIdlePrewarm([
+        ...createBackdropPrewarmTasks(biomeForWave(1), VIEW.width, VIEW.height, { quality: getQuality(), fxOff: world.fxOff }),
+        ...createSpritePrewarmTasks(4),
+        ...createRiggedPrewarmTasks(),
+      ], { maxTasksPerSlice: 2, budgetMs: 5 });
+    }
     requestAnimationFrame(frame);
   }
   requestAnimationFrame(frame);
