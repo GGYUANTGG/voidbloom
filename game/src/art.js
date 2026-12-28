@@ -7,14 +7,14 @@
 // violet-magenta-organic with one accent hue per kind. Backgrounds stay
 // darker and less saturated than anything that can hurt you.
 
-import { sprite, spriteWhite } from './painted.js?v=20261228a';
+import { sprite, spriteWhite } from './painted.js?v=20261228b';
 import {
   drawRiggedPlayer, drawRiggedDrifter, drawRiggedDarter, drawRiggedSpitter,
   drawRiggedWeaver, drawRiggedBrute, drawRiggedBoss,
   drawRiggedRooter, drawRiggedPrism, drawRiggedSiphon, drawRiggedSplitter,
   drawRiggedShieldbearer, drawRiggedHealer, drawRiggedSniper,
-} from './rigged.js?v=20261228a';
-import { getSettings } from './settings.js?v=20261228a';
+} from './rigged.js?v=20261228b';
+import { getSettings } from './settings.js?v=20261228b';
 
 let cachedFrameTime = -1;
 let cachedFrameDt = 1 / 60;
@@ -304,30 +304,51 @@ function drawPetalMuzzleFx(ctx, world, p, tipDist) {
 
 // ---------------------------------------------------------------- player
 
+// Cached quantized linear gradients for the player comet trail (keyed per ctx
+// so moving never allocates a gradient per frame).
+const cometGradCache = typeof WeakMap !== 'undefined' ? new WeakMap() : null;
+function getCometGradient(ctx, len) {
+  const qLen = Math.max(2, Math.round(len / 2) * 2);
+  if (!cometGradCache) {
+    const grad = ctx.createLinearGradient(0, 0, qLen, 0);
+    grad.addColorStop(0, 'rgba(103,232,249,0.5)');
+    grad.addColorStop(1, 'rgba(103,232,249,0)');
+    return grad;
+  }
+  let map = cometGradCache.get(ctx);
+  if (!map) { map = new Map(); cometGradCache.set(ctx, map); }
+  let grad = map.get(qLen);
+  if (!grad) {
+    grad = ctx.createLinearGradient(0, 0, qLen, 0);
+    grad.addColorStop(0, 'rgba(103,232,249,0.5)');
+    grad.addColorStop(1, 'rgba(103,232,249,0)');
+    map.set(qLen, grad);
+  }
+  return grad;
+}
+
 export function drawPlayerBody(ctx, world) {
   const p = world.player;
   if (sprite('player')) {
     const t = world.time;
     const speed = Math.hypot(p.vx, p.vy);
     const blink = p.invulnerable > 0 && p.dashTime <= 0;
-    ctx.save();
-    ctx.translate(p.x, p.y);
-    // Comet trail opposite movement.
+    // Comet trail opposite movement (only save/translate when actually drawn).
     if (speed > 40 && !world.fxOff && world.state === 'playing') {
       const a = Math.atan2(p.vy, p.vx) + Math.PI;
       const len = Math.min(90, speed * 0.32);
-      const grad = ctx.createLinearGradient(0, 0, Math.cos(a) * len, Math.sin(a) * len);
-      grad.addColorStop(0, 'rgba(103,232,249,0.5)');
-      grad.addColorStop(1, 'rgba(103,232,249,0)');
-      ctx.strokeStyle = grad;
+      ctx.save();
+      ctx.translate(p.x, p.y);
+      ctx.rotate(a);
+      ctx.strokeStyle = getCometGradient(ctx, len);
       ctx.lineWidth = p.radius * 0.9;
       ctx.lineCap = 'round';
       ctx.beginPath();
       ctx.moveTo(0, 0);
-      ctx.lineTo(Math.cos(a) * len, Math.sin(a) * len);
+      ctx.lineTo(len, 0);
       ctx.stroke();
+      ctx.restore();
     }
-    ctx.restore();
     drawRiggedPlayer(ctx, world, p, frameDt(world), {
       alpha: blink ? (Math.sin(t * Math.PI * 16) > 0 ? 0.45 : 0.85) : 1, // 8Hz i-frame blink
       firing: world.firing,
@@ -339,10 +360,12 @@ export function drawPlayerBody(ctx, world) {
     p.hitPending = false;
     world.justFired = false; world.justFiredCount = 0;
     drawPetalMuzzleFx(ctx, world, p, 34);
-    ctx.save();
-    ctx.translate(p.x, p.y);
-    if (p.dashTime > 0) ringSegments(ctx, p.radius * 2.3, 6, 0.45, -t * 9, 2.5, '#7dd3fc', 0.7);
-    ctx.restore();
+    if (p.dashTime > 0) {
+      ctx.save();
+      ctx.translate(p.x, p.y);
+      ringSegments(ctx, p.radius * 2.3, 6, 0.45, -t * 9, 2.5, '#7dd3fc', 0.7);
+      ctx.restore();
+    }
     return;
   }
   const t = world.time;
@@ -1035,18 +1058,18 @@ export function drawBolt(ctx, bullet, friendly, time = 0) {
   ctx.save();
   ctx.translate(bullet.x, bullet.y);
 
-  // Subtle short trajectory wisp (never resembles a player spear)
-  ctx.save();
-  ctx.rotate(angle);
+  // Subtle short trajectory wisp (never resembles a player spear) — direct
+  // rotated coords avoid an inner save/rotate/restore per enemy bullet.
+  const ca = Math.cos(angle), sa = Math.sin(angle);
   const tailLen = r * 2.1;
+  const sideW = r * 0.65;
   ctx.fillStyle = 'rgba(236,72,153,0.28)';
   ctx.beginPath();
-  ctx.moveTo(0, r * 0.65);
-  ctx.lineTo(-tailLen, 0);
-  ctx.lineTo(0, -r * 0.65);
+  ctx.moveTo(-sa * sideW, ca * sideW);
+  ctx.lineTo(-ca * tailLen, -sa * tailLen);
+  ctx.lineTo(sa * sideW, -ca * sideW);
   ctx.closePath();
   ctx.fill();
-  ctx.restore();
 
   // Outer magenta danger aura
   blitGlow(ctx, 'aura', [[0.35, 'rgba(255,46,147,0.55)'], [1, 'rgba(255,46,147,0)']], 0, 0, dangerR * 1.38, 0.7 + pulse * 0.3);
@@ -1058,19 +1081,18 @@ export function drawBolt(ctx, bullet, friendly, time = 0) {
   ctx.arc(0, 0, dangerR, 0, TAU);
   ctx.stroke();
 
-  ctx.save();
-  ctx.rotate(time * 3.8 + phase);
+  const tickRot = time * 3.8 + phase;
   ctx.strokeStyle = `rgba(255,180,220,${(0.62 + pulse * 0.32).toFixed(3)})`;
   ctx.lineWidth = 1.4;
-  // One path, four subpaths, one stroke (was four begin/stroke pairs).
+  // One path, four subpaths, one stroke, zero inner save/rotate/restore.
   ctx.beginPath();
   for (let i = 0; i < 4; i++) {
-    const a = (i / 4) * TAU;
-    ctx.moveTo(Math.cos(a) * (dangerR - 1.5), Math.sin(a) * (dangerR - 1.5));
-    ctx.lineTo(Math.cos(a) * (dangerR + 2.8), Math.sin(a) * (dangerR + 2.8));
+    const a = tickRot + (i / 4) * TAU;
+    const tc = Math.cos(a), ts = Math.sin(a);
+    ctx.moveTo(tc * (dangerR - 1.5), ts * (dangerR - 1.5));
+    ctx.lineTo(tc * (dangerR + 2.8), ts * (dangerR + 2.8));
   }
   ctx.stroke();
-  ctx.restore();
 
   // High-contrast dark separation rim so orb pops over bright combat FX
   ctx.fillStyle = 'rgba(14,2,22,0.92)';

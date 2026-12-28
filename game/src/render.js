@@ -2,12 +2,12 @@
 // hearts, lightning zaps, bullets, the brood, the Warden and the weather of
 // falling petals. Capped screen shake and damage number pop are applied here.
 
-import { sprites, PETAL_BY_BIOME } from './sprites.js?v=20261228a';
-import { drawPlayerBody, drawEnemyBody, drawBolt, drawDeathParts, drawHazards, drawBossTelegraphs } from './art.js?v=20261228a';
-import { drawBackdrop, drawForeground, getQuality } from './backdrop.js?v=20261228a';
-import { biomeForWave } from './world.js?v=20261228a';
-import { rng } from './random.js?v=20261228a';
-import { getSettings } from './settings.js?v=20261228a';
+import { sprites, PETAL_BY_BIOME } from './sprites.js?v=20261228b';
+import { drawPlayerBody, drawEnemyBody, drawBolt, drawDeathParts, drawHazards, drawBossTelegraphs } from './art.js?v=20261228b';
+import { drawBackdrop, drawForeground, getQuality } from './backdrop.js?v=20261228b';
+import { biomeForWave } from './world.js?v=20261228b';
+import { rng } from './random.js?v=20261228b';
+import { getSettings } from './settings.js?v=20261228b';
 
 const SHAKE_CAP = 14;
 export const RECOIL_CAM_CAP = 6.0;
@@ -65,11 +65,28 @@ function getWellGradient(ctx) {
   return grad;
 }
 
+export function ambientPetalCap(quality) {
+  if (quality === 'low') return 10;
+  if (quality === 'medium') return 20;
+  return Infinity;
+}
+
 function drawSprite(ctx, sprite, x, y, size, alpha = 1, rotation = 0) {
+  if (!rotation) {
+    if (alpha !== 1) {
+      const prev = ctx.globalAlpha;
+      ctx.globalAlpha = prev * alpha;
+      ctx.drawImage(sprite, x - size / 2, y - size / 2, size, size);
+      ctx.globalAlpha = prev;
+    } else {
+      ctx.drawImage(sprite, x - size / 2, y - size / 2, size, size);
+    }
+    return;
+  }
   ctx.save();
-  ctx.globalAlpha = alpha;
+  if (alpha !== 1) ctx.globalAlpha *= alpha;
   ctx.translate(x, y);
-  if (rotation) ctx.rotate(rotation);
+  ctx.rotate(rotation);
   ctx.drawImage(sprite, -size / 2, -size / 2, size, size);
   ctx.restore();
 }
@@ -109,15 +126,23 @@ export function drawWorld(ctx, world) {
   drawBackdrop(ctx, world, biome);
 
   const petalSprite = sprites[PETAL_BY_BIOME[Math.floor((Math.max(1, world.wave) - 1) / 3) % 4]];
-  // Ambient petals are 42 rotated alpha blits/frame and ignored the quality
-  // tier entirely — on a machine already dropped to low they were pure
-  // overhead. Cap the drawn count by tier (positions are random, so the
-  // first N still spread over the whole arena).
-  const petalCap = getQuality() === 'low' ? 14 : getQuality() === 'medium' ? 28 : Infinity;
-  let petalCount = 0;
-  for (const petal of world.fxOff ? [] : world.ambient) {
-    if (++petalCount > petalCap) break;
-    drawSprite(ctx, petalSprite, petal.x, petal.y, petal.size, 0.5, petal.rotation);
+  // Cap ambient petal count by active quality tier (honoring world.quality
+  // override when set) and hoist shared alpha once outside the loop.
+  const activeQuality = world.quality || getQuality();
+  const petalCap = ambientPetalCap(activeQuality);
+  if (!world.fxOff && world.ambient.length > 0 && petalCap > 0) {
+    const limit = Math.min(world.ambient.length, petalCap);
+    ctx.save();
+    ctx.globalAlpha = 0.5;
+    for (let i = 0; i < limit; i++) {
+      const petal = world.ambient[i];
+      ctx.save();
+      ctx.translate(petal.x, petal.y);
+      if (petal.rotation) ctx.rotate(petal.rotation);
+      ctx.drawImage(petalSprite, -petal.size / 2, -petal.size / 2, petal.size, petal.size);
+      ctx.restore();
+    }
+    ctx.restore();
   }
 
   const isPlaying = world.state === 'playing';
@@ -160,15 +185,21 @@ export function drawWorld(ctx, world) {
       }
     }
 
-    for (const shard of world.shards) {
-      if (!inView(shard.x, shard.y, 40)) continue;
-      const pulse = 1 + Math.sin(world.time * 6 + shard.x) * 0.15;
-      drawSprite(ctx, shard.big ? sprites.shardBig : sprites.shard, shard.x, shard.y, (shard.big ? 30 : 21) * pulse, 0.95);
-    }
-    for (const pickup of world.pickups) {
-      if (!inView(pickup.x, pickup.y, 50)) continue;
-      const bobY = Math.sin(pickup.bob) * 4;
-      drawSprite(ctx, sprites.heart, pickup.x, pickup.y + bobY, 40, 0.95);
+    if (world.shards.length > 0 || world.pickups.length > 0) {
+      const prevA = ctx.globalAlpha;
+      ctx.globalAlpha = prevA * 0.95;
+      for (const shard of world.shards) {
+        if (!inView(shard.x, shard.y, 40)) continue;
+        const pulse = 1 + Math.sin(world.time * 6 + shard.x) * 0.15;
+        const sz = (shard.big ? 30 : 21) * pulse;
+        ctx.drawImage(shard.big ? sprites.shardBig : sprites.shard, shard.x - sz / 2, shard.y - sz / 2, sz, sz);
+      }
+      for (const pickup of world.pickups) {
+        if (!inView(pickup.x, pickup.y, 50)) continue;
+        const bobY = Math.sin(pickup.bob) * 4;
+        ctx.drawImage(sprites.heart, pickup.x - 20, pickup.y + bobY - 20, 40, 40);
+      }
+      ctx.globalAlpha = prevA;
     }
 
     if (isPlaying) {

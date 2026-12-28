@@ -3,30 +3,31 @@
 // pause, game over and victory. Simulation runs at a fixed 60 Hz step so a
 // run plays the same on every display.
 
-import { VIEW, RUN } from './config.js?v=20261228a';
-import { Input } from './input.js?v=20261228a';
-import { sound } from './audio.js?v=20261228a';
-import { createWorld, startRun, beginWave, updateWorld, updateAmbient, seedAmbient, updateCamera, clearTransientCombatState, biomeForWave } from './world.js?v=20261228a';
-import { spawnEnemy } from './enemies.js?v=20261228a';
-import { drawWorld } from './render.js?v=20261228a';
+import { VIEW, RUN } from './config.js?v=20261228b';
+import { Input } from './input.js?v=20261228b';
+import { sound } from './audio.js?v=20261228b';
+import { createWorld, startRun, beginWave, updateWorld, updateAmbient, seedAmbient, updateCamera, clearTransientCombatState, biomeForWave } from './world.js?v=20261228b';
+import { spawnEnemy } from './enemies.js?v=20261228b';
+import { drawWorld } from './render.js?v=20261228b';
 import {
   setQuality, getQuality, isQualityLocked, QualityMonitor, prewarmBackdrop,
   createBackdropPrewarmTasks, scheduleIdlePrewarm,
   RENDER_CAPS, WARMUP_DURATION_SEC, WARMUP_CAP_IDX,
   resolveInitialPerfConfig, createAdaptiveCapState, stepAdaptiveCap,
   loadSettledCap, saveSettledCap,
-} from './backdrop.js?v=20261228a';
-import { prewarmSprites, createSpritePrewarmTasks } from './sprites.js?v=20261228a';
-import { createRiggedPrewarmTasks } from './rigged.js?v=20261228a';
-import { drawHud } from './hud.js?v=20261228a';
-import { toggleFullscreen, bindFullscreenSync } from './fullscreen.js?v=20261228a';
-import { drawTitle, drawPause, drawLevelUp, drawGameOver, drawVictory, drawSettings, drawCodex } from './screens.js?v=20261228a';
-import { loadSettings, getSettings, updateSettings } from './settings.js?v=20261228a';
+} from './backdrop.js?v=20261228b';
+import { prewarmSprites, createSpritePrewarmTasks } from './sprites.js?v=20261228b';
+import { createRiggedPrewarmTasks } from './rigged.js?v=20261228b';
+import { ensureAssetsLoading } from './painted.js?v=20261228b';
+import { drawHud } from './hud.js?v=20261228b';
+import { toggleFullscreen, bindFullscreenSync } from './fullscreen.js?v=20261228b';
+import { drawTitle, drawPause, drawLevelUp, drawGameOver, drawVictory, drawSettings, drawCodex } from './screens.js?v=20261228b';
+import { loadSettings, getSettings, updateSettings } from './settings.js?v=20261228b';
 loadSettings();
-import { rollChoices, rerollChoices, applyChoice } from './upgrades.js?v=20261228a';
-import { skipTutorial, updateTutorial } from './tutorial.js?v=20261228a';
-import { setupShot } from './shots.js?v=20261228a';
-import { rng } from './random.js?v=20261228a';
+import { rollChoices, rerollChoices, applyChoice } from './upgrades.js?v=20261228b';
+import { skipTutorial, updateTutorial } from './tutorial.js?v=20261228b';
+import { setupShot } from './shots.js?v=20261228b';
+import { rng } from './random.js?v=20261228b';
 
 const canvas = document.getElementById('game');
 const ctx = canvas.getContext('2d');
@@ -431,8 +432,11 @@ function draw() {
     }
   }
   ctx.setTransform(dpr * viewScale, 0, 0, dpr * viewScale, dpr * viewOffX, dpr * viewOffY);
-  ctx.save();
-  ctx.beginPath(); ctx.rect(0, 0, VIEW.width, VIEW.height); ctx.clip();
+  const needsLetterboxClip = viewOffX > 0.5 || viewOffY > 0.5;
+  if (needsLetterboxClip) {
+    ctx.save();
+    ctx.beginPath(); ctx.rect(0, 0, VIEW.width, VIEW.height); ctx.clip();
+  }
   world.buttons = [];
   drawWorld(ctx, world);
   world.touchUsed = Boolean(input.touchUsed);
@@ -441,8 +445,10 @@ function draw() {
     hudCtx.setTransform(hudDpr, 0, 0, hudDpr, 0, 0);
     hudCtx.clearRect(0, 0, hudCanvas.width / hudDpr, hudCanvas.height / hudDpr);
     hudCtx.setTransform(hudDpr * viewScale, 0, 0, hudDpr * viewScale, hudDpr * viewOffX, hudDpr * viewOffY);
-    hudCtx.save();
-    hudCtx.beginPath(); hudCtx.rect(0, 0, VIEW.width, VIEW.height); hudCtx.clip();
+    if (needsLetterboxClip) {
+      hudCtx.save();
+      hudCtx.beginPath(); hudCtx.rect(0, 0, VIEW.width, VIEW.height); hudCtx.clip();
+    }
   }
   if (world.state === 'playing' || world.state === 'levelup' || world.state === 'paused') drawHud(uiCtx, world);
   if (world.state === 'playing') input.drawSticks(uiCtx);
@@ -454,8 +460,8 @@ function draw() {
   else if (world.state === 'win') drawVictory(uiCtx, world);
   else if (world.state === 'settings') drawSettings(uiCtx, world);
   drawFpsOverlay(uiCtx);
-  if (hudLayerEnabled) hudCtx.restore();
-  ctx.restore();
+  if (hudLayerEnabled && needsLetterboxClip) hudCtx.restore();
+  if (needsLetterboxClip) ctx.restore();
 }
 
 fitCanvas();
@@ -500,6 +506,7 @@ document.addEventListener('visibilitychange', () => {
 seedAmbient(world);
 
 if (shotName) {
+  ensureAssetsLoading({ immediate: true });
   setupShot(world, shotName, shotSeed);
   prewarmBackdrop(biomeForWave(Math.max(1, world.wave)), VIEW.width, VIEW.height, { quality: getQuality(), fxOff: world.fxOff });
   prewarmSprites();
@@ -558,6 +565,7 @@ if (shotName) {
     draw();
     if (!prewarmScheduled) {
       prewarmScheduled = true;
+      ensureAssetsLoading({ immediate: false });
       // Spread heavy cache prewarming across idle slices AFTER first paint
       // (backdrop first, then sprites, then rigged atlases) so title renders
       // immediately. All caches remain lazy if the player starts early.

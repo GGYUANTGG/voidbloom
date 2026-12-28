@@ -2,20 +2,57 @@
 // the dash cooldown, carried weapons and the wave banner. Drawn on canvas so
 // screenshots show the full game, chrome and all.
 
-import { WEAPONS } from './weapons.js?v=20261228a';
-import { biomeForWave } from './config.js?v=20261228a';
-import { ICON_COLOR, drawIcon, traceCutRect, traceCutDiamond } from './icons.js?v=20261228a';
-import { SCHOOLS } from './builds.js?v=20261228a';
-import { TUTORIAL_STEPS, currentTutorialStep, wrapTutorialText } from './tutorial.js?v=20261228a';
-import { getSettings } from './settings.js?v=20261228a';
-import { computeTouchLayout } from './input.js?v=20261228a';
-import { L } from './i18n.js?v=20261228a';
-import { resonanceThreshold, resonanceWindow, RESONANCE_COOLDOWN } from './resonance.js?v=20261228a';
+import { WEAPONS } from './weapons.js?v=20261228b';
+import { biomeForWave } from './config.js?v=20261228b';
+import { ICON_COLOR, drawIcon, traceCutRect, traceCutDiamond } from './icons.js?v=20261228b';
+import { SCHOOLS } from './builds.js?v=20261228b';
+import { TUTORIAL_STEPS, currentTutorialStep, wrapTutorialText } from './tutorial.js?v=20261228b';
+import { getSettings } from './settings.js?v=20261228b';
+import { computeTouchLayout } from './input.js?v=20261228b';
+import { L } from './i18n.js?v=20261228b';
+import { resonanceThreshold, resonanceWindow, RESONANCE_COOLDOWN } from './resonance.js?v=20261228b';
 
 // Bar fill gradients are vertical and bars sit at fixed y/h per layout, so
-// cache by geometry+color instead of allocating ~4 gradients per frame.
-const barGradients = new Map();
+// cache per ctx by geometry+color instead of allocating ~4 gradients per frame.
+const barGradientsByCtx = typeof WeakMap !== 'undefined' ? new WeakMap() : null;
+const measureCacheByCtx = typeof WeakMap !== 'undefined' ? new WeakMap() : null;
+const tutorialLayoutByCtx = typeof WeakMap !== 'undefined' ? new WeakMap() : null;
 let scrimCache = { ctx: null, height: 0, top: null, bottom: null };
+let pulseCache = { ctx: null, width: 0, height: 0, grad: null };
+
+export function measureTextCached(ctx, text) {
+  const str = String(text ?? '');
+  if (!measureCacheByCtx || !ctx) return ctx.measureText(str).width;
+  let map = measureCacheByCtx.get(ctx);
+  if (!map) {
+    map = new Map();
+    measureCacheByCtx.set(ctx, map);
+  }
+  const key = `${ctx.font || ''}\0${str}`;
+  let w = map.get(key);
+  if (w === undefined) {
+    w = ctx.measureText(str).width;
+    if (map.size >= 512) map.clear();
+    map.set(key, w);
+  }
+  return w;
+}
+
+function getResonancePulseGrad(ctx, width, height) {
+  if (pulseCache.ctx === ctx && pulseCache.width === width && pulseCache.height === height && pulseCache.grad) {
+    return pulseCache.grad;
+  }
+  const grad = ctx.createRadialGradient(
+    width / 2, height / 2, Math.min(width, height) * 0.32,
+    width / 2, height / 2, Math.max(width, height) * 0.72,
+  );
+  grad.addColorStop(0, 'rgba(34, 211, 238, 0)');
+  grad.addColorStop(0.68, 'rgba(103, 232, 249, 0.35)');
+  grad.addColorStop(1, 'rgba(165, 243, 252, 1)');
+  pulseCache = { ctx, width, height, grad };
+  return grad;
+}
+
 function getHudScrims(ctx, height) {
   if (scrimCache.ctx === ctx && scrimCache.height === height && scrimCache.top && scrimCache.bottom) {
     return scrimCache;
@@ -32,15 +69,24 @@ function getHudScrims(ctx, height) {
   return scrimCache;
 }
 function barGradient(ctx, y, h, fill) {
+  if (!barGradientsByCtx) {
+    const grad = ctx.createLinearGradient(0, y, 0, y + h);
+    grad.addColorStop(0, '#ffffff');
+    grad.addColorStop(0.35, fill);
+    grad.addColorStop(1, fill);
+    return grad;
+  }
+  let map = barGradientsByCtx.get(ctx);
+  if (!map) { map = new Map(); barGradientsByCtx.set(ctx, map); }
   const key = `${y}|${h}|${fill}`;
-  let grad = barGradients.get(key);
+  let grad = map.get(key);
   if (!grad) {
     grad = ctx.createLinearGradient(0, y, 0, y + h);
     grad.addColorStop(0, '#ffffff');
     grad.addColorStop(0.35, fill);
     grad.addColorStop(1, fill);
-    if (barGradients.size > 32) barGradients.clear();
-    barGradients.set(key, grad);
+    if (map.size > 32) map.clear();
+    map.set(key, grad);
   }
   return grad;
 }
@@ -154,15 +200,10 @@ export function drawHud(ctx, world) {
       const u = Math.max(0, Math.min(1, world.resonanceFlash / dur));
       const env = Math.pow(u, 1.35);
       const edgeAlpha = Math.min(0.52, 0.34 * env * flashMul);
-      const pulseGrad = ctx.createRadialGradient(
-        width / 2, height / 2, Math.min(width, height) * 0.32,
-        width / 2, height / 2, Math.max(width, height) * 0.72,
-      );
-      pulseGrad.addColorStop(0, 'rgba(34, 211, 238, 0)');
-      pulseGrad.addColorStop(0.68, `rgba(103, 232, 249, ${(edgeAlpha * 0.35).toFixed(3)})`);
-      pulseGrad.addColorStop(1, `rgba(165, 243, 252, ${edgeAlpha.toFixed(3)})`);
-      ctx.fillStyle = pulseGrad;
+      ctx.globalAlpha = edgeAlpha;
+      ctx.fillStyle = getResonancePulseGrad(ctx, width, height);
       ctx.fillRect(0, 0, width, height);
+      ctx.globalAlpha = 1;
     }
   }
 
@@ -459,16 +500,25 @@ export function drawHud(ctx, world) {
         : (width >= 760 ? Math.min(540, width - 320) : Math.min(460, width - 28));
       const pillX = (width - pillW) / 2;
       const badge = `${world.tutorial.stepIndex + 1}/${TUTORIAL_STEPS.length}`;
-      ctx.font = `800 ${Math.round(fontPx * 0.85)}px system-ui, sans-serif`;
-      const badgeW = ctx.measureText(badge).width;
-      ctx.font = `700 ${Math.round(fontPx * 0.85)}px system-ui, sans-serif`;
-      const skipW = Math.max(54, ctx.measureText(skipLabel).width + fontPx * 1.4);
       const gap = Math.max(10, fontPx * 0.7);
+      const layoutKey = `${lang}|${world.tutorial.stepIndex}|${Math.round(fontPx * 10)}|${Math.round(pillW)}`;
+      let tutLayout = tutorialLayoutByCtx?.get(ctx);
+      if (!tutLayout || tutLayout.key !== layoutKey) {
+        ctx.font = `800 ${Math.round(fontPx * 0.85)}px system-ui, sans-serif`;
+        const badgeW = measureTextCached(ctx, badge);
+        ctx.font = `700 ${Math.round(fontPx * 0.85)}px system-ui, sans-serif`;
+        const skipW = Math.max(54, measureTextCached(ctx, skipLabel) + fontPx * 1.4);
+        const textLeft = pillX + gap + badgeW + gap;
+        const skipX = pillX + pillW - skipW - gap * 0.6;
+        const textMaxW = Math.max(80, skipX - textLeft - gap);
+        ctx.font = `600 ${fontPx}px system-ui, sans-serif`;
+        const lines = wrapTutorialText((s) => measureTextCached(ctx, s), hintText, textMaxW, 3);
+        tutLayout = { key: layoutKey, badgeW, skipW, lines };
+        tutorialLayoutByCtx?.set(ctx, tutLayout);
+      }
+      const { badgeW, skipW, lines } = tutLayout;
       const textLeft = pillX + gap + badgeW + gap;
       const skipX = pillX + pillW - skipW - gap * 0.6;
-      const textMaxW = Math.max(80, skipX - textLeft - gap);
-      ctx.font = `600 ${fontPx}px system-ui, sans-serif`;
-      const lines = wrapTutorialText((s) => ctx.measureText(s).width, hintText, textMaxW, 3);
       const lineH = fontPx * 1.25;
       const pillH = Math.max(34, lines.length * lineH + fontPx * 0.9);
       // Bottom-anchored: extra lines grow upward, never off the bottom edge.

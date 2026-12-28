@@ -17,8 +17,8 @@
 // All static layers are pre-rendered into offscreen canvases keyed by
 // dimensions + biome + quality tier so per-frame cost stays minimal.
 
-import { Random } from './random.js?v=20261228a';
-import { backgroundImage } from './painted.js?v=20261228a';
+import { Random } from './random.js?v=20261228b';
+import { backgroundImage } from './painted.js?v=20261228b';
 
 const QUALITY_LEVELS = ['low', 'medium', 'high'];
 let currentQuality = 'high';
@@ -1167,53 +1167,78 @@ function tracePoly(ctx, pts) {
   ctx.closePath();
 }
 
-function samplePerimeter(pts, dist) {
+let boundaryGeomCache = { key: '', pts: null, innerPts: null, segLens: null, total: 0, cornerConfigs: null };
+const _perimOut = [0, 0];
+
+function getBoundaryGeom(width, height) {
+  const key = `${width}x${height}`;
+  if (boundaryGeomCache.key === key) return boundaryGeomCache;
+  const m = 12;
+  const c = 26;
+  const w = width - m * 2;
+  const h = height - m * 2;
+  const pts = buildChamferPoints(m, m, w, h, c);
+  const innerPts = buildChamferPoints(m + 4, m + 4, w - 8, h - 8, c - 2);
   const n = pts.length;
+  const segLens = new Float64Array(n);
   let total = 0;
-  const segLens = [];
   for (let i = 0; i < n; i++) {
     const a = pts[i];
     const b = pts[(i + 1) % n];
     const l = Math.hypot(b[0] - a[0], b[1] - a[1]);
-    segLens.push(l);
+    segLens[i] = l;
     total += l;
   }
+  const cornerConfigs = [
+    { x: m, y: m, sx: 1, sy: 1 },
+    { x: width - m, y: m, sx: -1, sy: 1 },
+    { x: width - m, y: height - m, sx: -1, sy: -1 },
+    { x: m, y: height - m, sx: 1, sy: -1 },
+  ];
+  boundaryGeomCache = { key, pts, innerPts, segLens, total, cornerConfigs, m, c };
+  return boundaryGeomCache;
+}
+
+function samplePerimeter(geom, dist, out = _perimOut) {
+  const { pts, segLens, total } = geom;
+  const n = pts.length;
   let d = ((dist % total) + total) % total;
   for (let i = 0; i < n; i++) {
     if (d <= segLens[i]) {
       const t = segLens[i] > 0 ? d / segLens[i] : 0;
       const a = pts[i];
       const b = pts[(i + 1) % n];
-      return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
+      out[0] = a[0] + (b[0] - a[0]) * t;
+      out[1] = a[1] + (b[1] - a[1]) * t;
+      return out;
     }
     d -= segLens[i];
   }
-  return pts[0];
+  out[0] = pts[0][0];
+  out[1] = pts[0][1];
+  return out;
 }
 
+const _p0 = [0, 0];
+const _p1 = [0, 0];
+
 function drawEnergyBoundary(ctx, width, height, time, palette, quality) {
-  const m = 12;
-  const c = 26;
-  const w = width - m * 2;
-  const h = height - m * 2;
-  const pts = buildChamferPoints(m, m, w, h, c);
+  const geom = getBoundaryGeom(width, height);
+  const { m, c, pts, innerPts, total: perimeter, cornerConfigs } = geom;
   const pulse = 0.5 + 0.5 * Math.sin(time * 1.45);
 
   ctx.save();
-  // Outer soft energy aura
+  // Outer soft energy aura + main energy perimeter line share the exact same path
   tracePoly(ctx, pts);
   ctx.strokeStyle = rgba(palette.glow, 0.065 + pulse * 0.035);
   ctx.lineWidth = 7;
   ctx.stroke();
 
-  // Main energy perimeter line
-  tracePoly(ctx, pts);
   ctx.strokeStyle = rgba(palette.glow, 0.28 + pulse * 0.1);
   ctx.lineWidth = 1.6;
   ctx.stroke();
 
   // Subtle inner recessed hairline
-  const innerPts = buildChamferPoints(m + 4, m + 4, w - 8, h - 8, c - 2);
   tracePoly(ctx, innerPts);
   ctx.strokeStyle = rgba(palette.petal, 0.08 + pulse * 0.03);
   ctx.lineWidth = 0.8;
@@ -1221,7 +1246,6 @@ function drawEnergyBoundary(ctx, width, height, time, palette, quality) {
 
   // Traveling energy light pulses along the perimeter (high & medium)
   if (quality !== 'low') {
-    const perimeter = 2 * (w + h - 4 * c) + 4 * c * Math.SQRT2;
     const streamCount = quality === 'high' ? 2 : 1;
     const speed = 155;
     const trailLen = 110;
@@ -1232,8 +1256,8 @@ function drawEnergyBoundary(ctx, width, height, time, palette, quality) {
       for (let k = 0; k < steps; k++) {
         const d0 = head - (k / steps) * trailLen;
         const d1 = head - ((k + 1) / steps) * trailLen;
-        const p0 = samplePerimeter(pts, d0);
-        const p1 = samplePerimeter(pts, d1);
+        const p0 = samplePerimeter(geom, d0, _p0);
+        const p1 = samplePerimeter(geom, d1, _p1);
         const fade = 1 - k / steps;
         ctx.strokeStyle = k === 0
           ? rgba(palette.petal, 0.58 * fade)
@@ -1248,12 +1272,6 @@ function drawEnergyBoundary(ctx, width, height, time, palette, quality) {
   }
 
   // Four corner architectural pylons (chamfered brackets + pulsing core nodes)
-  const cornerConfigs = [
-    { x: m, y: m, sx: 1, sy: 1 },
-    { x: width - m, y: m, sx: -1, sy: 1 },
-    { x: width - m, y: height - m, sx: -1, sy: -1 },
-    { x: m, y: height - m, sx: 1, sy: -1 },
-  ];
   for (let i = 0; i < cornerConfigs.length; i++) {
     const cc = cornerConfigs[i];
     const nodePulse = 0.5 + 0.5 * Math.sin(time * 2.1 + i * 1.57);
@@ -1846,8 +1864,19 @@ export function drawBackdrop(ctx, world, biome) {
     const pre = prescaledPainting(painting, biome, width, height, palette, fxOff, quality);
     const dx = (fxOff ? 0 : Math.sin(time * 0.03) * 10 * pScale + parallax.nx * 24 * pScale);
     const dy = (fxOff ? 0 : Math.cos(time * 0.024) * 7 * pScale + parallax.ny * 18 * pScale);
-    if (pre) ctx.drawImage(pre, -80 + dx, -80 + dy);
-    else {
+    if (pre) {
+      // Sub-rect blit only the visible viewport + active shake/recoil margin
+      // instead of submitting all 160px overscan pixels every frame.
+      const shaking = (world?.shake || 0) > 0.15
+        || Math.abs(world?.recoilCamX || 0) > 0.05
+        || Math.abs(world?.recoilCamY || 0) > 0.05;
+      const margin = shaking ? 24 : 2;
+      const sw = Math.min(pre.width, width + margin * 2);
+      const sh = Math.min(pre.height, height + margin * 2);
+      const sx = Math.max(0, Math.min(pre.width - sw, 80 - margin - dx));
+      const sy = Math.max(0, Math.min(pre.height - sh, 80 - margin - dy));
+      ctx.drawImage(pre, sx, sy, sw, sh, sx - 80 + dx, sy - 80 + dy, sw, sh);
+    } else {
       ctx.drawImage(painting, dx - 64, dy - 64, width + 128, height + 128);
       ctx.fillStyle = 'rgba(4,2,14,0.30)';
       ctx.fillRect(-32, -32, width + 64, height + 64);

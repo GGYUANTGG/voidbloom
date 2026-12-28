@@ -3,10 +3,11 @@
 // and counter-rotate on their own pivots, jellyfish tentacles are smooth tapered
 // verlet splines tucked under a feathered bell, armor plates hinge and breathe.
 // Whole-image translation/rotation only places the rig; it is not the motion.
-import { sprite, spriteWhite } from './painted.js?v=20261228a';
-import { getSettings } from './settings.js?v=20261228a';
-import { evolutionStage, dominantSchool, SCHOOLS } from './builds.js?v=20261228a';
-import { MASS_TIER } from './config.js?v=20261228a';
+import { sprite, spriteWhite } from './painted.js?v=20261228b';
+import { getSettings } from './settings.js?v=20261228b';
+import { getQuality } from './backdrop.js?v=20261228b';
+import { evolutionStage, dominantSchool, SCHOOLS } from './builds.js?v=20261228b';
+import { MASS_TIER } from './config.js?v=20261228b';
 export { MASS_TIER };
 
 const TAU = Math.PI * 2;
@@ -838,47 +839,149 @@ function wedgeBox(a0, a1, rIn, rOut) {
   return { x: minX - 2, y: minY - 2, w: maxX - minX + 4, h: maxY - minY + 4 };
 }
 
-function sector(ctx, img, size, a0, a1, r0, r1, rot, push = 0) {
+// Pre-baked sector & circular crop slices keyed per (prescaled) source image.
+// Each character's sector angles (a0, a1, r0, r1) are static constants while
+// rot/push animate per frame; baking the clipped wedge once onto a tightly
+// cropped offscreen canvas eliminates per-frame ctx.clip() + curved arc masks
+// (~45 clips/frame on W10 alone) with pixel-equivalent output.
+const sectorSliceCache = typeof WeakMap !== 'undefined' ? new WeakMap() : null;
+const circleSliceCache = typeof WeakMap !== 'undefined' ? new WeakMap() : null;
+
+export function getSectorSlice(src, a0, a1, r0, r1, aspectMode = false) {
+  if (!src || !sectorSliceCache) return null;
+  const nw = src.naturalWidth || src.width || 0;
+  const nh = src.naturalHeight || src.height || 0;
+  if (!(nw > 0) || !(nh > 0)) return null;
+  let byKey = sectorSliceCache.get(src);
+  if (!byKey) { byKey = new Map(); sectorSliceCache.set(src, byKey); }
+  const key = `${aspectMode ? 'a' : 's'}|${a0.toFixed(4)}|${a1.toFixed(4)}|${r0.toFixed(3)}|${r1.toFixed(3)}`;
+  if (byKey.has(key)) return byKey.get(key);
+  const refW = aspectMode ? nw : Math.max(nw, nh);
+  const refH = aspectMode ? nh : refW;
+  const radScale = aspectMode ? Math.max(nw, nh) * 0.55 : refW * 0.5;
+  const b = wedgeBox(a0, a1, radScale * r0, radScale * r1);
+  const halfW = refW * 0.5, halfH = refH * 0.5;
+  const bx = Math.max(0, Math.floor(b.x + halfW));
+  const by = Math.max(0, Math.floor(b.y + halfH));
+  const bx2 = Math.min(refW, Math.ceil(b.x + b.w + halfW));
+  const by2 = Math.min(refH, Math.ceil(b.y + b.h + halfH));
+  const bw = bx2 - bx, bh = by2 - by;
+  if (!(bw > 0) || !(bh > 0)) return null;
+  const c = makeCanvas(bw, bh);
+  if (!c) return null;
+  const g = c.getContext('2d');
+  if (!g) return null;
+  g.translate(halfW - bx, halfH - by);
+  g.beginPath();
+  g.arc(0, 0, radScale * r1, a0, a1);
+  g.arc(0, 0, radScale * r0, a1, a0, true);
+  g.closePath();
+  g.clip();
+  g.drawImage(src, -halfW, -halfH, refW, refH);
+  const slice = { canvas: c, bx, by, bw, bh, refW, refH };
+  byKey.set(key, slice);
+  return slice;
+}
+
+export function getCircleSlice(src, clipRadiusFrac) {
+  if (!src || !circleSliceCache) return null;
+  const nw = src.naturalWidth || src.width || 0;
+  const nh = src.naturalHeight || src.height || 0;
+  if (!(nw > 0) || !(nh > 0)) return null;
+  let byKey = circleSliceCache.get(src);
+  if (!byKey) { byKey = new Map(); circleSliceCache.set(src, byKey); }
+  const key = clipRadiusFrac.toFixed(3);
+  if (byKey.has(key)) return byKey.get(key);
+  const S = Math.max(nw, nh);
+  const halfS = S * 0.5;
+  const R = halfS * clipRadiusFrac;
+  const bx = Math.max(0, Math.floor(halfS - R - 1));
+  const by = Math.max(0, Math.floor(halfS - R - 1));
+  const bx2 = Math.min(S, Math.ceil(halfS + R + 1));
+  const by2 = Math.min(S, Math.ceil(halfS + R + 1));
+  const bw = bx2 - bx, bh = by2 - by;
+  if (!(bw > 0) || !(bh > 0)) return null;
+  const c = makeCanvas(bw, bh);
+  if (!c) return null;
+  const g = c.getContext('2d');
+  if (!g) return null;
+  g.translate(halfS - bx, halfS - by);
+  g.beginPath();
+  g.arc(0, 0, R, 0, TAU);
+  g.closePath();
+  g.clip();
+  g.drawImage(src, -halfS, -halfS, S, S);
+  const slice = { canvas: c, bx, by, bw, bh, refW: S, refH: S };
+  byKey.set(key, slice);
+  return slice;
+}
+
+function sector(ctx, img, size, a0, a1, r0, r1, rot, push = 0, noSave = false) {
   const half = size / 2;
   const src = getPrescaledSprite(img, size, size);
-  ctx.save();
-  ctx.rotate(rot);
-  ctx.translate(Math.cos((a0 + a1) / 2) * push, Math.sin((a0 + a1) / 2) * push);
-  ctx.beginPath();
-  ctx.arc(0, 0, half * r1, a0, a1);
-  ctx.arc(0, 0, half * r0, a1, a0, true);
-  ctx.closePath();
-  ctx.clip();
-  const nw = src.naturalWidth || src.width, nh = src.naturalHeight || src.height;
-  if (nw && nh) {
-    const b = wedgeBox(a0, a1, half * r0, half * r1);
-    const sx = Math.max(0, (b.x + half) / size * nw);
-    const sy = Math.max(0, (b.y + half) / size * nh);
-    const sw = Math.min(nw - sx, b.w / size * nw);
-    const sh = Math.min(nh - sy, b.h / size * nh);
-    if (sw > 0 && sh > 0) {
-      ctx.drawImage(src, sx, sy, sw, sh,
-        -half + sx / nw * size, -half + sy / nh * size, sw / nw * size, sh / nh * size);
-    }
-  } else {
-    ctx.drawImage(src, -half, -half, size, size);
+  const slice = getSectorSlice(src, a0, a1, r0, r1, false);
+  if (!noSave) ctx.save();
+  if (rot) ctx.rotate(rot);
+  if (push) {
+    const mid = (a0 + a1) * 0.5;
+    ctx.translate(Math.cos(mid) * push, Math.sin(mid) * push);
   }
-  ctx.restore();
+  if (slice) {
+    ctx.drawImage(
+      slice.canvas,
+      (slice.bx / slice.refW - 0.5) * size,
+      (slice.by / slice.refH - 0.5) * size,
+      (slice.bw / slice.refW) * size,
+      (slice.bh / slice.refH) * size,
+    );
+  } else {
+    ctx.beginPath();
+    ctx.arc(0, 0, half * r1, a0, a1);
+    ctx.arc(0, 0, half * r0, a1, a0, true);
+    ctx.closePath();
+    ctx.clip();
+    const nw = src.naturalWidth || src.width, nh = src.naturalHeight || src.height;
+    if (nw && nh) {
+      const b = wedgeBox(a0, a1, half * r0, half * r1);
+      const sx = Math.max(0, (b.x + half) / size * nw);
+      const sy = Math.max(0, (b.y + half) / size * nh);
+      const sw = Math.min(nw - sx, b.w / size * nw);
+      const sh = Math.min(nh - sy, b.h / size * nh);
+      if (sw > 0 && sh > 0) {
+        ctx.drawImage(src, sx, sy, sw, sh,
+          -half + sx / nw * size, -half + sy / nh * size, sw / nw * size, sh / nh * size);
+      }
+    } else {
+      ctx.drawImage(src, -half, -half, size, size);
+    }
+  }
+  if (!noSave) ctx.restore();
 }
 
 function circleCrop(ctx, img, size, clipRadiusFrac, dx, dy, scale, rot = 0) {
   const half = size / 2;
   const eff = size * Math.abs(scale);
   const src = getPrescaledSprite(img, eff, eff);
+  const slice = getCircleSlice(src, clipRadiusFrac);
   ctx.save();
-  ctx.translate(dx, dy);
-  ctx.rotate(rot);
-  ctx.scale(scale, scale);
-  ctx.beginPath();
-  ctx.arc(0, 0, half * clipRadiusFrac, 0, TAU);
-  ctx.closePath();
-  ctx.clip();
-  ctx.drawImage(src, -half, -half, size, size);
+  if (dx || dy) ctx.translate(dx, dy);
+  if (rot) ctx.rotate(rot);
+  if (scale !== 1) ctx.scale(scale, scale);
+  if (slice) {
+    ctx.drawImage(
+      slice.canvas,
+      (slice.bx / slice.refW - 0.5) * size,
+      (slice.by / slice.refH - 0.5) * size,
+      (slice.bw / slice.refW) * size,
+      (slice.bh / slice.refH) * size,
+    );
+  } else {
+    ctx.beginPath();
+    ctx.arc(0, 0, half * clipRadiusFrac, 0, TAU);
+    ctx.closePath();
+    ctx.clip();
+    ctx.drawImage(src, -half, -half, size, size);
+  }
   ctx.restore();
 }
 
@@ -888,8 +991,12 @@ function crop(ctx, img, sx, sy, sw, sh, dx, dy, dw, dh, rot = 0) {
   const src = getPrescaledSprite(img, fullW, fullH);
   const nw = src.naturalWidth || src.width;
   const nh = src.naturalHeight || src.height;
+  if (!rot) {
+    ctx.drawImage(src, nw * sx, nh * sy, nw * sw, nh * sh, dx - dw / 2, dy - dh / 2, dw, dh);
+    return;
+  }
   ctx.save();
-  ctx.translate(dx, dy);
+  if (dx || dy) ctx.translate(dx, dy);
   ctx.rotate(rot);
   ctx.drawImage(src, nw * sx, nh * sy, nw * sw, nh * sh, -dw / 2, -dh / 2, dw, dh);
   ctx.restore();
@@ -903,31 +1010,46 @@ function aspectDims(img, size) {
   return { w: size * s, h: size / s, ar };
 }
 
-function sectorAspect(ctx, img, w, h, a0, a1, r0, r1, rot, push = 0) {
+function sectorAspect(ctx, img, w, h, a0, a1, r0, r1, rot, push = 0, scale = 1) {
   const maxR = Math.max(w, h) * 0.55;
-  const src = getPrescaledSprite(img, w, h);
-  ctx.save();
-  ctx.rotate(rot);
-  const mid = (a0 + a1) * 0.5;
-  ctx.translate(Math.cos(mid) * push, Math.sin(mid) * push);
-  ctx.beginPath();
-  ctx.arc(0, 0, maxR * r1, a0, a1);
-  ctx.arc(0, 0, maxR * r0, a1, a0, true);
-  ctx.closePath();
-  ctx.clip();
+  const src = getPrescaledSprite(img, w * Math.abs(scale), h * Math.abs(scale));
   const nw = src.naturalWidth || src.width, nh = src.naturalHeight || src.height;
-  if (nw && nh) {
-    const b = wedgeBox(a0, a1, maxR * r0, maxR * r1);
-    const sx = Math.max(0, (b.x + w * 0.5) / w * nw);
-    const sy = Math.max(0, (b.y + h * 0.5) / h * nh);
-    const sw = Math.min(nw - sx, b.w / w * nw);
-    const sh = Math.min(nh - sy, b.h / h * nh);
-    if (sw > 0 && sh > 0) {
-      ctx.drawImage(src, sx, sy, sw, sh,
-        -w * 0.5 + sx / nw * w, -h * 0.5 + sy / nh * h, sw / nw * w, sh / nh * h);
-    }
+  const aspectMatch = nw && nh && Math.abs((w / h) - (nw / nh)) < 0.03;
+  const slice = aspectMatch ? getSectorSlice(src, a0, a1, r0, r1, true) : null;
+  ctx.save();
+  if (scale !== 1) ctx.scale(scale, scale);
+  if (rot) ctx.rotate(rot);
+  if (push) {
+    const mid = (a0 + a1) * 0.5;
+    ctx.translate(Math.cos(mid) * push, Math.sin(mid) * push);
+  }
+  if (slice) {
+    ctx.drawImage(
+      slice.canvas,
+      (slice.bx / slice.refW - 0.5) * w,
+      (slice.by / slice.refH - 0.5) * h,
+      (slice.bw / slice.refW) * w,
+      (slice.bh / slice.refH) * h,
+    );
   } else {
-    ctx.drawImage(src, -w * 0.5, -h * 0.5, w, h);
+    ctx.beginPath();
+    ctx.arc(0, 0, maxR * r1, a0, a1);
+    ctx.arc(0, 0, maxR * r0, a1, a0, true);
+    ctx.closePath();
+    ctx.clip();
+    if (nw && nh) {
+      const b = wedgeBox(a0, a1, maxR * r0, maxR * r1);
+      const sx = Math.max(0, (b.x + w * 0.5) / w * nw);
+      const sy = Math.max(0, (b.y + h * 0.5) / h * nh);
+      const sw = Math.min(nw - sx, b.w / w * nw);
+      const sh = Math.min(nh - sy, b.h / h * nh);
+      if (sw > 0 && sh > 0) {
+        ctx.drawImage(src, sx, sy, sw, sh,
+          -w * 0.5 + sx / nw * w, -h * 0.5 + sy / nh * h, sw / nw * w, sh / nh * h);
+      }
+    } else {
+      ctx.drawImage(src, -w * 0.5, -h * 0.5, w, h);
+    }
   }
   ctx.restore();
 }
@@ -983,23 +1105,64 @@ function featheredSprite(img, radiusFrac, cxFrac = 0, cyFrac = 0, innerFrac = 0.
   return c;
 }
 
+// Composite feathered disc + wider overlap halo into a single cached canvas so
+// boss underlays/cores do one drawImage instead of two full-size blits/frame.
+function featheredOverlapSprite(img, radiusFrac, cxFrac, cyFrac, innerFrac, alpha) {
+  const nw = img?.naturalWidth || img?.width || 0;
+  const nh = img?.naturalHeight || img?.height || 0;
+  if (!featherCache || !nw || !nh) return null;
+  let byKey = featherCache.get(img);
+  if (!byKey) { byKey = new Map(); featherCache.set(img, byKey); }
+  const key = `ov|${radiusFrac.toFixed(2)}|${cxFrac.toFixed(2)}|${cyFrac.toFixed(2)}|${innerFrac.toFixed(2)}|${alpha.toFixed(3)}`;
+  if (byKey.has(key)) return byKey.get(key);
+  const halo = featheredSprite(img, radiusFrac * 1.09, cxFrac, cyFrac, Math.min(innerFrac, 0.45));
+  const main = featheredSprite(img, radiusFrac, cxFrac, cyFrac, innerFrac);
+  if (!halo || !main) return null;
+  const c = makeCanvas(nw, nh);
+  if (!c) return null;
+  const g = c.getContext('2d');
+  if (!g) return null;
+  g.globalAlpha = alpha * 0.22;
+  g.drawImage(halo, 0, 0, nw, nh);
+  g.globalAlpha = alpha;
+  g.drawImage(main, 0, 0, nw, nh);
+  byKey.set(key, c);
+  return c;
+}
+
 // Draw img (w x h, centered at dx,dy minus srcOff) masked to a feathered
 // disc of radius radiusFrac * min(w,h)/2 centered on (dx,dy).
 function drawFeatheredDisc(ctx, img, w, h, dx, dy, radiusFrac, opts = {}) {
   const { rot = 0, scale = 1, alpha = 1, srcOffX = 0, srcOffY = 0, feather = 0.62, overlap = false } = opts;
-  // Overlap halo: a larger, fainter, wider-feather copy under the disc so
-  // the rim lands on same-tone body tone instead of bare background/sectors
-  // (boss hurt squash widens sector gaps and used to expose the rim).
+  const halfMin = Math.min(w, h) / 2;
+  const cxFrac = srcOffX / halfMin;
+  const cyFrac = srcOffY / halfMin;
+  // Overlap halo: bake halo + main disc into one cached canvas when available
+  // (cuts boss backing/core blit pixels in half with pixel-equivalent output).
+  const baked = overlap ? featheredOverlapSprite(img, radiusFrac, cxFrac, cyFrac, feather, alpha) : null;
+  if (baked) {
+    const src = getPrescaledSprite(baked, w * Math.abs(scale), h * Math.abs(scale));
+    if (!rot && scale === 1) {
+      ctx.drawImage(src, dx - w / 2 - srcOffX, dy - h / 2 - srcOffY, w, h);
+    } else {
+      ctx.save();
+      if (dx || dy) ctx.translate(dx, dy);
+      if (rot) ctx.rotate(rot);
+      if (scale !== 1) ctx.scale(scale, scale);
+      ctx.drawImage(src, -w / 2 - srcOffX, -h / 2 - srcOffY, w, h);
+      ctx.restore();
+    }
+    return;
+  }
   if (overlap) {
     drawFeatheredDisc(ctx, img, w, h, dx, dy, radiusFrac * 1.09,
       { rot, scale, alpha: alpha * 0.22, srcOffX, srcOffY, feather: Math.min(feather, 0.45) });
   }
-  const halfMin = Math.min(w, h) / 2;
-  const feathered = featheredSprite(img, radiusFrac, srcOffX / halfMin, srcOffY / halfMin, feather);
+  const feathered = featheredSprite(img, radiusFrac, cxFrac, cyFrac, feather);
   ctx.save();
-  ctx.translate(dx, dy);
-  ctx.rotate(rot);
-  ctx.scale(scale, scale);
+  if (dx || dy) ctx.translate(dx, dy);
+  if (rot) ctx.rotate(rot);
+  if (scale !== 1) ctx.scale(scale, scale);
   if (alpha !== 1) ctx.globalAlpha *= alpha;
   if (feathered) {
     const src = getPrescaledSprite(feathered, w * Math.abs(scale), h * Math.abs(scale));
@@ -1093,10 +1256,9 @@ const TENTACLE_LAYERS = [
   [0.24, 'rgba(224, 198, 255, 0.88)'],
 ];
 
-function drawTaperedTentacle(ctx, pts, rootWidth, layers) {
+function drawTaperedTentacle(ctx, pts, rootWidth, layers, subdiv = 3) {
   const n = pts.length;
   if (n < 2) return;
-  const subdiv = 3;
   let m = 0;
   for (let i = 0; i < n - 1 && m < 94; i++) {
     const p1 = pts[i], p2 = pts[i + 1];
@@ -1599,7 +1761,7 @@ export function drawRiggedPlayer(ctx, world, p, dt, opts = {}) {
     ctx.save();
     ctx.translate(wx, wy);
     const spin = s.angle + rig.t * (0.45 + i * 0.16);
-    sector(ctx, img, size * s.sizeMul, -0.48, 0.48, 0.28, 1.0, spin, 0);
+    sector(ctx, img, size * s.sizeMul, -0.48, 0.48, 0.28, 1.0, spin, 0, true);
     ctx.restore();
     if (opts.skeleton) dot(ctx, wx, wy, '#7df9ff');
   }
@@ -1643,6 +1805,8 @@ export function drawRiggedPlayer(ctx, world, p, dt, opts = {}) {
 
   // Outer 8 petals: slow clockwise rotation + inertia lag + recoil flare (immediate hit response).
   const outerRotBase = rig.t * 0.18 + rig.phase;
+  ctx.save();
+  ctx.translate(lagX * 0.78 + hl.outerX, lagY * 0.78 + hl.outerY);
   for (let i = 0; i < 8; i++) {
     const a = (i / 8) * TAU;
     const wave = Math.sin(rig.t * 2.2 + i * 0.9 + rig.phase) * 0.055
@@ -1655,14 +1819,14 @@ export function drawRiggedPlayer(ctx, world, p, dt, opts = {}) {
     const push = (open - 0.46) * size * 0.12 - rv * size * 0.135
       + rig.recoilVal * size * 0.055 * (1 - aimResp.flare)
       + fireHold * size * (aimResp.flare * 0.062 - aimResp.tuck * 0.046);
-    ctx.save();
-    ctx.translate(lagX * 0.78 + hl.outerX, lagY * 0.78 + hl.outerY);
     sector(ctx, img, size, a - TAU / 16 - 0.035, a + TAU / 16 + 0.035, 0.48, 1.03,
       outerRotBase + wave + rig.petalRecoil[i].dir * rv * 0.16
       + fireHold * aimResp.splay * 0.12, push);
-    ctx.restore();
-    if (opts.skeleton) {
-      const pa = a + outerRotBase;
+  }
+  ctx.restore();
+  if (opts.skeleton) {
+    for (let i = 0; i < 8; i++) {
+      const pa = (i / 8) * TAU + outerRotBase;
       dot(ctx, Math.cos(pa) * size * 0.48, Math.sin(pa) * size * 0.48, '#ffd166');
     }
   }
@@ -1681,6 +1845,9 @@ export function drawRiggedPlayer(ctx, world, p, dt, opts = {}) {
   // Inner 8 petals: CLEARLY visible faster counter-rotation (-0.88 rad/s vs +0.18 outer) + 0.04s delayed hit shift.
   const innerRotBase = -rig.t * 0.88 - rig.phase * 1.3;
   const innerBreathe = Math.sin(rig.t * 2.5 + rig.phase + Math.PI) * size * 0.022;
+  ctx.save();
+  ctx.translate(lagX * 0.44 + hl.innerX, lagY * 0.44 + hl.innerY);
+  applyHitLayerScale(ctx, rig, HIT_LAYER_DELAY.inner);
   for (let i = 0; i < 8; i++) {
     const a = (i / 8) * TAU;
     const wave = Math.sin(rig.t * 3.4 + i * 1.1 + rig.phase) * 0.06
@@ -1690,14 +1857,13 @@ export function drawRiggedPlayer(ctx, world, p, dt, opts = {}) {
     const aimResp = petalAimResponse(angDiff(a + innerRotBase, aim));
     const push = (open - 0.46) * size * 0.055 + innerBreathe - rig.recoilVal * size * 0.065
       + fireHold * size * (aimResp.flare * 0.036 - aimResp.tuck * 0.028);
-    ctx.save();
-    ctx.translate(lagX * 0.44 + hl.innerX, lagY * 0.44 + hl.innerY);
-    applyHitLayerScale(ctx, rig, HIT_LAYER_DELAY.inner);
     sector(ctx, img, size * 0.94, a - TAU / 16 - 0.02, a + TAU / 16 + 0.02, 0.24, 0.60,
       innerRotBase + wave + fireHold * aimResp.splay * 0.07, push);
-    ctx.restore();
-    if (opts.skeleton) {
-      const pa = a + innerRotBase;
+  }
+  ctx.restore();
+  if (opts.skeleton) {
+    for (let i = 0; i < 8; i++) {
+      const pa = (i / 8) * TAU + innerRotBase;
       dot(ctx, Math.cos(pa) * size * 0.28, Math.sin(pa) * size * 0.28, '#ff77aa');
     }
   }
@@ -1716,9 +1882,8 @@ export function drawRiggedPlayer(ctx, world, p, dt, opts = {}) {
   // Aim emitter petal: extends forward on fire and snaps back cleanly.
   ctx.save();
   ctx.translate(lagX * 0.58 + hl.outerX, lagY * 0.58 + hl.outerY);
-  ctx.rotate(aim);
   const emitterPush = (opts.firing ? size * 0.045 : 0) - rig.recoilVal * size * 0.14;
-  sector(ctx, img, size * 1.02, -0.28, 0.28, 0.54, 1.02, 0, emitterPush);
+  sector(ctx, img, size * 1.02, -0.28, 0.28, 0.54, 1.02, aim, emitterPush, true);
   ctx.restore();
 
   // Evolution stage 1..4 visual layers driven by evolutionStage() & dominantSchool().
@@ -1736,23 +1901,26 @@ export function drawRiggedPlayer(ctx, world, p, dt, opts = {}) {
     ctx.stroke();
 
     const budCount = stage >= 4 ? 6 : stage >= 2 ? 4 : 2;
+    const budR = size * (0.50 + stage * 0.045);
+    const tipY = -size * (0.055 + stage * 0.01);
+    const sideX = size * 0.03;
+    const botY = size * 0.04;
+    ctx.fillStyle = evoColor;
+    ctx.globalAlpha = (opts.alpha ?? 1) * 0.85;
+    ctx.beginPath();
     for (let i = 0; i < budCount; i++) {
       const a = rig.t * (1.2 + stage * 0.25) + (i / budCount) * TAU;
-      const r = size * (0.50 + stage * 0.045);
-      ctx.save();
-      ctx.translate(Math.cos(a) * r, Math.sin(a) * r);
-      ctx.rotate(a + Math.PI / 2);
-      ctx.fillStyle = evoColor;
-      ctx.globalAlpha = (opts.alpha ?? 1) * 0.85;
-      ctx.beginPath();
-      ctx.moveTo(0, -size * (0.055 + stage * 0.01));
-      ctx.lineTo(size * 0.03, 0);
-      ctx.lineTo(0, size * 0.04);
-      ctx.lineTo(-size * 0.03, 0);
+      const ca = Math.cos(a), sa = Math.sin(a);
+      const bx = ca * budR, by = sa * budR;
+      // Local rotation (a + PI/2): cos = -sa, sin = ca.
+      const rc = -sa, rs = ca;
+      ctx.moveTo(bx - rs * tipY, by + rc * tipY);
+      ctx.lineTo(bx + rc * sideX, by + rs * sideX);
+      ctx.lineTo(bx - rs * botY, by + rc * botY);
+      ctx.lineTo(bx - rc * sideX, by - rs * sideX);
       ctx.closePath();
-      ctx.fill();
-      ctx.restore();
     }
+    ctx.fill();
 
     // Stage 2 (生长装甲): segmented geometric armor ring.
     if (stage >= 2) {
@@ -1761,12 +1929,14 @@ export function drawRiggedPlayer(ctx, world, p, dt, opts = {}) {
       ctx.lineWidth = 2.2;
       const segs = 6;
       const step = TAU / segs;
+      const r2 = size * 0.56;
+      ctx.beginPath();
       for (let i = 0; i < segs; i++) {
         const s0 = -rig.t * 0.65 + i * step;
-        ctx.beginPath();
-        ctx.arc(0, 0, size * 0.56, s0, s0 + step * 0.55);
-        ctx.stroke();
+        ctx.moveTo(Math.cos(s0) * r2, Math.sin(s0) * r2);
+        ctx.arc(0, 0, r2, s0, s0 + step * 0.55);
       }
+      ctx.stroke();
     }
 
     // Stage 3 (觉醒): dual counter-rotating energy crown arcs.
@@ -1774,12 +1944,14 @@ export function drawRiggedPlayer(ctx, world, p, dt, opts = {}) {
       ctx.strokeStyle = '#ffffff';
       ctx.globalAlpha = (opts.alpha ?? 1) * 0.55;
       ctx.lineWidth = 1.6;
+      const r3 = size * 0.66;
+      ctx.beginPath();
       for (let i = 0; i < 3; i++) {
         const s0 = rig.t * 1.15 + (i / 3) * TAU;
-        ctx.beginPath();
-        ctx.arc(0, 0, size * 0.66, s0, s0 + 0.85);
-        ctx.stroke();
+        ctx.moveTo(Math.cos(s0) * r3, Math.sin(s0) * r3);
+        ctx.arc(0, 0, r3, s0, s0 + 0.85);
       }
+      ctx.stroke();
     }
 
     // Stage 4 (终极绽放): radiant star-bloom crest & golden outer crown.
@@ -1898,9 +2070,10 @@ export function drawRiggedDrifter(ctx, world, e, dt, opts = {}) {
 
   // Draw tapered smooth-curve tentacles BEHIND the bell.
   const layers = TENTACLE_LAYERS;
+  const tentSubdiv = (world?.quality || getQuality()) === 'high' ? 3 : 2;
   rig.chains.forEach((chain, i) => {
     const sp = rig.chainSpecs[i];
-    drawTaperedTentacle(ctx, chain.nodes, size * sp.rootW, layers);
+    drawTaperedTentacle(ctx, chain.nodes, size * sp.rootW, layers, tentSubdiv);
     if (opts.skeleton) {
       const pts = chain.nodes;
       ctx.strokeStyle = '#7df9ff'; ctx.lineWidth = 1.4;
@@ -1991,11 +2164,13 @@ export function drawRiggedDrifter(ctx, world, e, dt, opts = {}) {
   }
   ctx.restore();
 
-  ctx.save();
-  ctx.translate(e.x, e.y);
-  applyHitTransform(ctx, hit, rig.hitAngle, size, rig.hitArcBoost);
-  flashOverlay(ctx, 'drifter', size, heading + Math.PI / 2, opts.flash ?? 0);
-  ctx.restore();
+  if ((opts.flash ?? 0) > 0) {
+    ctx.save();
+    ctx.translate(e.x, e.y);
+    applyHitTransform(ctx, hit, rig.hitAngle, size, rig.hitArcBoost);
+    flashOverlay(ctx, 'drifter', size, heading + Math.PI / 2, opts.flash);
+    ctx.restore();
+  }
   return true;
 }
 
@@ -2222,14 +2397,16 @@ export function drawRiggedDarter(ctx, world, e, dt, opts = {}) {
   }
   ctx.restore();
 
-  ctx.save();
-  ctx.translate(e.x, e.y);
-  applyHitTransform(ctx, hit, rig.hitAngle, size, rig.hitArcBoost);
-  ctx.rotate(heading);
-  ctx.translate(pullPx, tremorPx);
-  ctx.scale(stretch, 1 / Math.sqrt(Math.max(0.45, stretch)));
-  flashOverlay(ctx, 'darter', size * 1.12, 0, opts.flash ?? 0, atlas ? atlas.white : null);
-  ctx.restore();
+  if ((opts.flash ?? 0) > 0) {
+    ctx.save();
+    ctx.translate(e.x, e.y);
+    applyHitTransform(ctx, hit, rig.hitAngle, size, rig.hitArcBoost);
+    ctx.rotate(heading);
+    ctx.translate(pullPx, tremorPx);
+    ctx.scale(stretch, 1 / Math.sqrt(Math.max(0.45, stretch)));
+    flashOverlay(ctx, 'darter', size * 1.12, 0, opts.flash, atlas ? atlas.white : null);
+    ctx.restore();
+  }
   return true;
 }
 
@@ -2312,11 +2489,13 @@ export function drawRiggedSpitter(ctx, world, e, dt, opts = {}) {
 
   ctx.restore();
 
-  ctx.save();
-  ctx.translate(e.x, e.y);
-  applyHitTransform(ctx, hit, rig.hitAngle, size, rig.hitArcBoost);
-  flashOverlay(ctx, 'spitter', size, rot, opts.flash ?? 0);
-  ctx.restore();
+  if ((opts.flash ?? 0) > 0) {
+    ctx.save();
+    ctx.translate(e.x, e.y);
+    applyHitTransform(ctx, hit, rig.hitAngle, size, rig.hitArcBoost);
+    flashOverlay(ctx, 'spitter', size, rot, opts.flash);
+    ctx.restore();
+  }
   return true;
 }
 
@@ -2370,11 +2549,13 @@ export function drawRiggedWeaver(ctx, world, e, dt, opts = {}) {
   crop(ctx, img, 0.38, 0.24, 0.24, 0.62, 0, size * 0.05, w * 0.26 * breathe, size * 0.62);
   ctx.restore();
 
-  ctx.save();
-  ctx.translate(e.x, e.y + bob * 0.4);
-  applyHitTransform(ctx, hit, rig.hitAngle, size, rig.hitArcBoost);
-  flashOverlay(ctx, 'weaver', size, rot, opts.flash ?? 0);
-  ctx.restore();
+  if ((opts.flash ?? 0) > 0) {
+    ctx.save();
+    ctx.translate(e.x, e.y + bob * 0.4);
+    applyHitTransform(ctx, hit, rig.hitAngle, size, rig.hitArcBoost);
+    flashOverlay(ctx, 'weaver', size, rot, opts.flash);
+    ctx.restore();
+  }
   return true;
 }
 
@@ -2440,11 +2621,13 @@ export function drawRiggedBrute(ctx, world, e, dt, opts = {}) {
   }
   ctx.restore();
 
-  ctx.save();
-  ctx.translate(e.x, e.y);
-  applyHitTransform(ctx, hit, rig.hitAngle, size, rig.hitArcBoost);
-  flashOverlay(ctx, 'brute', size, rot, opts.flash ?? 0);
-  ctx.restore();
+  if ((opts.flash ?? 0) > 0) {
+    ctx.save();
+    ctx.translate(e.x, e.y);
+    applyHitTransform(ctx, hit, rig.hitAngle, size, rig.hitArcBoost);
+    flashOverlay(ctx, 'brute', size, rot, opts.flash);
+    ctx.restore();
+  }
   return true;
 }
 
@@ -3011,6 +3194,7 @@ function drawBossVoidEye(ctx, world, e, rig, img, spriteName, size, dt, hit, opt
     [0.20, 'rgba(216, 180, 254, 0.75)'],
   ];
   const sweepBoost = sweeping ? 2.4 : (phase >= 2 ? 1.35 : 1.0);
+  const tentSubdiv = (world?.quality || getQuality()) === 'high' ? 3 : 2;
   rig.chains.forEach((chain, i) => {
     const baseA = ((i + 0.5) / 8) * TAU + Math.sin(rig.t * 1.4 + i) * 0.14;
     const sweepAng = (sweeping && e.actionData?.curAngle !== undefined)
@@ -3020,7 +3204,7 @@ function drawBossVoidEye(ctx, world, e, rig, img, spriteName, size, dt, hit, opt
     const ay = e.y + Math.sin(sweepAng) * h * 0.29;
     chain.step(ax, ay, dt, 0.83, 19 * sweepBoost, rig.t, i * 1.9 + rig.phase,
       (3.0 + (i % 3) * 0.8) * sweepBoost, Math.cos(sweepAng) * 18, Math.sin(sweepAng) * 18);
-    drawTaperedTentacle(ctx, chain.nodes, size * 0.030, tendrilLayers);
+    drawTaperedTentacle(ctx, chain.nodes, size * 0.030, tendrilLayers, tentSubdiv);
   });
 
   const bl = computeBossLag(rig, size, dt);
@@ -3084,10 +3268,41 @@ function drawBossVoidEye(ctx, world, e, rig, img, spriteName, size, dt, hit, opt
   // 3. Upper & lower crystalline eyelids closing smoothly during blink / squint.
   if (lidClose > 0.01) {
     const lidH = eyeRy * clamp(lidClose, 0, 1) * 1.08;
-    const upperGrad = ctx.createLinearGradient(0, -eyeRy, 0, -eyeRy + lidH);
-    upperGrad.addColorStop(0, '#120824');
-    upperGrad.addColorStop(0.75, '#241042');
-    upperGrad.addColorStop(1, '#581c87');
+    const qRy = Math.round(eyeRy);
+    const qLh = Math.max(1, Math.round(lidH));
+    let upperGrad, lowerGrad;
+    if (gradientCache) {
+      let byKey = gradientCache.get(ctx);
+      if (!byKey) { byKey = new Map(); gradientCache.set(ctx, byKey); }
+      const uKey = `lid-u|${qRy}|${qLh}`;
+      const lKey = `lid-l|${qRy}|${qLh}`;
+      upperGrad = byKey.get(uKey);
+      if (!upperGrad) {
+        if (byKey.size > 96) byKey.clear();
+        upperGrad = ctx.createLinearGradient(0, -qRy, 0, -qRy + qLh);
+        upperGrad.addColorStop(0, '#120824');
+        upperGrad.addColorStop(0.75, '#241042');
+        upperGrad.addColorStop(1, '#581c87');
+        byKey.set(uKey, upperGrad);
+      }
+      lowerGrad = byKey.get(lKey);
+      if (!lowerGrad) {
+        lowerGrad = ctx.createLinearGradient(0, qRy, 0, qRy - qLh);
+        lowerGrad.addColorStop(0, '#120824');
+        lowerGrad.addColorStop(0.75, '#241042');
+        lowerGrad.addColorStop(1, '#581c87');
+        byKey.set(lKey, lowerGrad);
+      }
+    } else {
+      upperGrad = ctx.createLinearGradient(0, -eyeRy, 0, -eyeRy + lidH);
+      upperGrad.addColorStop(0, '#120824');
+      upperGrad.addColorStop(0.75, '#241042');
+      upperGrad.addColorStop(1, '#581c87');
+      lowerGrad = ctx.createLinearGradient(0, eyeRy, 0, eyeRy - lidH);
+      lowerGrad.addColorStop(0, '#120824');
+      lowerGrad.addColorStop(0.75, '#241042');
+      lowerGrad.addColorStop(1, '#581c87');
+    }
     ctx.fillStyle = upperGrad;
     ctx.beginPath();
     ctx.moveTo(-eyeRx - 4, -eyeRy - 4);
@@ -3100,10 +3315,6 @@ function drawBossVoidEye(ctx, world, e, rig, img, spriteName, size, dt, hit, opt
     ctx.lineWidth = Math.max(1.6, size * 0.012);
     ctx.stroke();
 
-    const lowerGrad = ctx.createLinearGradient(0, eyeRy, 0, eyeRy - lidH);
-    lowerGrad.addColorStop(0, '#120824');
-    lowerGrad.addColorStop(0.75, '#241042');
-    lowerGrad.addColorStop(1, '#581c87');
     ctx.fillStyle = lowerGrad;
     ctx.beginPath();
     ctx.moveTo(-eyeRx - 4, eyeRy + 4);
@@ -3145,10 +3356,12 @@ function drawBossVoidEye(ctx, world, e, rig, img, spriteName, size, dt, hit, opt
   ctx.drawImage(getPrescaledSprite(img, w, h), -w * 0.5, -h * 0.5, w, h);
   ctx.restore();
 
-  ctx.save();
-  ctx.translate(blInnerX, blInnerY);
-  flashOverlayDims(ctx, spriteName, w, h, 0, opts.flash ?? 0, BOSS_FLASH);
-  ctx.restore();
+  if ((opts.flash ?? 0) > 0) {
+    ctx.save();
+    ctx.translate(blInnerX, blInnerY);
+    flashOverlayDims(ctx, spriteName, w, h, 0, opts.flash, BOSS_FLASH);
+    ctx.restore();
+  }
   ctx.restore();
   return true;
 }
@@ -3253,10 +3466,12 @@ function drawBossMagmaBeast(ctx, world, e, rig, img, spriteName, size, dt, hit, 
   }
   ctx.restore();
 
-  ctx.save();
-  ctx.translate(blInnerX, blInnerY);
-  flashOverlayDims(ctx, spriteName, w, h, 0, opts.flash ?? 0, BOSS_FLASH);
-  ctx.restore();
+  if ((opts.flash ?? 0) > 0) {
+    ctx.save();
+    ctx.translate(blInnerX, blInnerY);
+    flashOverlayDims(ctx, spriteName, w, h, 0, opts.flash, BOSS_FLASH);
+    ctx.restore();
+  }
   ctx.restore();
   return true;
 }
@@ -3299,6 +3514,7 @@ function drawBossAbyssMother(ctx, world, e, rig, img, spriteName, size, dt, hit,
     [0.54, 'rgba(45, 212, 191, 0.72)'],
     [0.22, 'rgba(165, 243, 252, 0.85)'],
   ];
+  const tentSubdiv = (world?.quality || getQuality()) === 'high' ? 3 : 2;
   rig.chains.forEach((chain, i) => {
     const off = (i - 2.5) / 2.5;
     const ax = e.x + off * w * (0.28 + bell * 0.04);
@@ -3306,7 +3522,7 @@ function drawBossAbyssMother(ctx, world, e, rig, img, spriteName, size, dt, hit,
     const flare = (pushing || ringing) ? 34 : 14;
     chain.step(ax, ay, dt, 0.85, 22, rig.t, i * 1.6 + rig.phase, 2.4 + (i % 3) * 0.6,
       off * flare, 18 + (pushing ? 20 : 0));
-    drawTaperedTentacle(ctx, chain.nodes, size * 0.026, abyssLayers);
+    drawTaperedTentacle(ctx, chain.nodes, size * 0.026, abyssLayers, tentSubdiv);
   });
 
   const bl = computeBossLag(rig, size, dt);
@@ -3381,10 +3597,12 @@ function drawBossAbyssMother(ctx, world, e, rig, img, spriteName, size, dt, hit,
   drawFeatheredDisc(ctx, img, w, h, 0, 0, 0.4, { rot: mawRot, scale: orificeScale, srcOffX: ox, srcOffY: oy, alpha: 0.66, feather: 0.2, overlap: true });
   ctx.restore();
 
-  ctx.save();
-  ctx.translate(blInnerX, blInnerY);
-  flashOverlayDims(ctx, spriteName, w, h, 0, opts.flash ?? 0, BOSS_FLASH);
-  ctx.restore();
+  if ((opts.flash ?? 0) > 0) {
+    ctx.save();
+    ctx.translate(blInnerX, blInnerY);
+    flashOverlayDims(ctx, spriteName, w, h, 0, opts.flash, BOSS_FLASH);
+    ctx.restore();
+  }
   ctx.restore();
   return true;
 }
@@ -3417,13 +3635,14 @@ function drawBossFinalBloom(ctx, world, e, rig, img, spriteName, size, dt, hit, 
     [1.0, 'rgba(130, 42, 165, 0.52)'],
     [0.45, 'rgba(218, 125, 240, 0.78)'],
   ];
+  const tentSubdiv = (world?.quality || getQuality()) === 'high' ? 3 : 2;
   rig.chains.forEach((chain, i) => {
     const a = (i / 8) * TAU + rig.t * 0.16 + rig.phase;
     const ax = e.x + Math.cos(a) * size * 0.30;
     const ay = e.y + Math.sin(a) * size * 0.30;
     chain.step(ax, ay, dt, 0.84, 16, rig.t, i * 2.1 + rig.phase, 2.8 + (i % 4) * 0.7,
       Math.cos(a) * 14, Math.sin(a) * 14);
-    drawTaperedTentacle(ctx, chain.nodes, size * 0.028, tendrilLayers);
+    drawTaperedTentacle(ctx, chain.nodes, size * 0.028, tendrilLayers, tentSubdiv);
   });
 
   const bl = computeBossLag(rig, size, dt);
@@ -3491,17 +3710,16 @@ function drawBossFinalBloom(ctx, world, e, rig, img, spriteName, size, dt, hit, 
     const pieceScale = dilate * (1 + breath * 0.035);
     const pieceRot = coreBaseRot + Math.sin(rig.t * 1.8 + pPhase) * 0.065 + (dilate - 1) * (i % 2 ? 0.16 : -0.16);
     const piecePush = (dilate - 1) * size * 0.042 + breath * size * 0.012;
-    ctx.save();
-    ctx.scale(pieceScale, pieceScale);
-    sectorAspect(ctx, coreImg, w, h, a - TAU / 10 - 0.18, a + TAU / 10 + 0.18, 0, 0.45, pieceRot, piecePush);
-    ctx.restore();
+    sectorAspect(ctx, coreImg, w, h, a - TAU / 10 - 0.18, a + TAU / 10 + 0.18, 0, 0.45, pieceRot, piecePush, pieceScale);
   }
   ctx.restore();
 
-  ctx.save();
-  ctx.translate(blInnerX, blInnerY);
-  flashOverlayDims(ctx, spriteName, w, h, 0, opts.flash ?? 0, BOSS_FLASH);
-  ctx.restore();
+  if ((opts.flash ?? 0) > 0) {
+    ctx.save();
+    ctx.translate(blInnerX, blInnerY);
+    flashOverlayDims(ctx, spriteName, w, h, 0, opts.flash, BOSS_FLASH);
+    ctx.restore();
+  }
   ctx.restore();
   return true;
 }

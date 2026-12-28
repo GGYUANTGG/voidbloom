@@ -2,14 +2,15 @@
 // level-up draft, game over and victory. Each returns its clickable buttons
 // so main.js can route mouse clicks without knowing the layout.
 
-import { ICON_COLOR, drawIcon, traceCutDiamond } from './icons.js?v=20261228a';
-import { getSettings } from './settings.js?v=20261228a';
-import { MODES, ACHIEVEMENTS, CODEX_ENEMIES, getStats } from './meta.js?v=20261228a';
-import { SCHOOLS, EVOLUTION_NAMES, evolutionStage } from './builds.js?v=20261228a';
-import { sprite, spriteWhite } from './painted.js?v=20261228a';
-import { formatBuildSummary } from './world.js?v=20261228a';
-import { L } from './i18n.js?v=20261228a';
-import { getQuality } from './backdrop.js?v=20261228a';
+import { ICON_COLOR, drawIcon, traceCutDiamond } from './icons.js?v=20261228b';
+import { getSettings } from './settings.js?v=20261228b';
+import { MODES, ACHIEVEMENTS, CODEX_ENEMIES, getStats } from './meta.js?v=20261228b';
+import { SCHOOLS, EVOLUTION_NAMES, evolutionStage } from './builds.js?v=20261228b';
+import { sprite, spriteWhite } from './painted.js?v=20261228b';
+import { formatBuildSummary } from './world.js?v=20261228b';
+import { L } from './i18n.js?v=20261228b';
+import { getQuality } from './backdrop.js?v=20261228b';
+import { measureTextCached } from './hud.js?v=20261228b';
 
 // UI language: settings.language switches main-menu/settings/codex chrome.
 // (Ability/enemy names stay bilingual by design.)
@@ -61,28 +62,53 @@ function formatRunTime(seconds) {
   return `${m}:${String(r).padStart(2, '0')}`;
 }
 
+const wrapCacheByCtx = typeof WeakMap !== 'undefined' ? new WeakMap() : null;
+const screenGradCacheByCtx = typeof WeakMap !== 'undefined' ? new WeakMap() : null;
+
+function getScreenGradMap(ctx) {
+  if (!screenGradCacheByCtx || !ctx) return null;
+  let map = screenGradCacheByCtx.get(ctx);
+  if (!map) { map = new Map(); screenGradCacheByCtx.set(ctx, map); }
+  if (map.size > 128) map.clear();
+  return map;
+}
+
 function drawWrappedCJK(ctx, text, x, y, maxWidth, lineHeight, maxLines = 2) {
   const str = String(text || '');
   if (!str) return 0;
-  const lines = [];
-  let line = '';
-  for (let i = 0; i < str.length; i++) {
-    const ch = str[i];
-    const next = line + ch;
-    if (ctx.measureText(next).width <= maxWidth || !line) {
-      line = next;
-    } else {
-      lines.push(line);
-      line = ch;
-      if (lines.length >= maxLines - 1) {
-        let rest = line + str.slice(i + 1);
-        while (rest.length > 1 && ctx.measureText(`${rest}…`).width > maxWidth) rest = rest.slice(0, -1);
-        line = rest.length < str.slice(i).length ? `${rest}…` : rest;
-        break;
+  let lines = null;
+  let map = null;
+  const cacheKey = `${ctx.font || ''}\0${Math.round(maxWidth)}\0${maxLines}\0${str}`;
+  if (wrapCacheByCtx && ctx) {
+    map = wrapCacheByCtx.get(ctx);
+    if (!map) { map = new Map(); wrapCacheByCtx.set(ctx, map); }
+    lines = map.get(cacheKey);
+  }
+  if (!lines) {
+    lines = [];
+    let line = '';
+    for (let i = 0; i < str.length; i++) {
+      const ch = str[i];
+      const next = line + ch;
+      if (measureTextCached(ctx, next) <= maxWidth || !line) {
+        line = next;
+      } else {
+        lines.push(line);
+        line = ch;
+        if (lines.length >= maxLines - 1) {
+          let rest = line + str.slice(i + 1);
+          while (rest.length > 1 && measureTextCached(ctx, `${rest}…`) > maxWidth) rest = rest.slice(0, -1);
+          line = rest.length < str.slice(i).length ? `${rest}…` : rest;
+          break;
+        }
       }
     }
+    if (line) lines.push(line);
+    if (map) {
+      if (map.size >= 256) map.clear();
+      map.set(cacheKey, lines);
+    }
   }
-  if (line) lines.push(line);
   for (let i = 0; i < lines.length; i++) {
     ctx.fillText(lines[i], x, y + i * lineHeight, maxWidth);
   }
@@ -206,13 +232,19 @@ export function drawOpaqueBackplate(ctx, world) {
   ctx.globalAlpha = 1;
   ctx.fillStyle = '#04030c';
   ctx.fillRect(0, 0, width, height);
-  const lift = ctx.createRadialGradient(
-    cx, cy, Math.min(width, height) * 0.08,
-    cx, cy, Math.max(width, height) * 0.72,
-  );
-  lift.addColorStop(0, 'rgba(28, 18, 62, 0.42)');
-  lift.addColorStop(0.55, 'rgba(12, 8, 30, 0.18)');
-  lift.addColorStop(1, 'rgba(4, 3, 12, 0)');
+  const gMap = getScreenGradMap(ctx);
+  const key = `bp|${width}x${height}`;
+  let lift = gMap?.get(key);
+  if (!lift) {
+    lift = ctx.createRadialGradient(
+      cx, cy, Math.min(width, height) * 0.08,
+      cx, cy, Math.max(width, height) * 0.72,
+    );
+    lift.addColorStop(0, 'rgba(28, 18, 62, 0.42)');
+    lift.addColorStop(0.55, 'rgba(12, 8, 30, 0.18)');
+    lift.addColorStop(1, 'rgba(4, 3, 12, 0)');
+    gMap?.set(key, lift);
+  }
   ctx.fillStyle = lift;
   ctx.fillRect(0, 0, width, height);
   ctx.restore();
@@ -393,12 +425,20 @@ function drawMedallion(ctx, choice, cx, cy, r, accentColor, accentRgb, hoverT, t
   ctx.translate(cx, cy);
 
   // Radial crystal aura behind medallion
+  const gMap = getScreenGradMap(ctx);
   if (!fxOff) {
-    const auraR = r * (1.75 + hoverT * 0.35);
-    const aura = ctx.createRadialGradient(0, 0, r * 0.25, 0, 0, auraR);
-    aura.addColorStop(0, rgbaStr(accentRgb, 0.32 + hoverT * 0.2));
-    aura.addColorStop(0.55, rgbaStr(accentRgb, 0.10 + hoverT * 0.08));
-    aura.addColorStop(1, 'rgba(0,0,0,0)');
+    const hoverQ = Math.round(hoverT * 10);
+    const auraR = r * (1.75 + (hoverQ * 0.1) * 0.35);
+    const auraKey = `aura|${accentColor}|${r}|${hoverQ}`;
+    let aura = gMap?.get(auraKey);
+    if (!aura) {
+      const h = hoverQ * 0.1;
+      aura = ctx.createRadialGradient(0, 0, r * 0.25, 0, 0, auraR);
+      aura.addColorStop(0, rgbaStr(accentRgb, 0.32 + h * 0.2));
+      aura.addColorStop(0.55, rgbaStr(accentRgb, 0.10 + h * 0.08));
+      aura.addColorStop(1, 'rgba(0,0,0,0)');
+      gMap?.set(auraKey, aura);
+    }
     ctx.fillStyle = aura;
     ctx.beginPath();
     ctx.arc(0, 0, auraR, 0, Math.PI * 2);
@@ -435,10 +475,15 @@ function drawMedallion(ctx, choice, cx, cy, r, accentColor, accentRgb, hoverT, t
 
   // Outer chamfered crystal diamond bezel
   traceCutDiamond(ctx, 0, 0, r, r * 0.24);
-  const bezelGrad = ctx.createLinearGradient(-r, -r, r, r);
-  bezelGrad.addColorStop(0, '#1e1b38');
-  bezelGrad.addColorStop(0.5, '#0b0a1c');
-  bezelGrad.addColorStop(1, '#181432');
+  const bezelKey = `bezel|${r}`;
+  let bezelGrad = gMap?.get(bezelKey);
+  if (!bezelGrad) {
+    bezelGrad = ctx.createLinearGradient(-r, -r, r, r);
+    bezelGrad.addColorStop(0, '#1e1b38');
+    bezelGrad.addColorStop(0.5, '#0b0a1c');
+    bezelGrad.addColorStop(1, '#181432');
+    gMap?.set(bezelKey, bezelGrad);
+  }
   ctx.fillStyle = bezelGrad;
   ctx.fill();
   ctx.strokeStyle = accentColor;
@@ -475,7 +520,7 @@ function drawWrappedText(ctx, text, cx, y, maxWidth, lineHeight, maxLines = 2) {
   let line = words[0];
   for (let i = 1; i < words.length; i++) {
     const test = `${line} ${words[i]}`;
-    if (ctx.measureText(test).width <= maxWidth) {
+    if (measureTextCached(ctx, test) <= maxWidth) {
       line = test;
     } else {
       lines.push(line);
@@ -1122,10 +1167,16 @@ export function drawLevelUp(ctx, world) {
       ctx.shadowColor = rgbaStr(edgeRgb, 0.55 * hoverT);
       ctx.shadowBlur = 22 * hoverT;
     }
-    const bodyGrad = ctx.createLinearGradient(0, 0, 0, cardH);
-    bodyGrad.addColorStop(0, hoverT > 0.1 ? '#181636' : '#121029');
-    bodyGrad.addColorStop(0.45, '#090919');
-    bodyGrad.addColorStop(1, '#130e2a');
+    const cardGMap = getScreenGradMap(ctx);
+    const bodyKey = `cbody|${Math.round(cardH)}|${hoverT > 0.1 ? 1 : 0}`;
+    let bodyGrad = cardGMap?.get(bodyKey);
+    if (!bodyGrad) {
+      bodyGrad = ctx.createLinearGradient(0, 0, 0, cardH);
+      bodyGrad.addColorStop(0, hoverT > 0.1 ? '#181636' : '#121029');
+      bodyGrad.addColorStop(0.45, '#090919');
+      bodyGrad.addColorStop(1, '#130e2a');
+      cardGMap?.set(bodyKey, bodyGrad);
+    }
     ctx.fillStyle = bodyGrad;
     ctx.fill();
     ctx.shadowBlur = 0;
@@ -1133,18 +1184,33 @@ export function drawLevelUp(ctx, world) {
     // Clip interior for crystal facet reflections & edge aura.
     ctx.clip();
 
-    // Subtle rarity-tinted top & bottom inner crystal glow.
-    const topGlow = ctx.createRadialGradient(cardW * 0.5, crown, 4, cardW * 0.5, crown, cardW * 0.78);
-    topGlow.addColorStop(0, rgbaStr(edgeRgb, 0.22 + hoverT * 0.16 + settleFlash * 0.2));
-    topGlow.addColorStop(1, 'rgba(0,0,0,0)');
+    // Subtle rarity-tinted top & bottom inner crystal glow (cached unit-alpha gradients).
+    const cwR = Math.round(cardW), chR = Math.round(cardH);
+    const topKey = `ctop|${edgeColor}|${cwR}|${crown}`;
+    let topGlow = cardGMap?.get(topKey);
+    if (!topGlow) {
+      topGlow = ctx.createRadialGradient(cardW * 0.5, crown, 4, cardW * 0.5, crown, cardW * 0.78);
+      topGlow.addColorStop(0, rgbaStr(edgeRgb, 1));
+      topGlow.addColorStop(1, 'rgba(0,0,0,0)');
+      cardGMap?.set(topKey, topGlow);
+    }
+    const prevAlpha = ctx.globalAlpha;
+    ctx.globalAlpha = prevAlpha * Math.min(1, 0.22 + hoverT * 0.16 + settleFlash * 0.2);
     ctx.fillStyle = topGlow;
     ctx.fillRect(0, 0, cardW, cardH * 0.6);
 
-    const botGlow = ctx.createLinearGradient(0, cardH * 0.65, 0, cardH);
-    botGlow.addColorStop(0, 'rgba(0,0,0,0)');
-    botGlow.addColorStop(1, rgbaStr(edgeRgb, 0.14 + hoverT * 0.12));
+    const botKey = `cbot|${edgeColor}|${chR}`;
+    let botGlow = cardGMap?.get(botKey);
+    if (!botGlow) {
+      botGlow = ctx.createLinearGradient(0, cardH * 0.65, 0, cardH);
+      botGlow.addColorStop(0, 'rgba(0,0,0,0)');
+      botGlow.addColorStop(1, rgbaStr(edgeRgb, 1));
+      cardGMap?.set(botKey, botGlow);
+    }
+    ctx.globalAlpha = prevAlpha * Math.min(1, 0.14 + hoverT * 0.12);
     ctx.fillStyle = botGlow;
     ctx.fillRect(0, cardH * 0.65, cardW, cardH * 0.4);
+    ctx.globalAlpha = prevAlpha;
 
     // Cut-mineral facet catchlights (makes panel read as dark crystal, not flat box).
     ctx.fillStyle = `rgba(255,255,255,${(0.032 + hoverT * 0.025).toFixed(3)})`;
