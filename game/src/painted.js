@@ -270,7 +270,7 @@ function startDecodeQueue(immediate) {
 function beginAssetsImport() {
   if (loadPromise) return loadPromise;
   loadState = 'loading';
-  loadPromise = import('./assets-data.js?v=20261228b').then((m) => {
+  loadPromise = import('./assets-data.js?v=20261230d').then((m) => {
     ASSET_DATA = m.ASSET_DATA || {};
     assetsReady = true;
     loadState = 'loaded';

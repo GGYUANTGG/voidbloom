@@ -3,11 +3,11 @@
 // with multi-phase state machines, entrance telegraphs, output windows, and
 // global cooldown gating so high-danger attacks never stack unfairly.
 
-import { rng } from './random.js?v=20261228b';
-import { sound } from './audio.js?v=20261228b';
-import { biomeIndexForWave, BOSS_BY_BIOME, BOSS_BY_WAVE, MASS_TIER } from './config.js?v=20261228b';
-import { damagePlayer } from './player.js?v=20261228b';
-import { addResonanceKind } from './resonance.js?v=20261228b';
+import { rng } from './random.js?v=20261230d';
+import { sound } from './audio.js?v=20261230d';
+import { biomeIndexForWave, BOSS_BY_BIOME, BOSS_BY_WAVE, MASS_TIER } from './config.js?v=20261230d';
+import { damagePlayer } from './player.js?v=20261230d';
+import { addResonanceKind } from './resonance.js?v=20261230d';
 
 export const BOSS_SPECS = {
   'void-eye': {
@@ -109,21 +109,51 @@ function fireBossBolt(world, x, y, angle, speed, radius = 7, damage = 12, life =
   });
 }
 
-function bossHpForWave(bossKind, wave) {
-  const base = (BOSS_SPECS[bossKind] || BOSS_SPECS['void-eye']).hp;
+// Per-wave standard boss HP multipliers (boss HP balance tuning).
+// W3=1.6x, W5=2.3x, W8=2.7x, W10=3.5x (W8 tuned 3.3->2.7, W10 4.0->3.5).
+// Endless waves (>10) inherit the W10 anchor so the existing endless scale
+// curve continues smoothly beyond W10 with zero cliff.
+export const BOSS_WAVE_HP_MUL = { 3: 1.6, 5: 2.3, 8: 2.7, 10: 3.5 };
+
+const BOSS_WAVE_KEYS = Object.keys(BOSS_WAVE_HP_MUL).map(Number).sort((a, b) => a - b);
+
+export function bossWaveHpMul(wave) {
   const w = Math.max(1, wave || 1);
-  if (bossKind === 'final-bloom') {
-    const scale = w <= 10 ? 1 : Math.min(3.2, 1 + (w - 10) * 0.14);
-    return Math.round(base * scale * 0.85);
+  if (BOSS_WAVE_HP_MUL[w] !== undefined) return BOSS_WAVE_HP_MUL[w];
+  const first = BOSS_WAVE_KEYS[0];
+  const last = BOSS_WAVE_KEYS[BOSS_WAVE_KEYS.length - 1];
+  if (w <= first) return BOSS_WAVE_HP_MUL[first];
+  if (w >= last) return BOSS_WAVE_HP_MUL[last];
+  for (let i = 0; i < BOSS_WAVE_KEYS.length - 1; i++) {
+    const a = BOSS_WAVE_KEYS[i];
+    const b = BOSS_WAVE_KEYS[i + 1];
+    if (w > a && w < b) {
+      const t = (w - a) / (b - a);
+      return BOSS_WAVE_HP_MUL[a] + (BOSS_WAVE_HP_MUL[b] - BOSS_WAVE_HP_MUL[a]) * t;
+    }
   }
-  const scale = w <= 5 ? 1 : Math.min(3.5, 1 + (w - 5) * 0.12);
-  return Math.round(base * scale * 0.85);
+  return BOSS_WAVE_HP_MUL[last];
 }
 
-// Practice presets hand the player a late-run build, so a stock boss melts
-// in seconds. Practice-only HP multipliers stretch the fight to a meaningful
-// ~30-60s without touching standard-mode balance.
-export const PRACTICE_BOSS_HP_MUL = { 3: 2.0, 5: 5.0, 8: 5.0, 10: 9.0 }; // v-review: AFK auto-fire won W10 in 24s full HP at 4.5x
+export function bossHpForWave(bossKind, wave) {
+  const base = (BOSS_SPECS[bossKind] || BOSS_SPECS['void-eye']).hp;
+  const w = Math.max(1, wave || 1);
+  const waveMul = bossWaveHpMul(w);
+  if (bossKind === 'final-bloom') {
+    const scale = w <= 10 ? 1 : Math.min(3.2, 1 + (w - 10) * 0.14);
+    return Math.round(base * scale * 0.85 * waveMul);
+  }
+  const scale = w <= 5 ? 1 : Math.min(3.5, 1 + (w - 5) * 0.12);
+  return Math.round(base * scale * 0.85 * waveMul);
+}
+
+// Practice presets hand the player a pre-built loadout (e.g. W10 starts at
+// Lv12 with Pulse4/Nova2/Blades2/Arc1 +3 picks ≈ 400-500 DPS, where v-review
+// saw AFK auto-fire clear 9945 HP in 24s). Multipliers are scaled inversely
+// against BOSS_WAVE_HP_MUL so practice fights stay in the ~30-50s window
+// instead of ballooning (e.g. W10: 7735 * 2.25 = 17404 HP, staying in the
+// ~35-45s window rather than old 9x -> ~50k).
+export const PRACTICE_BOSS_HP_MUL = { 3: 1.5, 5: 2.2, 8: 1.5, 10: 2.25 };
 
 export function spawnBoss(world, forcedKind = null) {
   const biomeIdx = biomeIndexForWave(Math.max(1, world.wave || 1));
@@ -131,7 +161,7 @@ export function spawnBoss(world, forcedKind = null) {
     ? forcedKind
     : BOSS_BY_WAVE[world.wave] || BOSS_BY_BIOME[biomeIdx] || 'void-eye';
   const spec = BOSS_SPECS[bossKind];
-  const practiceMul = world.mode === 'practice' ? (PRACTICE_BOSS_HP_MUL[world.wave] || 2.5) : 1;
+  const practiceMul = world.mode === 'practice' ? (PRACTICE_BOSS_HP_MUL[world.wave] || 1.5) : 1;
   const hp = Math.round(bossHpForWave(bossKind, world.wave) * practiceMul);
   const boss = {
     kind: 'boss',
@@ -162,7 +192,7 @@ export function spawnBoss(world, forcedKind = null) {
     cd3: 6.2,
     heat: 0,
     sweepDir: 1,
-    damageMult: bossKind === 'magma-beast' ? 0.90 : 1, // W8 eff. HP ~1797, below W10 2210
+    damageMult: bossKind === 'magma-beast' ? 0.90 : 1, // W8 eff. HP ~4856, below W10 7735
     shieldHp: 0,
     fireTimer: 1.4,
     charging: 0,
@@ -684,7 +714,7 @@ function updateMagmaBeast(world, boss, dt) {
     boss.vy *= 0.82;
     if (boss.actionTimer <= 0) {
       boss.heat = 0;
-      boss.damageMult = 0.90; // idle armor (W8 eff HP ~1798)
+      boss.damageMult = 0.90; // idle armor (W8 eff HP ~4856)
       finishBossAction(boss, 1.0);
     }
     return;
@@ -755,7 +785,7 @@ function updateMagmaBeast(world, boss, dt) {
         world.addFloater?.(boss.x, boss.y - boss.radius - 16, 'OVERHEAT!', '#fcd34d');
         enterBossAction(boss, 'overheat', phase === 1 ? 3.2 : 2.8, { overheat: true });
       } else {
-        boss.damageMult = 0.90; // idle armor (W8 eff HP ~1798)
+        boss.damageMult = 0.90; // idle armor (W8 eff HP ~4856)
         finishBossAction(boss, phase === 1 ? 1.15 : 0.95);
       }
     }
@@ -791,7 +821,7 @@ function updateMagmaBeast(world, boss, dt) {
   }
 
   // Idle armored march toward player.
-  boss.damageMult = 0.90; // idle armor (W8 eff HP ~1798)
+  boss.damageMult = 0.90; // idle armor (W8 eff HP ~4856)
   steer(boss, player.x, player.y, dt, phase === 2 ? 1.2 : 1.0);
   boss.globalCd = Math.max(0, boss.globalCd - dt);
   boss.cd1 -= dt;

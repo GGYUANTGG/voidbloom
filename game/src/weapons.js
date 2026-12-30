@@ -3,11 +3,11 @@
 // bullet flight, bullet trails, directional hit sparks, crit feedback,
 // build ability hooks, and Prism enemy bullet reflection live here.
 
-import { rng } from './random.js?v=20261228b';
-import { damageEnemy } from './enemies.js?v=20261228b';
-import { sound } from './audio.js?v=20261228b';
-import { playerDamageMult, addCoreHeat, onHitEnemy } from './builds.js?v=20261228b';
-import { getSettings } from './settings.js?v=20261228b';
+import { rng } from './random.js?v=20261230d';
+import { damageEnemy } from './enemies.js?v=20261230d';
+import { sound } from './audio.js?v=20261230d';
+import { playerDamageMult, addCoreHeat, onHitEnemy } from './builds.js?v=20261230d';
+import { getSettings } from './settings.js?v=20261230d';
 
 export const WEAPONS = {
   pulse: { name: 'Pulse Blaster', color: '#fde68a', maxLevel: 5 },
@@ -15,6 +15,39 @@ export const WEAPONS = {
   blades: { name: 'Wraith Blades', color: '#7dd3fc', maxLevel: 5 },
   arc: { name: 'Arc Coil', color: '#a5b4fc', maxLevel: 5 },
 };
+
+// Pulse Cannon multishot same-target falloff within a single volley:
+// 1st bullet hitting a given enemy deals 100%, 2nd deals 60%, 3rd+ deals 40%.
+export const PULSE_VOLLEY_FALLOFF = Object.freeze([1.0, 0.6, 0.4]);
+const MAX_TRACKED_PULSE_VOLLEYS = 32;
+
+// Pure helper: damage multiplier for a pulse bullet given how many prior hits
+// from the same volley have already landed on this enemy (0 -> 1.0, 1 -> 0.6, >=2 -> 0.4).
+export function pulseVolleyFalloffMul(priorHits) {
+  if (!Number.isFinite(priorHits) || priorHits <= 0) return PULSE_VOLLEY_FALLOFF[0];
+  const idx = Math.floor(priorHits);
+  return idx < PULSE_VOLLEY_FALLOFF.length
+    ? PULSE_VOLLEY_FALLOFF[idx]
+    : PULSE_VOLLEY_FALLOFF[PULSE_VOLLEY_FALLOFF.length - 1];
+}
+
+function consumePulseVolleyFalloff(enemy, bullet) {
+  if (bullet.volleyId == null || bullet.weapon === 'nova' || bullet.sprite === 'shardBig') {
+    return 1;
+  }
+  let hits = enemy._pulseVolleyHits;
+  if (!hits) {
+    hits = new Map();
+    enemy._pulseVolleyHits = hits;
+  }
+  const priorHits = hits.get(bullet.volleyId) || 0;
+  hits.set(bullet.volleyId, priorHits + 1);
+  if (hits.size > MAX_TRACKED_PULSE_VOLLEYS) {
+    const oldest = hits.keys().next().value;
+    hits.delete(oldest);
+  }
+  return pulseVolleyFalloffMul(priorHits);
+}
 
 // Combat-feel tuning constants (frame-rate independent).
 export const COMBAT_FEEL = {
@@ -170,6 +203,7 @@ export function updateWeapons(world, input, dt) {
         const bulletSpeed = COMBAT_FEEL.pulseSpeed * speedMul;
         const baseHoming = has('bent_trajectory') ? 2.2 : 0;
         const baseDamage = (11 + weapon.level * 3) * playerDamageMult(player, world, null, { ranged: true });
+        const volleyId = (world._pulseVolleySeq = (world._pulseVolleySeq || 0) + 1);
         for (let i = 0; i < shots; i++) {
           const spread = (i - (shots - 1) / 2) * 0.09;
           const angle = player.aimAngle + spread;
@@ -179,6 +213,8 @@ export function updateWeapons(world, input, dt) {
             vx: Math.cos(angle) * bulletSpeed, vy: Math.sin(angle) * bulletSpeed,
             radius: COMBAT_FEEL.pulseRadius, damage: baseDamage,
             pierce: weapon.level >= 4 ? 1 : 0, life: COMBAT_FEEL.pulseLife, homing: baseHoming, sprite: 'bullet',
+            weapon: 'pulse',
+            volleyId,
             trail: [{ x: tipX, y: tipY }],
             trailTimer: 0,
             trailMax: COMBAT_FEEL.pulseTrailMax,
@@ -229,6 +265,7 @@ export function updateWeapons(world, input, dt) {
               vx: Math.cos(angle) * 260 * speedMul, vy: Math.sin(angle) * 260 * speedMul,
               radius: 6, damage: baseDamage,
               pierce: 0, life: 2.4, homing: 5.2 + (has('bent_trajectory') ? 1.5 : 0), sprite: 'shardBig',
+              weapon: 'nova',
               trail: [{ x: player.x, y: player.y }],
               trailTimer: 0,
               trailMax: COMBAT_FEEL.novaTrailMax,
@@ -410,8 +447,9 @@ export function updateBullets(world, dt) {
           if (d < 175) distMul = 1.4;
           else if (d > 300) distMul = 0.85;
         }
-        const amount = bullet.damage * distMul * (crit ? 2 : 1);
-        const isNova = bullet.homing > 0;
+        const volleyMul = consumePulseVolleyFalloff(enemy, bullet);
+        const amount = bullet.damage * distMul * volleyMul * (crit ? 2 : 1);
+        const isNova = bullet.weapon ? bullet.weapon === 'nova' : (bullet.sprite === 'shardBig' || bullet.homing > 0);
         addCombatFloater(world, enemy.x, enemy.y - enemy.radius - 6, amount, crit ? '#fde047' : '#fef9c3', crit);
         emitHitFeedback(
           world,

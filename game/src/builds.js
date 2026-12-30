@@ -2,9 +2,22 @@
 // Every ability and fusion has real runtime effects routed through damageEnemy
 // and unified kill handling — zero dead or penalty-only trap cards.
 
-import { rng } from './random.js?v=20261228b';
-import { damageEnemy } from './enemies.js?v=20261228b';
-import { sound } from './audio.js?v=20261228b';
+import { rng } from './random.js?v=20261230d';
+import { damageEnemy } from './enemies.js?v=20261230d';
+import { sound } from './audio.js?v=20261230d';
+
+// Prism laser tuning constants (exported for tests & balance verification).
+// focus_charge capped at +60% (1.6x, +30%/s over 2s; previously +100% / 2.0x)
+// because sustained beam lock on large boss hitboxes pushed W3 2-card Prism
+// to ~61 DPS moving / ~87 DPS stationary (>1.6x median school), while leaving
+// baseDps=42 intact so W10 full Prism (~74-83 DPS, non-critting) stays viable.
+export const PRISM_TUNING = {
+  baseDps: 42,
+  movingMul: 0.7,
+  focusRampPerSec: 0.3,
+  focusMaxBonus: 0.6,
+  refractMul: 0.6,
+};
 
 export const SCHOOLS = {
   thunder: { name: '雷霆连锁', color: '#facc15' },
@@ -772,14 +785,17 @@ export function updateBuild(world, dt) {
       const moving = Math.hypot(player.vx, player.vy) > 40;
       const lowHpThick = fused('blood_prism') && (player.hp / Math.max(1, player.maxHp) < 0.5);
       const beamHalfW = lowHpThick ? 18 : 10;
-      const baseDps = 42 * (moving ? 0.7 : 1) * specMul;
+      const baseDps = PRISM_TUNING.baseDps * (moving ? PRISM_TUNING.movingMul : 1) * specMul;
       const range = 520;
       const ex = player.x + Math.cos(player.aimAngle) * range;
       const ey = player.y + Math.sin(player.aimAngle) * range;
-      world.laser = {
+      // Local ref: hurt() can kill the final boss -> finishRun() nulls
+      // world.laser mid-loop; pushing to world.laser.targets then crashed.
+      const laser = {
         x1: player.x, y1: player.y, x2: ex, y2: ey,
         targets: [], thick: lowHpThick, color: specColor,
       };
+      world.laser = laser;
       for (const e of [...world.enemies]) {
         if (e.hp <= 0) continue;
         const proj = (e.x - player.x) * Math.cos(player.aimAngle) + (e.y - player.y) * Math.sin(player.aimAngle);
@@ -788,11 +804,11 @@ export function updateBuild(world, dt) {
           let focusMul = 1;
           if (has('focus_charge')) {
             e._laserFocus = (e._laserFocus || 0) + dt;
-            focusMul = 1 + Math.min(1, e._laserFocus * 0.5);
+            focusMul = 1 + Math.min(PRISM_TUNING.focusMaxBonus, e._laserFocus * PRISM_TUNING.focusRampPerSec);
           }
           const dps = baseDps * playerDamageMult(player, world, e) * focusMul;
           hurt(world, e, dps * dt, player.aimAngle, { silent: true });
-          world.laser.targets.push(e);
+          laser.targets.push(e);
           if (has('spectrum')) {
             if (build.spectrumElement === 'fire') e._burn = Math.max(e._burn || 0, 2.5);
             else if (build.spectrumElement === 'frost') e._slowTimer = Math.max(e._slowTimer || 0, 1.5);
@@ -814,13 +830,13 @@ export function updateBuild(world, dt) {
           }
         } else if (e._laserFocus) e._laserFocus = 0;
       }
-      if (has('refract') && world.laser.targets.length) {
-        const first = world.laser.targets[0];
+      if (has('refract') && laser.targets.length) {
+        const first = laser.targets[0];
         const second = nearest(world, first.x, first.y, 300, first);
         if (second) {
-          world.laser.refract = { x1: first.x, y1: first.y, x2: second.x, y2: second.y };
+          laser.refract = { x1: first.x, y1: first.y, x2: second.x, y2: second.y };
           const dps = baseDps * playerDamageMult(player, world, second);
-          hurt(world, second, dps * 0.6 * dt, Math.atan2(second.y - first.y, second.x - first.x), { silent: true });
+          hurt(world, second, dps * PRISM_TUNING.refractMul * dt, Math.atan2(second.y - first.y, second.x - first.x), { silent: true });
         }
       }
     }

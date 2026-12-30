@@ -3,31 +3,32 @@
 // pause, game over and victory. Simulation runs at a fixed 60 Hz step so a
 // run plays the same on every display.
 
-import { VIEW, RUN } from './config.js?v=20261228b';
-import { Input } from './input.js?v=20261228b';
-import { sound } from './audio.js?v=20261228b';
-import { createWorld, startRun, beginWave, updateWorld, updateAmbient, seedAmbient, updateCamera, clearTransientCombatState, biomeForWave } from './world.js?v=20261228b';
-import { spawnEnemy } from './enemies.js?v=20261228b';
-import { drawWorld } from './render.js?v=20261228b';
+import { VIEW, RUN } from './config.js?v=20261230d';
+import { Input } from './input.js?v=20261230d';
+import { sound } from './audio.js?v=20261230d';
+import { createWorld, startRun, beginWave, updateWorld, updateAmbient, seedAmbient, updateCamera, clearTransientCombatState, biomeForWave } from './world.js?v=20261230d';
+import { spawnEnemy } from './enemies.js?v=20261230d';
+import { drawWorld } from './render.js?v=20261230d';
 import {
   setQuality, getQuality, isQualityLocked, QualityMonitor, prewarmBackdrop,
   createBackdropPrewarmTasks, scheduleIdlePrewarm,
   RENDER_CAPS, WARMUP_DURATION_SEC, WARMUP_CAP_IDX,
+  hudLogicalCap,
   resolveInitialPerfConfig, createAdaptiveCapState, stepAdaptiveCap,
   loadSettledCap, saveSettledCap,
-} from './backdrop.js?v=20261228b';
-import { prewarmSprites, createSpritePrewarmTasks } from './sprites.js?v=20261228b';
-import { createRiggedPrewarmTasks } from './rigged.js?v=20261228b';
-import { ensureAssetsLoading } from './painted.js?v=20261228b';
-import { drawHud } from './hud.js?v=20261228b';
-import { toggleFullscreen, bindFullscreenSync } from './fullscreen.js?v=20261228b';
-import { drawTitle, drawPause, drawLevelUp, drawGameOver, drawVictory, drawSettings, drawCodex } from './screens.js?v=20261228b';
-import { loadSettings, getSettings, updateSettings } from './settings.js?v=20261228b';
+} from './backdrop.js?v=20261230d';
+import { prewarmSprites, createSpritePrewarmTasks } from './sprites.js?v=20261230d';
+import { createRiggedPrewarmTasks } from './rigged.js?v=20261230d';
+import { ensureAssetsLoading } from './painted.js?v=20261230d';
+import { drawHud } from './hud.js?v=20261230d';
+import { toggleFullscreen, bindFullscreenSync } from './fullscreen.js?v=20261230d';
+import { drawTitle, drawPause, drawLevelUp, drawGameOver, drawVictory, drawSettings, drawCodex } from './screens.js?v=20261230d';
+import { loadSettings, getSettings, updateSettings } from './settings.js?v=20261230d';
 loadSettings();
-import { rollChoices, rerollChoices, applyChoice } from './upgrades.js?v=20261228b';
-import { skipTutorial, updateTutorial } from './tutorial.js?v=20261228b';
-import { setupShot } from './shots.js?v=20261228b';
-import { rng } from './random.js?v=20261228b';
+import { rollChoices, rerollChoices, applyChoice } from './upgrades.js?v=20261230d';
+import { skipTutorial, updateTutorial } from './tutorial.js?v=20261230d';
+import { setupShot } from './shots.js?v=20261230d';
+import { rng } from './random.js?v=20261230d';
 
 const canvas = document.getElementById('game');
 const ctx = canvas.getContext('2d');
@@ -102,10 +103,10 @@ function fitCanvas() {
   if (canvas.height !== newH) canvas.height = newH;
   canvas.style.width = vw + 'px';
   canvas.style.height = vh + 'px';
-  // Cap effective HUD scale at 1.6x logical: sharper than the 1.25 world
-  // cap, but the transparent overlay clear+composite stays bounded
-  // (patch's 2.0 cap backed 2560x1440 at 1080p/dpr2).
-  hudDpr = shotName ? 1 : Math.min(rawDpr, 1.6 / Math.max(vs, 0.01));
+  // Tie HUD logical scale to the adaptive world render cap (1.0x..1.6x) so
+  // slow machines that drop world cap also shrink transparent HUD overlay
+  // clear+composite cost while keeping HUD text crisp at >=1.0x logical.
+  hudDpr = shotName ? 1 : Math.min(rawDpr, hudLogicalCap(RENDER_CAPS[renderCapIdx]) / Math.max(vs, 0.01));
   const hudW = Math.round(vw * hudDpr), hudH = Math.round(vh * hudDpr);
   if (hudCanvas.width !== hudW) hudCanvas.width = hudW;
   if (hudCanvas.height !== hudH) hudCanvas.height = hudH;

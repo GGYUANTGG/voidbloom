@@ -17,8 +17,8 @@
 // All static layers are pre-rendered into offscreen canvases keyed by
 // dimensions + biome + quality tier so per-frame cost stays minimal.
 
-import { Random } from './random.js?v=20261228b';
-import { backgroundImage } from './painted.js?v=20261228b';
+import { Random } from './random.js?v=20261230d';
+import { backgroundImage } from './painted.js?v=20261230d';
 
 const QUALITY_LEVELS = ['low', 'medium', 'high'];
 let currentQuality = 'high';
@@ -2081,6 +2081,14 @@ export function scheduleIdlePrewarm(tasks, {
 // ---------------------------------------------------------------------------
 
 export const RENDER_CAPS = [1.5, 1.25, 1.0, 0.85, 0.7];
+export const HUD_LOGICAL_CAP_MIN = 1.0;
+export const HUD_LOGICAL_CAP_MAX = 1.6;
+export const HUD_LOGICAL_CAP_RATIO = 1.25;
+
+export function hudLogicalCap(renderCap) {
+  if (!Number.isFinite(renderCap) || renderCap <= 0) return HUD_LOGICAL_CAP_MIN;
+  return Math.min(HUD_LOGICAL_CAP_MAX, Math.max(HUD_LOGICAL_CAP_MIN, renderCap * HUD_LOGICAL_CAP_RATIO));
+}
 export const WARMUP_DURATION_SEC = 30;
 export const WARMUP_CAP = 1.0;
 export const WARMUP_CAP_IDX = RENDER_CAPS.indexOf(WARMUP_CAP);
