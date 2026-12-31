@@ -3,32 +3,31 @@
 // pause, game over and victory. Simulation runs at a fixed 60 Hz step so a
 // run plays the same on every display.
 
-import { VIEW, RUN } from './config.js?v=20261230d';
-import { Input } from './input.js?v=20261230d';
-import { sound } from './audio.js?v=20261230d';
-import { createWorld, startRun, beginWave, updateWorld, updateAmbient, seedAmbient, updateCamera, clearTransientCombatState, biomeForWave } from './world.js?v=20261230d';
-import { spawnEnemy } from './enemies.js?v=20261230d';
-import { drawWorld } from './render.js?v=20261230d';
+import { VIEW, RUN } from './config.js?v=20261231a';
+import { Input } from './input.js?v=20261231a';
+import { sound } from './sound-lazy.js?v=20261231a';
+import { createWorld, startRun, beginWave, updateWorld, updateAmbient, seedAmbient, updateCamera, clearTransientCombatState, biomeForWave } from './world.js?v=20261231a';
+import { spawnEnemy } from './enemies.js?v=20261231a';
+import { drawWorld } from './render.js?v=20261231a';
 import {
   setQuality, getQuality, isQualityLocked, QualityMonitor, prewarmBackdrop,
-  createBackdropPrewarmTasks, scheduleIdlePrewarm,
+  createBackdropPrewarmTasks, scheduleIdlePrewarm, getBackdropBuildStats,
   RENDER_CAPS, WARMUP_DURATION_SEC, WARMUP_CAP_IDX,
   hudLogicalCap,
   resolveInitialPerfConfig, createAdaptiveCapState, stepAdaptiveCap,
   loadSettledCap, saveSettledCap,
-} from './backdrop.js?v=20261230d';
-import { prewarmSprites, createSpritePrewarmTasks } from './sprites.js?v=20261230d';
-import { createRiggedPrewarmTasks } from './rigged.js?v=20261230d';
-import { ensureAssetsLoading } from './painted.js?v=20261230d';
-import { drawHud } from './hud.js?v=20261230d';
-import { toggleFullscreen, bindFullscreenSync } from './fullscreen.js?v=20261230d';
-import { drawTitle, drawPause, drawLevelUp, drawGameOver, drawVictory, drawSettings, drawCodex } from './screens.js?v=20261230d';
-import { loadSettings, getSettings, updateSettings } from './settings.js?v=20261230d';
+} from './backdrop.js?v=20261231a';
+import { prewarmSprites, createSpritePrewarmTasks } from './sprites.js?v=20261231a';
+import { createRiggedPrewarmTasks } from './rigged.js?v=20261231a';
+import { ensureAssetsLoading, ensureAssetsForWave, getAssetsGate } from './painted.js?v=20261231a';
+import { drawHud } from './hud.js?v=20261231a';
+import { toggleFullscreen, bindFullscreenSync } from './fullscreen.js?v=20261231a';
+import { drawTitle, drawPause, drawLevelUp, drawGameOver, drawVictory, drawSettings, drawCodex } from './screens.js?v=20261231a';
+import { loadSettings, getSettings, updateSettings } from './settings.js?v=20261231a';
 loadSettings();
-import { rollChoices, rerollChoices, applyChoice } from './upgrades.js?v=20261230d';
-import { skipTutorial, updateTutorial } from './tutorial.js?v=20261230d';
-import { setupShot } from './shots.js?v=20261230d';
-import { rng } from './random.js?v=20261230d';
+import { skipTutorial, updateTutorial } from './tutorial-lazy.js?v=20261231a';
+import { createPreloadGate } from './preload.js?v=20261231a';
+import { rng } from './random.js?v=20261231a';
 
 const canvas = document.getElementById('game');
 const ctx = canvas.getContext('2d');
@@ -76,8 +75,52 @@ const world = createWorld(VIEW.width, VIEW.height);
 world.fxOff = params.get('fx') === 'off'; // ?fx=off strips particles/petals for art review
 const input = new Input(canvas);
 
+const preloadLoaders = {
+  audio: () => sound.load(),
+  upgrades: () => import('./upgrades.js?v=20261231a'),
+  tutorial: () => import('./tutorial.js?v=20261231a').then((mod) => {
+    if (world.state === 'playing' && world._wantTutorial && !world._tutorialSkipped && !world.tutorial) {
+      world.tutorial = mod.createTutorialState(world);
+    } else if (world._tutorialSkipped) {
+      mod.skipTutorial(world.tutorial);
+    }
+    return mod;
+  }),
+};
+if (shotName) {
+  preloadLoaders.shots = () => import('./shots.js?v=20261231a');
+}
+const preloadGate = createPreloadGate(preloadLoaders);
+
+function requestLevelUpChoices() {
+  const upgradesMod = preloadGate.get('upgrades');
+  if (upgradesMod) {
+    world.choices = upgradesMod.rollChoices(world.player, world.challengeSchool);
+    return;
+  }
+  world.choices = [];
+  preloadGate.ensure('upgrades').then((loaded) => {
+    if (world.state === 'levelup' && world.choices.length === 0 && world.pendingLevels > 0) {
+      world.choices = loaded.rollChoices(world.player, world.challengeSchool);
+      world.choiceLockUntil = performance.now() + 300;
+    }
+  }).catch(() => {});
+}
+
 // A small handle for automated playtests and debugging in dev tools.
-window.__voidbloom = { world, startRun, setQuality, getQuality };
+window.__voidbloom = {
+  world,
+  startRun,
+  setQuality,
+  getQuality,
+  preload: () => ({
+    modules: preloadGate.snapshot(),
+    assets: getAssetsGate(),
+    backdrop: getBackdropBuildStats(),
+  }),
+  getAssetsGate,
+  getBackdropBuildStats,
+};
 
 let dpr = 1;
 let hudDpr = 1;
@@ -200,6 +243,7 @@ function handleAction(action) {
       ? (world.mode || world.selectedMode || 'standard')
       : (world.selectedMode || 'standard');
     startRun(world, { mode, practiceWave: world.practiceWave || 1 });
+    ensureAssetsForWave(world.wave);
     if (!capLocked && !shotName) {
       const clampedIdx = Math.max(capState.capIdx, WARMUP_CAP_IDX);
       capState.cooldown = 0.5;
@@ -233,7 +277,9 @@ function handleAction(action) {
     const tab = action.slice('codex-tab-'.length);
     if (['enemies', 'achievements', 'stats'].includes(tab)) world.codexTab = tab;
   } else if (action === 'tutorial-skip') {
+    world._tutorialSkipped = true;
     skipTutorial(world.tutorial);
+    preloadGate.ensure('tutorial').catch(() => {});
   } else if (action === 'endless') {
     world.endless = true;
     world.mode = 'endless';
@@ -249,6 +295,7 @@ function handleAction(action) {
     clearTransientCombatState(world);
     world.state = 'playing';
     beginWave(world, RUN.finalWave + 1);
+    ensureAssetsForWave(world.wave);
     announce(`Endless mode started. Wave ${world.wave}.`);
   } else if (action === 'help') {
     world.showHelp = true;
@@ -303,8 +350,10 @@ function handleAction(action) {
   } else if (action === 'reroll') {
     if (world.state !== 'levelup' || (world.rerolls || 0) <= 0) return;
     if (performance.now() < (world.choiceLockUntil || 0)) return;
+    const upgradesMod = preloadGate.get('upgrades');
+    if (!upgradesMod) { preloadGate.ensure('upgrades').catch(() => {}); return; }
     world.rerolls -= 1;
-    world.choices = rerollChoices(world.player, world.challengeSchool, world.choices, world.lockedChoice);
+    world.choices = upgradesMod.rerollChoices(world.player, world.challengeSchool, world.choices, world.lockedChoice);
     world.lockedChoice = null;
     world.choiceLockUntil = performance.now() + 300;
     sound.confirm?.();
@@ -313,15 +362,22 @@ function handleAction(action) {
     if (performance.now() < (world.choiceLockUntil || 0)) return;
     const index = Number(action.slice('choice-'.length));
     const choice = world.choices[index];
-    if (choice) {
+    const upgradesMod = preloadGate.get('upgrades');
+    if (choice && upgradesMod) {
       world.lockedChoice = null;
-      applyChoice(world.player, choice);
+      upgradesMod.applyChoice(world.player, choice);
       updateTutorial(world, 0, 'levelup');
       if (choice.kind === 'fusion') sound.fusion?.();
       else sound.confirm?.();
       world.pendingLevels = Math.max(0, world.pendingLevels - 1);
-      if (world.pendingLevels > 0) { world.choices = rollChoices(world.player, world.challengeSchool); world.choiceLockUntil = performance.now() + 300; }
-      else { world.choices = []; world.state = 'playing'; world.player.invulnerable = Math.max(world.player.invulnerable, 0.5); }
+      if (world.pendingLevels > 0) {
+        world.choices = upgradesMod.rollChoices(world.player, world.challengeSchool);
+        world.choiceLockUntil = performance.now() + 300;
+      } else {
+        world.choices = [];
+        world.state = 'playing';
+        world.player.invulnerable = Math.max(world.player.invulnerable, 0.5);
+      }
     }
   }
 }
@@ -392,13 +448,14 @@ function update(dt) {
     updateCamera(world, dt);
     if (world.wave !== lastWave) {
       lastWave = world.wave;
+      ensureAssetsForWave(world.wave);
       announce(`Wave ${world.wave}. Score ${world.score}.`);
     }
     if (world.state === 'playing' && world.pendingLevels > 0) {
       world.state = 'levelup';
       world.lockedChoice = null;
       world.choiceLockUntil = performance.now() + 300;
-      world.choices = rollChoices(world.player, world.challengeSchool);
+      requestLevelUpChoices();
       sound.levelUp();
       announce(`Level ${world.player.level}. Choose an upgrade.`);
     }
@@ -507,18 +564,22 @@ document.addEventListener('visibilitychange', () => {
 seedAmbient(world);
 
 if (shotName) {
+  world.backdropSyncBuild = true;
   ensureAssetsLoading({ immediate: true });
-  setupShot(world, shotName, shotSeed);
-  prewarmBackdrop(biomeForWave(Math.max(1, world.wave)), VIEW.width, VIEW.height, { quality: getQuality(), fxOff: world.fxOff });
-  prewarmSprites();
-  // Shot mode: build rigged atlases synchronously too (title shot has static
-  // world.time, so the one-atlas-per-frame title throttle would never let
-  // the second atlas build and screenshots would show the fallback crop).
-  for (const task of createRiggedPrewarmTasks()) task();
-  draw();
-  let redraws = 0;
-  const timer = setInterval(() => { draw(); if (++redraws > 50) clearInterval(timer); }, 100);
-  window.__shotReady = true;
+  (async () => {
+    const { setupShot } = await preloadGate.ensure('shots');
+    setupShot(world, shotName, shotSeed);
+    prewarmBackdrop(biomeForWave(Math.max(1, world.wave)), VIEW.width, VIEW.height, { quality: getQuality(), fxOff: world.fxOff });
+    prewarmSprites();
+    // Shot mode: build rigged atlases synchronously too (title shot has static
+    // world.time, so the one-atlas-per-frame title throttle would never let
+    // the second atlas build and screenshots would show the fallback crop).
+    for (const task of createRiggedPrewarmTasks()) task();
+    draw();
+    let redraws = 0;
+    const timer = setInterval(() => { draw(); if (++redraws > 50) clearInterval(timer); }, 100);
+    window.__shotReady = true;
+  })();
 } else {
   world.player.x = world.width / 2;
   world.player.y = world.height / 2;
@@ -567,11 +628,15 @@ if (shotName) {
     if (!prewarmScheduled) {
       prewarmScheduled = true;
       ensureAssetsLoading({ immediate: false });
-      // Spread heavy cache prewarming across idle slices AFTER first paint
-      // (backdrop first, then sprites, then rigged atlases) so title renders
-      // immediately. All caches remain lazy if the player starts early.
+      // Spread heavy cache prewarming and deferred module preloads across
+      // idle slices AFTER first paint (backdrop first, then sprites, rigged
+      // atlases, and audio/upgrades/tutorial) so title renders immediately
+      // and instant-start never waits on preload completion.
       scheduleIdlePrewarm([
         ...createBackdropPrewarmTasks(biomeForWave(1), VIEW.width, VIEW.height, { quality: getQuality(), fxOff: world.fxOff }),
+        () => { preloadGate.ensure('audio').catch(() => {}); },
+        () => { preloadGate.ensure('upgrades').catch(() => {}); },
+        () => { preloadGate.ensure('tutorial').catch(() => {}); },
         ...createSpritePrewarmTasks(4),
         ...createRiggedPrewarmTasks(),
       ], { maxTasksPerSlice: 2, budgetMs: 5 });

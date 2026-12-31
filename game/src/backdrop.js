@@ -17,8 +17,8 @@
 // All static layers are pre-rendered into offscreen canvases keyed by
 // dimensions + biome + quality tier so per-frame cost stays minimal.
 
-import { Random } from './random.js?v=20261230d';
-import { backgroundImage } from './painted.js?v=20261230d';
+import { Random } from './random.js?v=20261231a';
+import { backgroundImage } from './painted.js?v=20261231a';
 
 const QUALITY_LEVELS = ['low', 'medium', 'high'];
 let currentQuality = 'high';
@@ -32,6 +32,33 @@ let staticCache = { key: '', canvas: null, meta: null };
 let nebulaCache = { key: '', canvas: null };
 let fgSpriteCache = { key: '', petal: null, dust: null };
 let ambientSpriteCache = { key: '', asteroids: [], wisps: [], rift: null };
+let pendingIdleBuild = { key: '', handle: null };
+
+let buildStats = {
+  syncBuildsInGame: 0,
+  degradedFrames: 0,
+  idleBuilds: 0,
+  syncBuildsMenu: 0,
+};
+
+export function backdropBuildPolicy({ state = 'title', cacheHit = false, shot = false } = {}) {
+  if (cacheHit) return 'hit';
+  if (shot) return 'build-sync';
+  return 'degrade-schedule';
+}
+
+export function getBackdropBuildStats() {
+  return { ...buildStats };
+}
+
+export function resetBackdropBuildStats() {
+  buildStats = {
+    syncBuildsInGame: 0,
+    degradedFrames: 0,
+    idleBuilds: 0,
+    syncBuildsMenu: 0,
+  };
+}
 
 export function setQuality(level, { lock = false } = {}) {
   if (!QUALITY_LEVELS.includes(level)) return false;
@@ -53,6 +80,10 @@ export function setCanvasFactory(fn) {
 }
 
 export function clearBackdropCache() {
+  if (pendingIdleBuild.handle) {
+    pendingIdleBuild.handle.cancel();
+    pendingIdleBuild = { key: '', handle: null };
+  }
   staticCache = { key: '', canvas: null, meta: null };
   paintingCache.clear();
   nebulaCache = { key: '', canvas: null };
@@ -1808,15 +1839,134 @@ function drawRiftShimmers(ctx, width, height, time, parallax, palette, sprites, 
 // full-screen every frame is pure fill cost. Cache a logical-size copy
 // (with overscan) per biome and blit that instead.
 const paintingCache = new Map();
+
+function staticLayerKey(width, height, biome, quality) {
+  return `${width}x${height}|${biomeCacheKey(biome)}|${quality === 'low' ? 'low' : 'std'}`;
+}
+
+function prescaledPaintingKey(biome, width, height, fxOff, quality) {
+  return `${biome?.bg || biomeCacheKey(biome)}|${width}x${height}|${fxOff ? 'fxoff' : quality}`;
+}
+
+function peekStaticLayer(width, height, biome, quality) {
+  const key = staticLayerKey(width, height, biome, quality);
+  return (staticCache.canvas && staticCache.key === key) ? staticCache : null;
+}
+
+function peekPrescaledPainting(biome, width, height, fxOff, quality) {
+  return paintingCache.get(prescaledPaintingKey(biome, width, height, fxOff, quality)) || null;
+}
+
+function peekDriftingNebula(width, height, biome) {
+  const key = `${width}x${height}|${biomeCacheKey(biome)}`;
+  return (nebulaCache.canvas && nebulaCache.key === key) ? nebulaCache.canvas : null;
+}
+
+function peekAmbientBackdropSprites(biome) {
+  const key = biomeCacheKey(biome);
+  return (ambientSpriteCache.key === key && ambientSpriteCache.asteroids.length > 0)
+    ? ambientSpriteCache
+    : null;
+}
+
+function peekForegroundSprites(biome) {
+  const key = biomeCacheKey(biome);
+  return (fgSpriteCache.petal && fgSpriteCache.key === key) ? fgSpriteCache : null;
+}
+
+const degradeGradByCtx = typeof WeakMap !== 'undefined' ? new WeakMap() : null;
+function getDegradeGradient(ctx, width, height, biome, palette) {
+  const key = `${width}x${height}|${biomeCacheKey(biome)}`;
+  if (degradeGradByCtx && ctx) {
+    const cached = degradeGradByCtx.get(ctx);
+    if (cached && cached.key === key) return cached.grad;
+    if (typeof ctx.createRadialGradient === 'function') {
+      const grad = ctx.createRadialGradient(
+        width * 0.48, height * 0.46, Math.min(width, height) * 0.08,
+        width * 0.5, height * 0.5, Math.max(width, height) * 0.72,
+      );
+      grad.addColorStop(0, rgba(palette.skyLift, 1));
+      grad.addColorStop(0.55, rgba(palette.skyMid, 1));
+      grad.addColorStop(1, rgba(palette.abyss, 1));
+      degradeGradByCtx.set(ctx, { key, grad });
+      return grad;
+    }
+  }
+  return rgba(palette.abyss, 1);
+}
+
+function recordSyncBuild(state) {
+  if (state === 'playing') buildStats.syncBuildsInGame += 1;
+  else buildStats.syncBuildsMenu += 1;
+}
+
+function scheduleBackdropIdleBuild(biome, width, height, { quality = currentQuality, fxOff = false, hasPainting = false } = {}) {
+  const q = QUALITY_LEVELS.includes(quality) ? quality : currentQuality;
+  const dedupKey = `${width}x${height}|${biomeCacheKey(biome)}|${fxOff ? 'fxoff' : q}|${hasPainting ? 'paint' : 'proc'}`;
+  if (pendingIdleBuild.key === dedupKey && pendingIdleBuild.handle) return;
+  if (pendingIdleBuild.handle) {
+    pendingIdleBuild.handle.cancel();
+    pendingIdleBuild = { key: '', handle: null };
+  }
+  const palette = buildPalette(biome);
+  const tasks = [
+    () => {
+      const painting = backgroundImage(biome);
+      if (painting) {
+        if (!peekPrescaledPainting(biome, width, height, fxOff, q)) {
+          prescaledPainting(painting, biome, width, height, palette, fxOff, q);
+          buildStats.idleBuilds += 1;
+        }
+      } else if (!peekStaticLayer(width, height, biome, q)) {
+        getStaticLayer(width, height, biome, palette, q);
+        buildStats.idleBuilds += 1;
+      }
+    },
+  ];
+  if (!fxOff && q !== 'low') {
+    tasks.push(
+      () => {
+        if (!peekDriftingNebula(width, height, biome)) {
+          getDriftingNebula(width, height, biome, palette);
+          buildStats.idleBuilds += 1;
+        }
+      },
+      () => {
+        if (!peekAmbientBackdropSprites(biome)) {
+          getAmbientBackdropSprites(biome, palette);
+          buildStats.idleBuilds += 1;
+        }
+      },
+      () => {
+        if (!peekForegroundSprites(biome)) {
+          getForegroundSprites(biome, palette);
+          buildStats.idleBuilds += 1;
+        }
+      },
+    );
+  }
+  const handle = scheduleIdlePrewarm(tasks, {
+    maxTasksPerSlice: 1,
+    budgetMs: 4,
+    timeoutMs: 250,
+    onComplete: () => {
+      if (pendingIdleBuild.key === dedupKey) {
+        pendingIdleBuild = { key: '', handle: null };
+      }
+    },
+  });
+  pendingIdleBuild = { key: dedupKey, handle };
+}
+
 function prescaledPainting(painting, biome, width, height, palette, fxOff = false, quality = 'high') {
-  const key = `${biome?.bg || biomeCacheKey(biome)}|${width}x${height}|${fxOff ? 'fxoff' : quality}`;
+  const key = prescaledPaintingKey(biome, width, height, fxOff, quality);
   let c = paintingCache.get(key);
   if (c) return c;
-  if (typeof document === 'undefined') return null;
   const overscan = 160;
-  c = document.createElement('canvas');
-  c.width = width + overscan; c.height = height + overscan;
+  c = createOffscreenCanvas(width + overscan, height + overscan);
+  if (!c) return null;
   const g = c.getContext('2d');
+  if (!g) return null;
   const scale = Math.max(c.width / painting.naturalWidth, c.height / painting.naturalHeight);
   const dw = painting.naturalWidth * scale, dh = painting.naturalHeight * scale;
   g.drawImage(painting, (c.width - dw) / 2, (c.height - dh) / 2, dw, dh);
@@ -1850,18 +2000,26 @@ export function drawBackdrop(ctx, world, biome) {
   const palette = buildPalette(biome);
   const parallax = fxOff ? { nx: 0, ny: 0 } : getParallaxShift(world, width, height);
   const pScale = Math.min(width / 1280, height / 720);
+  const state = world?.state || 'title';
+  const shot = Boolean(world?.shot || world?.backdropSyncBuild);
+
+  let degraded = false;
+  let needIdleSchedule = false;
 
   const painting = backgroundImage(biome);
-  const cached = painting ? null : getStaticLayer(width, height, biome, palette, quality);
+  let cached = null;
   if (painting) {
     // Painted nebula/planet backdrop from the pre-scaled cache (cover-fit
     // with overscan so shake + drift + parallax never expose a seam).
-    // The cache is opaque, carries the combat dim baked in, and its 80px
-    // overscan exceeds the worst-case offset (shake cap 14 + drift 10 +
-    // parallax 24), so the old abyss under-fill and dim over-fill — two
-    // full-screen passes — are gone. Fallback (no 2d context for the
-    // cache) keeps the dim fill since it draws the raw painting.
-    const pre = prescaledPainting(painting, biome, width, height, palette, fxOff, quality);
+    let pre = peekPrescaledPainting(biome, width, height, fxOff, quality);
+    const paintPolicy = backdropBuildPolicy({ state, cacheHit: Boolean(pre), shot });
+    if (paintPolicy === 'build-sync') {
+      pre = prescaledPainting(painting, biome, width, height, palette, fxOff, quality);
+      recordSyncBuild(state);
+    } else if (paintPolicy === 'degrade-schedule') {
+      degraded = true;
+      needIdleSchedule = true;
+    }
     const dx = (fxOff ? 0 : Math.sin(time * 0.03) * 10 * pScale + parallax.nx * 24 * pScale);
     const dy = (fxOff ? 0 : Math.cos(time * 0.024) * 7 * pScale + parallax.ny * 18 * pScale);
     if (pre) {
@@ -1882,26 +2040,48 @@ export function drawBackdrop(ctx, world, biome) {
       ctx.fillRect(-32, -32, width + 64, height + 64);
     }
   } else {
-    // Overscan fill so screen shake never reveals unrendered edges
-    ctx.fillStyle = rgba(palette.abyss, 1);
-    ctx.fillRect(-32, -32, width + 64, height + 64);
+    cached = peekStaticLayer(width, height, biome, quality);
+    const staticPolicy = backdropBuildPolicy({ state, cacheHit: Boolean(cached), shot });
+    if (staticPolicy === 'build-sync') {
+      cached = getStaticLayer(width, height, biome, palette, quality);
+      recordSyncBuild(state);
+    } else if (staticPolicy === 'degrade-schedule') {
+      degraded = true;
+      needIdleSchedule = true;
+    }
     if (cached && cached.canvas) {
+      // Overscan fill so screen shake never reveals unrendered edges
+      ctx.fillStyle = rgba(palette.abyss, 1);
+      ctx.fillRect(-32, -32, width + 64, height + 64);
       const padX = Math.ceil(28 * Math.max(1, pScale));
       const padY = Math.ceil(22 * Math.max(1, pScale));
       const dx = parallax.nx * 14 * pScale;
       const dy = parallax.ny * 10 * pScale;
       ctx.drawImage(cached.canvas, -padX + dx, -padY + dy, width + padX * 2, height + padY * 2);
+    } else {
+      // Cheap intentional visual degrade: cached palette-matched cosmic abyss gradient
+      ctx.fillStyle = getDegradeGradient(ctx, width, height, biome, palette);
+      ctx.fillRect(-32, -32, width + 64, height + 64);
     }
   }
 
   // Dynamic parallax ambiance: nebula wisps, asteroids, and occasional rift shimmer
   // (cached per biome; disabled on quality='low' or fx=off).
   if (!fxOff && quality !== 'low') {
-    // Nebula wash is baked into the painting cache above.
-    const ambientSprites = getAmbientBackdropSprites(biome, palette);
-    drawNebulaWisps(ctx, width, height, time, parallax, ambientSprites, quality, pScale);
-    drawRiftShimmers(ctx, width, height, time, parallax, palette, ambientSprites, quality, pScale);
-    drawDriftingAsteroids(ctx, width, height, time, parallax, ambientSprites, quality, pScale);
+    let ambientSprites = peekAmbientBackdropSprites(biome);
+    const ambPolicy = backdropBuildPolicy({ state, cacheHit: Boolean(ambientSprites), shot });
+    if (ambPolicy === 'build-sync') {
+      ambientSprites = getAmbientBackdropSprites(biome, palette);
+      recordSyncBuild(state);
+    } else if (ambPolicy === 'degrade-schedule') {
+      degraded = true;
+      needIdleSchedule = true;
+    }
+    if (ambientSprites) {
+      drawNebulaWisps(ctx, width, height, time, parallax, ambientSprites, quality, pScale);
+      drawRiftShimmers(ctx, width, height, time, parallax, palette, ambientSprites, quality, pScale);
+      drawDriftingAsteroids(ctx, width, height, time, parallax, ambientSprites, quality, pScale);
+    }
   }
 
   // Dynamic midground layers
@@ -1921,6 +2101,11 @@ export function drawBackdrop(ctx, world, biome) {
 
   // Dynamic energy boundary (always drawn; flowing light disabled on low or fx=off)
   drawEnergyBoundary(ctx, width, height, fxOff ? 0 : time, palette, fxOff ? 'low' : quality);
+
+  if (degraded) buildStats.degradedFrames += 1;
+  if (needIdleSchedule) {
+    scheduleBackdropIdleBuild(biome, width, height, { quality, fxOff, hasPainting: Boolean(painting) });
+  }
 }
 
 export function drawForeground(ctx, world, biome) {
@@ -1931,9 +2116,21 @@ export function drawForeground(ctx, world, biome) {
   const width = Math.max(1, Math.round(world?.width || 1280));
   const height = Math.max(1, Math.round(world?.height || 720));
   const time = Number(world?.time) || 0;
+  const state = world?.state || 'title';
+  const shot = Boolean(world?.shot || world?.backdropSyncBuild);
   const palette = buildPalette(biome);
-  const sprites = getForegroundSprites(biome, palette);
-  if (!sprites.petal && !sprites.dust) return;
+
+  let sprites = peekForegroundSprites(biome);
+  const fgPolicy = backdropBuildPolicy({ state, cacheHit: Boolean(sprites), shot });
+  if (fgPolicy === 'build-sync') {
+    sprites = getForegroundSprites(biome, palette);
+    recordSyncBuild(state);
+  } else if (fgPolicy === 'degrade-schedule') {
+    buildStats.degradedFrames += 1;
+    scheduleBackdropIdleBuild(biome, width, height, { quality, fxOff: false, hasPainting: Boolean(backgroundImage(biome)) });
+    return;
+  }
+  if (!sprites || (!sprites.petal && !sprites.dust)) return;
 
   const parallax = getParallaxShift(world, width, height);
   const pScale = Math.min(width / 1280, height / 720);
@@ -2050,11 +2247,13 @@ export function scheduleIdlePrewarm(tasks, {
     return { queue, cancel() { queue.done = true; } };
   }
   let cancelled = false;
+  let idleId = null;
+  let timerId = null;
   const defaultSchedule = (cb) => {
     if (typeof requestIdleCallback === 'function') {
-      requestIdleCallback((deadline) => cb(deadline), { timeout: timeoutMs });
+      idleId = requestIdleCallback((deadline) => { idleId = null; cb(deadline); }, { timeout: timeoutMs });
     } else {
-      setTimeout(() => cb(null), 16);
+      timerId = setTimeout(() => { timerId = null; cb(null); }, 16);
     }
   };
   const sched = typeof scheduleIdle === 'function' ? scheduleIdle : defaultSchedule;
@@ -2072,7 +2271,12 @@ export function scheduleIdlePrewarm(tasks, {
   sched(step);
   return {
     queue,
-    cancel() { cancelled = true; queue.done = true; },
+    cancel() {
+      cancelled = true;
+      queue.done = true;
+      if (idleId !== null && typeof cancelIdleCallback === 'function') { cancelIdleCallback(idleId); idleId = null; }
+      if (timerId !== null) { clearTimeout(timerId); timerId = null; }
+    },
   };
 }
 

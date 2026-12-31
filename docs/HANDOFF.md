@@ -24,4 +24,6 @@ pulse-falloff/20261230b修(Neon staging主Claude审查合入): 脉冲炮多重�
 
 boss调参/20261230c(Neon staging主Claude审查合入): BOSS_WAVE_HP_MUL W8 3.3->2.7、W10 4.0->3.5,W3/W5与练习倍率不变;标准HP1836/2835/4370/7735,练习2754/6237/6555/17404,无尽继承3.5锚。sim30seed同种子前后:通关10/30->12/30,W8 TTK中位40.5->33.5s,W8击杀15/23->17/22,W10到达10->13。49测试过。真机未验。
 
-- 20261230d repo audit fix: README corrected (embedded webp sprites, no offline/PWA claim, LB bloom, endless from title, full settings, 30-module layout, stale-screenshot note, expanded Chinese section); LICENSE adds GGYUANTGG copyright line, original make.fun bounty line kept.
+- 20261231a repo audit fix: README corrected (embedded webp sprites, no offline/PWA claim, LB bloom, endless from title, full settings, 30-module layout, stale-screenshot note, expanded Chinese section); LICENSE adds GGYUANTGG copyright line, original make.fun bounty line kept.
+
+cold-start/20261231a(Neon staging主Claude审查合入): assets-data拆三块core769KB/mid421KB/late298KB(21键字节一致),painted顺序idle导入+分块解码,getAssetsGate/ensureAssetsForWave(wave>=4强制mid,>=8强制late,W10前全就绪);backdrop peek-only+degrade梯度+idle切片建层,draw永不同步建层(shot除外),getBackdropBuildStats syncBuildsInGame恒0;shots仅shot动态导入,audio/upgrades/tutorial懒加载+preload gate idle预载,秒开局不等待(升级roll等模块就绪不丢)。无头验:秒开practice W10(modules idle/assets 0)成功,1.0s assets 21/21解码,syncBuildsInGame=0,degraded28帧后idle建层;longtask最大141ms(软件光栅非真机)。53测试过。真机未验。

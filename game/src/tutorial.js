@@ -2,6 +2,8 @@
 // Persists a seen flag in localStorage once finished or skipped so returning
 // players are never nagged.
 
+import { registerTutorial } from './tutorial-lazy.js?v=20261231a';
+
 const TUTORIAL_KEY = 'voidbloom-tutorial-v1';
 
 export const TUTORIAL_STEPS = [
@@ -165,3 +167,12 @@ export function updateTutorial(world, dt, event = null, storage = null) {
     }
   }
 }
+
+registerTutorial({
+  TUTORIAL_STEPS,
+  createTutorialState,
+  currentTutorialStep,
+  wrapTutorialText,
+  skipTutorial,
+  updateTutorial,
+});

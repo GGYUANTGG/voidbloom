@@ -2,15 +2,15 @@
 // the dash cooldown, carried weapons and the wave banner. Drawn on canvas so
 // screenshots show the full game, chrome and all.
 
-import { WEAPONS } from './weapons.js?v=20261230d';
-import { biomeForWave } from './config.js?v=20261230d';
-import { ICON_COLOR, drawIcon, traceCutRect, traceCutDiamond } from './icons.js?v=20261230d';
-import { SCHOOLS } from './builds.js?v=20261230d';
-import { TUTORIAL_STEPS, currentTutorialStep, wrapTutorialText } from './tutorial.js?v=20261230d';
-import { getSettings } from './settings.js?v=20261230d';
-import { computeTouchLayout } from './input.js?v=20261230d';
-import { L } from './i18n.js?v=20261230d';
-import { resonanceThreshold, resonanceWindow, RESONANCE_COOLDOWN } from './resonance.js?v=20261230d';
+import { WEAPONS } from './weapons.js?v=20261231a';
+import { biomeForWave } from './config.js?v=20261231a';
+import { ICON_COLOR, drawIcon, traceCutRect, traceCutDiamond } from './icons.js?v=20261231a';
+import { SCHOOLS } from './builds.js?v=20261231a';
+import { tutorialStepCount, currentTutorialStep, wrapTutorialText } from './tutorial-lazy.js?v=20261231a';
+import { getSettings } from './settings.js?v=20261231a';
+import { computeTouchLayout } from './input.js?v=20261231a';
+import { L } from './i18n.js?v=20261231a';
+import { resonanceThreshold, resonanceWindow, RESONANCE_COOLDOWN } from './resonance.js?v=20261231a';
 
 // Bar fill gradients are vertical and bars sit at fixed y/h per layout, so
 // cache per ctx by geometry+color instead of allocating ~4 gradients per frame.
@@ -499,7 +499,7 @@ export function drawHud(ctx, world) {
         ? Math.min(width - 32, (vw - 16) / viewScale)
         : (width >= 760 ? Math.min(540, width - 320) : Math.min(460, width - 28));
       const pillX = (width - pillW) / 2;
-      const badge = `${world.tutorial.stepIndex + 1}/${TUTORIAL_STEPS.length}`;
+      const badge = `${world.tutorial.stepIndex + 1}/${tutorialStepCount()}`;
       const gap = Math.max(10, fontPx * 0.7);
       const layoutKey = `${lang}|${world.tutorial.stepIndex}|${Math.round(fontPx * 10)}|${Math.round(pillW)}`;
       let tutLayout = tutorialLayoutByCtx?.get(ctx);

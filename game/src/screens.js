@@ -2,15 +2,15 @@
 // level-up draft, game over and victory. Each returns its clickable buttons
 // so main.js can route mouse clicks without knowing the layout.
 
-import { ICON_COLOR, drawIcon, traceCutDiamond } from './icons.js?v=20261230d';
-import { getSettings } from './settings.js?v=20261230d';
-import { MODES, ACHIEVEMENTS, CODEX_ENEMIES, getStats } from './meta.js?v=20261230d';
-import { SCHOOLS, EVOLUTION_NAMES, evolutionStage } from './builds.js?v=20261230d';
-import { sprite, spriteWhite } from './painted.js?v=20261230d';
-import { formatBuildSummary } from './world.js?v=20261230d';
-import { L } from './i18n.js?v=20261230d';
-import { getQuality } from './backdrop.js?v=20261230d';
-import { measureTextCached } from './hud.js?v=20261230d';
+import { ICON_COLOR, drawIcon, traceCutDiamond } from './icons.js?v=20261231a';
+import { getSettings } from './settings.js?v=20261231a';
+import { MODES, ACHIEVEMENTS, CODEX_ENEMIES, getStats } from './meta.js?v=20261231a';
+import { SCHOOLS, EVOLUTION_NAMES, evolutionStage } from './builds.js?v=20261231a';
+import { sprite, spriteWhite } from './painted.js?v=20261231a';
+import { formatBuildSummary } from './world.js?v=20261231a';
+import { L } from './i18n.js?v=20261231a';
+import { getQuality } from './backdrop.js?v=20261231a';
+import { measureTextCached } from './hud.js?v=20261231a';
 
 // UI language: settings.language switches main-menu/settings/codex chrome.
 // (Ability/enemy names stay bilingual by design.)

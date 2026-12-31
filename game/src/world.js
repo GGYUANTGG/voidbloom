@@ -2,19 +2,19 @@
 // spawning, kills and their rewards, experience shards, hearts, collisions
 // and the win/lose edges of a run. Rendering and input live elsewhere.
 
-import { RUN, ARENA, STORAGE_KEY, isBossWave, enemyHpScale, biomeForWave, biomeIndexForWave, xpNextForLevel } from './config.js?v=20261230d';
-import { resonanceThreshold, addResonanceKind, updateResonance, resetResonance } from './resonance.js?v=20261230d';
+import { RUN, ARENA, STORAGE_KEY, isBossWave, enemyHpScale, biomeForWave, biomeIndexForWave, xpNextForLevel } from './config.js?v=20261231a';
+import { resonanceThreshold, addResonanceKind, updateResonance, resetResonance } from './resonance.js?v=20261231a';
 export { isBossWave, enemyHpScale, biomeForWave, biomeIndexForWave };
-import { ParticleField } from './particles.js?v=20261230d';
-import { createPlayer, updatePlayer, damagePlayer, playerMagnet } from './player.js?v=20261230d';
-import { spawnEnemy, spawnBoss, updateEnemies, damageEnemy } from './enemies.js?v=20261230d';
-import { updateWeapons, updateBullets, giveWeapon, COMBAT_FEEL } from './weapons.js?v=20261230d';
-import { rng } from './random.js?v=20261230d';
-import { sound } from './audio.js?v=20261230d';
-import { updateBuild, SCHOOLS, FUSIONS, evolutionStage, EVOLUTION_NAMES, healPlayer } from './builds.js?v=20261230d';
-import { recordRun, CODEX_ENEMIES } from './meta.js?v=20261230d';
-import { createTutorialState, updateTutorial } from './tutorial.js?v=20261230d';
-import { L } from './i18n.js?v=20261230d';
+import { ParticleField } from './particles.js?v=20261231a';
+import { createPlayer, updatePlayer, damagePlayer, playerMagnet } from './player.js?v=20261231a';
+import { spawnEnemy, spawnBoss, updateEnemies, damageEnemy } from './enemies.js?v=20261231a';
+import { updateWeapons, updateBullets, giveWeapon, COMBAT_FEEL } from './weapons.js?v=20261231a';
+import { rng } from './random.js?v=20261231a';
+import { sound } from './sound-lazy.js?v=20261231a';
+import { updateBuild, SCHOOLS, FUSIONS, evolutionStage, EVOLUTION_NAMES, healPlayer } from './builds.js?v=20261231a';
+import { recordRun, CODEX_ENEMIES } from './meta.js?v=20261231a';
+import { createTutorialState, updateTutorial } from './tutorial-lazy.js?v=20261231a';
+import { L } from './i18n.js?v=20261231a';
 
 const ENEMY_NAMES = Object.fromEntries(CODEX_ENEMIES.map(([id, name]) => [id, name]));
 const BOSS_NAMES = {
@@ -684,7 +684,9 @@ export function startRun(world, options = {}) {
     }
   }
 
-  world.tutorial = (options.skipTutorial || mode === 'practice') ? null : createTutorialState(world);
+  world._wantTutorial = !(options.skipTutorial || mode === 'practice');
+  world._tutorialSkipped = false;
+  world.tutorial = world._wantTutorial ? createTutorialState(world) : null;
   world.state = 'playing';
   beginWave(world, startWave);
 }

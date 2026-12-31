@@ -80,10 +80,11 @@ npm test
 ## How the code is laid out
 
 Everything is plain ES modules and canvas, about 20,000 lines across
-30 modules under `game/src/`. Sound is synthesized with WebAudio, so
+35 modules under `game/src/`. Sound is synthesized with WebAudio, so
 there are no audio files. The creature sprites are generated art,
-chroma-keyed and embedded as webp data in `assets-data.js` (about
-1.4 MB, loaded after the first paint), so there are no separate image
+chroma-keyed and embedded as webp data in three priority chunks
+(`assets-data.js` / `assets-data-mid.js` / `assets-data-late.js`,
+about 1.4 MB total, imported across idle slices after the first paint), so there are no separate image
 files to fetch either. There is a web app manifest but no service
 worker and no icon set yet, so it does not install or reopen offline.
 
@@ -94,7 +95,7 @@ worker and no icon set yet, so it does not install or reopen offline.
   buttons the menus and HUD register for `main.js` to route
 - `input.js` — keyboard, mouse, and the twin touch sticks
 - `audio.js` — synthesized effects and the background arpeggio
-- `art.js` / `painted.js` / `assets-data.js` — the painted creature sprites
+- `art.js` / `painted.js` / `assets-data*.js` — the painted creature sprites
   (generated art, chroma-keyed and embedded as webp) with procedural
   vector art as the loading fallback
 - `backdrop.js` — layered nebula backdrop, energy boundary, quality tiers
@@ -110,6 +111,10 @@ worker and no icon set yet, so it does not install or reopen offline.
   first-run hints, and saved settings
 - `i18n.js` — Chinese/English text
 - `shots.js` — staged scenes for screenshots and headless checks
+  (loaded only in `?shot=` mode)
+- `preload.js` / `sound-lazy.js` / `tutorial-lazy.js` — idle preload gate
+  and lazy facades so audio, upgrades and tutorial stay out of the
+  first-paint module graph; instant-start never waits on them
 - `main.js` — boot, the fixed-step loop, and input routing
 
 `main.ts` and `vendor/` at the repo root are the packaging shim from
