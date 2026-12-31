@@ -3,11 +3,11 @@
 // bullet flight, bullet trails, directional hit sparks, crit feedback,
 // build ability hooks, and Prism enemy bullet reflection live here.
 
-import { rng } from './random.js?v=20261231b';
-import { damageEnemy } from './enemies.js?v=20261231b';
-import { sound } from './sound-lazy.js?v=20261231b';
-import { playerDamageMult, addCoreHeat, onHitEnemy } from './builds.js?v=20261231b';
-import { getSettings } from './settings.js?v=20261231b';
+import { rng } from './random.js?v=20261231c';
+import { damageEnemy } from './enemies.js?v=20261231c';
+import { sound } from './sound-lazy.js?v=20261231c';
+import { playerDamageMult, addCoreHeat, onHitEnemy } from './builds.js?v=20261231c';
+import { getSettings } from './settings.js?v=20261231c';
 
 export const WEAPONS = {
   pulse: { name: 'Pulse Blaster', color: '#fde68a', maxLevel: 5 },
@@ -15,6 +15,34 @@ export const WEAPONS = {
   blades: { name: 'Wraith Blades', color: '#7dd3fc', maxLevel: 5 },
   arc: { name: 'Arc Coil', color: '#a5b4fc', maxLevel: 5 },
 };
+
+// Aim-assist A/B telemetry helpers (pure, zero gameplay side effects).
+export function createAimStats() {
+  return { on: { shots: 0, hits: 0 }, off: { shots: 0, hits: 0 } };
+}
+
+export function recordAimShot(aimStats, aimAssistOn, count = 1) {
+  if (!aimStats || !Number.isFinite(count) || count <= 0) return aimStats;
+  const bucket = aimAssistOn ? aimStats.on : aimStats.off;
+  if (bucket) bucket.shots += count;
+  return aimStats;
+}
+
+export function recordAimHit(aimStats, aimAssistOn, count = 1) {
+  if (!aimStats || !Number.isFinite(count) || count <= 0) return aimStats;
+  const bucket = aimAssistOn ? aimStats.on : aimStats.off;
+  if (bucket) bucket.hits += count;
+  return aimStats;
+}
+
+export function summarizeAimStats(aimStats) {
+  const bucket = (b) => {
+    const shots = b?.shots || 0;
+    const hits = b?.hits || 0;
+    return { shots, hits, hitRate: shots > 0 ? hits / shots : 0 };
+  };
+  return { on: bucket(aimStats?.on), off: bucket(aimStats?.off) };
+}
 
 // Pulse Cannon multishot same-target falloff within a single volley:
 // 1st bullet hitting a given enemy deals 100%, 2nd deals 60%, 3rd+ deals 40%.
@@ -204,6 +232,7 @@ export function updateWeapons(world, input, dt) {
         const baseHoming = has('bent_trajectory') ? 2.2 : 0;
         const baseDamage = (11 + weapon.level * 3) * playerDamageMult(player, world, null, { ranged: true });
         const volleyId = (world._pulseVolleySeq = (world._pulseVolleySeq || 0) + 1);
+        const aimAssistOn = Boolean(getSettings().aimAssist);
         for (let i = 0; i < shots; i++) {
           const spread = (i - (shots - 1) / 2) * 0.09;
           const angle = player.aimAngle + spread;
@@ -215,11 +244,13 @@ export function updateWeapons(world, input, dt) {
             pierce: weapon.level >= 4 ? 1 : 0, life: COMBAT_FEEL.pulseLife, homing: baseHoming, sprite: 'bullet',
             weapon: 'pulse',
             volleyId,
+            aimAssist: aimAssistOn,
             trail: [{ x: tipX, y: tipY }],
             trailTimer: 0,
             trailMax: COMBAT_FEEL.pulseTrailMax,
           });
         }
+        recordAimShot(world.aimStats, aimAssistOn, shots);
         addCoreHeat(world, 6);
         world.justFired = true;
         world.justFiredCount = (world.justFiredCount || 0) + shots;
@@ -464,6 +495,9 @@ export function updateBullets(world, dt) {
         onHitEnemy(world, enemy, angle, { crit, isBullet: true });
         if (killed) world.killEnemy(enemy, angle, { crit });
         (bullet.hit ??= new Set()).add(enemy);
+        if (typeof bullet.aimAssist === 'boolean') {
+          recordAimHit(world.aimStats, bullet.aimAssist, 1);
+        }
         sound.hit({ crit, weapon: isNova ? 'nova' : 'pulse' });
         if (bullet.pierce > 0) bullet.pierce -= 1;
         else { bullets.splice(i, 1); }

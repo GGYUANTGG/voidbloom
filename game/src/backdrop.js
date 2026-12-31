@@ -17,8 +17,8 @@
 // All static layers are pre-rendered into offscreen canvases keyed by
 // dimensions + biome + quality tier so per-frame cost stays minimal.
 
-import { Random } from './random.js?v=20261231b';
-import { backgroundImage } from './painted.js?v=20261231b';
+import { Random } from './random.js?v=20261231c';
+import { backgroundImage } from './painted.js?v=20261231c';
 
 const QUALITY_LEVELS = ['low', 'medium', 'high'];
 let currentQuality = 'high';
@@ -2285,7 +2285,10 @@ export function scheduleIdlePrewarm(tasks, {
 // ---------------------------------------------------------------------------
 
 export const RENDER_CAPS = [1.5, 1.25, 1.0, 0.85, 0.7];
-export const HUD_LOGICAL_CAP_MIN = 1.0;
+// Floor at 1.15x logical so small Chinese HUD labels stay crisp even at cap 0.7
+// (at 1920x1080 dsf=2: 1472x828 = 1.22M px vs 1280x720 = 0.92M px before, still
+// 51.7% of cap 1.5's 2048x1152 = 2.36M px).
+export const HUD_LOGICAL_CAP_MIN = 1.15;
 export const HUD_LOGICAL_CAP_MAX = 1.6;
 export const HUD_LOGICAL_CAP_RATIO = 1.25;
 

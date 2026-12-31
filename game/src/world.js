@@ -2,23 +2,23 @@
 // spawning, kills and their rewards, experience shards, hearts, collisions
 // and the win/lose edges of a run. Rendering and input live elsewhere.
 
-import { RUN, ARENA, STORAGE_KEY, isBossWave, enemyHpScale, biomeForWave, biomeIndexForWave, xpNextForLevel } from './config.js?v=20261231b';
+import { RUN, ARENA, STORAGE_KEY, isBossWave, enemyHpScale, biomeForWave, biomeIndexForWave, xpNextForLevel } from './config.js?v=20261231c';
 import {
   resonanceThreshold, addResonanceKind, updateResonance, resetResonance,
   trySpawnPollenCircuit, updatePollenCircuit,
   POLLEN_AOE_DAMAGE, POLLEN_AOE_RADIUS, POLLEN_AOE_KNOCKBACK, POLLEN_HEAL,
-} from './resonance.js?v=20261231b';
+} from './resonance.js?v=20261231c';
 export { isBossWave, enemyHpScale, biomeForWave, biomeIndexForWave };
-import { ParticleField } from './particles.js?v=20261231b';
-import { createPlayer, updatePlayer, damagePlayer, playerMagnet } from './player.js?v=20261231b';
-import { spawnEnemy, spawnBoss, updateEnemies, damageEnemy } from './enemies.js?v=20261231b';
-import { updateWeapons, updateBullets, giveWeapon, COMBAT_FEEL } from './weapons.js?v=20261231b';
-import { rng } from './random.js?v=20261231b';
-import { sound } from './sound-lazy.js?v=20261231b';
-import { updateBuild, SCHOOLS, FUSIONS, evolutionStage, EVOLUTION_NAMES, healPlayer } from './builds.js?v=20261231b';
-import { recordRun, CODEX_ENEMIES } from './meta.js?v=20261231b';
-import { createTutorialState, updateTutorial } from './tutorial-lazy.js?v=20261231b';
-import { L } from './i18n.js?v=20261231b';
+import { ParticleField } from './particles.js?v=20261231c';
+import { createPlayer, updatePlayer, damagePlayer, playerMagnet } from './player.js?v=20261231c';
+import { spawnEnemy, spawnBoss, updateEnemies, damageEnemy } from './enemies.js?v=20261231c';
+import { updateWeapons, updateBullets, giveWeapon, COMBAT_FEEL, createAimStats } from './weapons.js?v=20261231c';
+import { rng } from './random.js?v=20261231c';
+import { sound } from './sound-lazy.js?v=20261231c';
+import { updateBuild, SCHOOLS, FUSIONS, evolutionStage, EVOLUTION_NAMES, healPlayer } from './builds.js?v=20261231c';
+import { recordRun, CODEX_ENEMIES } from './meta.js?v=20261231c';
+import { createTutorialState, updateTutorial } from './tutorial-lazy.js?v=20261231c';
+import { L } from './i18n.js?v=20261231c';
 
 const ENEMY_NAMES = Object.fromEntries(CODEX_ENEMIES.map(([id, name]) => [id, name]));
 const BOSS_NAMES = {
@@ -116,6 +116,7 @@ export function createWorld(width, height) {
     resonanceFlash: 0, resonanceFlashMax: 0.75,
     pollenCircuit: null, pollenCircuitsSpawned: 0, pollenCircuitsCompleted: 0, graftGuarantee: false,
     stats: { damageDealt: 0, damageTaken: 0, shotsFired: 0, killsByKind: {}, deathCause: null, levelUps: 0 },
+    aimStats: createAimStats(),
     runRecorded: false,
     _recordedSnapshot: null,
     newlyUnlocked: [],
@@ -687,6 +688,7 @@ export function startRun(world, options = {}) {
   world.hurtAngle = 0;
   world._endlessContinuation = false;
   world.stats = { damageDealt: 0, damageTaken: 0, shotsFired: 0, killsByKind: {}, deathCause: null, levelUps: 0 };
+  world.aimStats = createAimStats();
   world.runRecorded = false;
   world._recordedSnapshot = null;
   world.newlyUnlocked = [];

@@ -2,18 +2,21 @@
 // the dash cooldown, carried weapons and the wave banner. Drawn on canvas so
 // screenshots show the full game, chrome and all.
 
-import { WEAPONS } from './weapons.js?v=20261231b';
-import { biomeForWave } from './config.js?v=20261231b';
-import { ICON_COLOR, drawIcon, traceCutRect, traceCutDiamond } from './icons.js?v=20261231b';
-import { SCHOOLS } from './builds.js?v=20261231b';
-import { tutorialStepCount, currentTutorialStep, wrapTutorialText } from './tutorial-lazy.js?v=20261231b';
-import { getSettings } from './settings.js?v=20261231b';
-import { computeTouchLayout } from './input.js?v=20261231b';
-import { L } from './i18n.js?v=20261231b';
+import { WEAPONS } from './weapons.js?v=20261231c';
+import { biomeForWave } from './config.js?v=20261231c';
+import { ICON_COLOR, drawIcon, traceCutRect, traceCutDiamond } from './icons.js?v=20261231c';
+import { SCHOOLS } from './builds.js?v=20261231c';
+import { tutorialStepCount, currentTutorialStep, wrapTutorialText } from './tutorial-lazy.js?v=20261231c';
+import { getSettings } from './settings.js?v=20261231c';
+import { computeTouchLayout } from './input.js?v=20261231c';
+import { L } from './i18n.js?v=20261231c';
 import {
   resonanceThreshold, resonanceWindow, RESONANCE_COOLDOWN,
   pollenPetalProgress, POLLEN_INTERVAL,
-} from './resonance.js?v=20261231b';
+} from './resonance.js?v=20261231c';
+
+// Minimum HUD label font size (px) so Chinese labels stay legible even at cap 0.7.
+export const HUD_MIN_LABEL_FONT_PX = 12;
 
 // Bar fill gradients are vertical and bars sit at fixed y/h per layout, so
 // cache per ctx by geometry+color instead of allocating ~4 gradients per frame.
@@ -245,35 +248,38 @@ export function drawHud(ctx, world) {
   ctx.fillText(`HP ${Math.ceil(player.hp)} / ${player.maxHp}`, pad, 51);
 
   const dashFraction = 1 - Math.max(0, player.dashCooldown) / (1.6 * (player.dashCooldownMul || 1));
-  ctx.font = '700 11px system-ui, sans-serif';
+  const barX = pad + 50;
+  ctx.font = '700 12px system-ui, sans-serif';
   ctx.fillStyle = '#94a3b8';
   ctx.fillText('DASH', pad, 72);
-  bar(ctx, pad + 42, 63, 76, 8, dashFraction, '#7dd3fc');
+  bar(ctx, barX, 63, 76, 8, dashFraction, '#7dd3fc');
   // Overload charge + ready cue + active buff indicator (Q releases)
   const ovActive = (world.overloadActive || 0) > 0;
   const ovReady = (world.overload || 0) >= 100;
   ctx.fillStyle = ovActive ? '#fde047' : ovReady ? '#ffd166' : '#94a3b8';
   ctx.fillText(getSettings().language === 'en' ? 'BLOOM' : '绽放', pad, 92);
-  bar(ctx, pad + 42, 83, 76, 8, ovActive ? (world.overloadActive / 3) : (world.overload || 0) / 100,
+  bar(ctx, barX, 83, 76, 8, ovActive ? (world.overloadActive / 3) : (world.overload || 0) / 100,
     ovActive ? '#fde047' : ovReady ? '#ffd166' : '#c084fc');
   if (ovActive) {
-    ctx.font = '800 11px system-ui, sans-serif';
+    ctx.font = '800 12px system-ui, sans-serif';
     ctx.fillStyle = '#fde047';
-    ctx.fillText(`${getSettings().language === 'en' ? 'ACTIVE' : '强化'} ${world.overloadActive.toFixed(1)}s`, pad + 124, 92);
+    ctx.fillText(`${getSettings().language === 'en' ? 'ACTIVE' : '强化'} ${world.overloadActive.toFixed(1)}s`, barX + 82, 92);
   } else if (ovReady) {
-    ctx.font = '800 11px system-ui, sans-serif';
+    ctx.font = '800 12px system-ui, sans-serif';
     ctx.fillStyle = '#ffd166';
-    ctx.fillText('[Q] READY', pad + 124, 92);
+    ctx.fillText('[Q] READY', barX + 82, 92);
   }
-  let leftY = 109;
+  let leftY = 112;
   // Core heat gauge when player carries heat_sink or critical_heat
   if (player.build?.abilities.has('heat_sink') || player.build?.abilities.has('critical_heat')) {
     const overheated = (player.build.overheatTimer || 0) > 0;
-    ctx.font = '700 11px system-ui, sans-serif';
+    const heatLabel = L(overheated ? '过热' : '热量');
+    ctx.font = '700 12px system-ui, sans-serif';
     ctx.fillStyle = overheated ? '#fb7185' : '#fb923c';
-    ctx.fillText(L(overheated ? '过热' : '热量'), pad, leftY);
-    bar(ctx, pad + 42, leftY - 9, 76, 7, (player.build.heat || 0) / 100, overheated ? '#fb7185' : '#fb923c');
-    leftY += 17;
+    ctx.fillText(heatLabel, pad, leftY);
+    const heatBarX = Math.max(barX, pad + Math.ceil(measureTextCached(ctx, heatLabel)) + 8);
+    bar(ctx, heatBarX, leftY - 9, 76, 7, (player.build.heat || 0) / 100, overheated ? '#fb7185' : '#fb923c');
+    leftY += 19;
   }
   // Resonance counter: one icon per collected species (shape+color coded),
   // decay bar = streak window left, clear animation fades/sinks the icons,
@@ -285,10 +291,11 @@ export function drawHud(ctx, world) {
     const clearing = (world.resonanceClearTimer || 0) > 0;
     const shown = clearing && kinds.length === 0 ? (world.resonanceClearKinds || []) : kinds;
     const cd = world.resonanceCooldown || 0;
-    ctx.font = '700 10.5px system-ui, sans-serif';
+    const resLabel = L(`共鸣 ${kinds.length}/${resNeed}`);
+    ctx.font = '700 12px system-ui, sans-serif';
     ctx.fillStyle = cd > 0 ? 'rgba(148,163,184,0.8)' : '#a5f3fc';
-    ctx.fillText(L(`共鸣 ${kinds.length}/${resNeed}`), pad, leftY);
-    const iconX0 = pad + 58;
+    ctx.fillText(resLabel, pad, leftY);
+    const iconX0 = pad + Math.max(66, Math.ceil(measureTextCached(ctx, resLabel)) + 12);
     for (let i = 0; i < resNeed; i++) {
       const kind = shown[i];
       const cx = iconX0 + i * 15;
@@ -327,11 +334,11 @@ export function drawHud(ctx, world) {
     ctx.fill();
     if (circuit) {
       const urgent = (circuit.timer || 0) / (circuit.maxTimer || 7) < 0.3;
-      ctx.font = '800 10.5px system-ui, sans-serif';
+      ctx.font = '800 12px system-ui, sans-serif';
       ctx.fillStyle = urgent ? '#fb7185' : '#fde047';
       ctx.fillText(`${circuit.collectedCount || 0}/3 · ${Math.max(0, circuit.timer || 0).toFixed(1)}s`, petalCx + 13, leftY);
     } else if (world.graftGuarantee) {
-      ctx.font = '800 10.5px system-ui, sans-serif';
+      ctx.font = '800 12px system-ui, sans-serif';
       ctx.fillStyle = '#fde68a';
       ctx.fillText(L('✦ 嫁接就绪'), petalCx + 13, leftY);
     }
@@ -354,13 +361,13 @@ export function drawHud(ctx, world) {
 
   if (world.mode === 'challenge' && world.challengeSchool && SCHOOLS[world.challengeSchool]) {
     const sc = SCHOOLS[world.challengeSchool];
-    ctx.font = '700 11px system-ui, sans-serif';
+    ctx.font = '700 12px system-ui, sans-serif';
     ctx.fillStyle = sc.color;
-    ctx.fillText(L(`挑战锁定 · ${sc.name}`), width / 2, 66);
+    ctx.fillText(L(`挑战锁定 · ${sc.name}`), width / 2, 67);
   } else if (world.mode === 'practice') {
-    ctx.font = '700 11px system-ui, sans-serif';
+    ctx.font = '700 12px system-ui, sans-serif';
     ctx.fillStyle = '#38bdf8';
-    ctx.fillText(L('练习模式 · 死亡不计纪录'), width / 2, 66);
+    ctx.fillText(L('练习模式 · 死亡不计纪录'), width / 2, 67);
   }
 
   if (world.boss && world.boss.hp > 0) {
@@ -373,7 +380,7 @@ export function drawHud(ctx, world) {
       : boss.action === 'exposed' ? ' [CORE EXPOSED]'
       : boss.action === 'overheat' ? ' [OVERHEAT]'
       : boss.entranceTimer > 0 ? ' [INCOMING]' : '';
-    const bossTop = narrow ? 116 : ((world.mode === 'challenge' || world.mode === 'practice') ? 82 : 74);
+    const bossTop = narrow ? 116 : ((world.mode === 'challenge' || world.mode === 'practice') ? 84 : 74);
     ctx.textAlign = 'center';
     ctx.font = '700 12px system-ui, sans-serif';
     ctx.fillStyle = boss.action === 'exposed' || boss.action === 'overheat' ? '#fcd34d' : '#f0abfc';
@@ -481,14 +488,14 @@ export function drawHud(ctx, world) {
     // Level digit badge anchored on the lower-right facet.
     const badgeX = cx + 13;
     const badgeY = slotY + 13;
-    traceCutDiamond(ctx, badgeX, badgeY, 9, 2);
+    traceCutDiamond(ctx, badgeX, badgeY, 10, 2);
     ctx.fillStyle = 'rgba(10,6,26,0.94)';
     ctx.fill();
     ctx.strokeStyle = color;
     ctx.lineWidth = 1.2;
     ctx.stroke();
     ctx.textAlign = 'center';
-    ctx.font = '800 11px system-ui, sans-serif';
+    ctx.font = '800 12px system-ui, sans-serif';
     ctx.fillStyle = ICON_COLOR;
     ctx.fillText(`${weapon.level}`, badgeX, badgeY + 4);
   });
@@ -547,6 +554,7 @@ export function drawHud(ctx, world) {
       const vh = typeof window !== 'undefined' ? window.innerHeight : height;
       const viewScale = Math.min(vw / width, vh / height) || 1;
       const fontPx = Math.min(40, Math.max(13, 12 / viewScale));
+      const auxFontPx = Math.max(HUD_MIN_LABEL_FONT_PX, Math.round(fontPx * 0.85));
       const boosted = fontPx > 13.5;
       const pillW = boosted
         ? Math.min(width - 32, (vw - 16) / viewScale)
@@ -557,9 +565,9 @@ export function drawHud(ctx, world) {
       const layoutKey = `${lang}|${world.tutorial.stepIndex}|${Math.round(fontPx * 10)}|${Math.round(pillW)}`;
       let tutLayout = tutorialLayoutByCtx?.get(ctx);
       if (!tutLayout || tutLayout.key !== layoutKey) {
-        ctx.font = `800 ${Math.round(fontPx * 0.85)}px system-ui, sans-serif`;
+        ctx.font = `800 ${auxFontPx}px system-ui, sans-serif`;
         const badgeW = measureTextCached(ctx, badge);
-        ctx.font = `700 ${Math.round(fontPx * 0.85)}px system-ui, sans-serif`;
+        ctx.font = `700 ${auxFontPx}px system-ui, sans-serif`;
         const skipW = Math.max(54, measureTextCached(ctx, skipLabel) + fontPx * 1.4);
         const textLeft = pillX + gap + badgeW + gap;
         const skipX = pillX + pillW - skipW - gap * 0.6;
@@ -587,7 +595,7 @@ export function drawHud(ctx, world) {
 
       // Step counter badge, vertically centered in the (possibly tall) pill.
       ctx.textAlign = 'left';
-      ctx.font = `800 ${Math.round(fontPx * 0.85)}px system-ui, sans-serif`;
+      ctx.font = `800 ${auxFontPx}px system-ui, sans-serif`;
       ctx.fillStyle = '#fde68a';
       ctx.fillText(badge, pillX + gap, pillY + pillH / 2 + fontPx * 0.3);
 
@@ -603,7 +611,7 @@ export function drawHud(ctx, world) {
       ctx.lineWidth = 1;
       ctx.stroke();
       ctx.textAlign = 'center';
-      ctx.font = `700 ${Math.round(fontPx * 0.85)}px system-ui, sans-serif`;
+      ctx.font = `700 ${auxFontPx}px system-ui, sans-serif`;
       ctx.fillStyle = hoverSkip ? '#ffffff' : '#cbd5e1';
       ctx.fillText(skipLabel, skipX + skipW / 2, skipY + skipH / 2 + fontPx * 0.3);
       world.buttons.push({ x: skipX, y: skipY, w: skipW, h: skipH, action: 'tutorial-skip' });

@@ -3,12 +3,13 @@
 // pause, game over and victory. Simulation runs at a fixed 60 Hz step so a
 // run plays the same on every display.
 
-import { VIEW, RUN } from './config.js?v=20261231b';
-import { Input } from './input.js?v=20261231b';
-import { sound } from './sound-lazy.js?v=20261231b';
-import { createWorld, startRun, beginWave, updateWorld, updateAmbient, seedAmbient, updateCamera, clearTransientCombatState, biomeForWave } from './world.js?v=20261231b';
-import { spawnEnemy } from './enemies.js?v=20261231b';
-import { drawWorld } from './render.js?v=20261231b';
+import { VIEW, RUN } from './config.js?v=20261231c';
+import { Input } from './input.js?v=20261231c';
+import { sound } from './sound-lazy.js?v=20261231c';
+import { createWorld, startRun, beginWave, updateWorld, updateAmbient, seedAmbient, updateCamera, clearTransientCombatState, biomeForWave } from './world.js?v=20261231c';
+import { summarizeAimStats } from './weapons.js?v=20261231c';
+import { spawnEnemy } from './enemies.js?v=20261231c';
+import { drawWorld } from './render.js?v=20261231c';
 import {
   setQuality, getQuality, isQualityLocked, QualityMonitor, prewarmBackdrop,
   createBackdropPrewarmTasks, scheduleIdlePrewarm, getBackdropBuildStats,
@@ -16,18 +17,18 @@ import {
   hudLogicalCap,
   resolveInitialPerfConfig, createAdaptiveCapState, stepAdaptiveCap,
   loadSettledCap, saveSettledCap,
-} from './backdrop.js?v=20261231b';
-import { prewarmSprites, createSpritePrewarmTasks } from './sprites.js?v=20261231b';
-import { createRiggedPrewarmTasks } from './rigged.js?v=20261231b';
-import { ensureAssetsLoading, ensureAssetsForWave, getAssetsGate } from './painted.js?v=20261231b';
-import { drawHud } from './hud.js?v=20261231b';
-import { toggleFullscreen, bindFullscreenSync } from './fullscreen.js?v=20261231b';
-import { drawTitle, drawPause, drawLevelUp, drawGameOver, drawVictory, drawSettings, drawCodex } from './screens.js?v=20261231b';
-import { loadSettings, getSettings, updateSettings } from './settings.js?v=20261231b';
+} from './backdrop.js?v=20261231c';
+import { prewarmSprites, createSpritePrewarmTasks } from './sprites.js?v=20261231c';
+import { createRiggedPrewarmTasks } from './rigged.js?v=20261231c';
+import { ensureAssetsLoading, ensureAssetsForWave, getAssetsGate } from './painted.js?v=20261231c';
+import { drawHud } from './hud.js?v=20261231c';
+import { toggleFullscreen, bindFullscreenSync } from './fullscreen.js?v=20261231c';
+import { drawTitle, drawPause, drawLevelUp, drawGameOver, drawVictory, drawSettings, drawCodex } from './screens.js?v=20261231c';
+import { loadSettings, getSettings, updateSettings } from './settings.js?v=20261231c';
 loadSettings();
-import { skipTutorial, updateTutorial } from './tutorial-lazy.js?v=20261231b';
-import { createPreloadGate } from './preload.js?v=20261231b';
-import { rng } from './random.js?v=20261231b';
+import { skipTutorial, updateTutorial } from './tutorial-lazy.js?v=20261231c';
+import { createPreloadGate } from './preload.js?v=20261231c';
+import { rng } from './random.js?v=20261231c';
 
 const canvas = document.getElementById('game');
 const ctx = canvas.getContext('2d');
@@ -61,13 +62,20 @@ function drawFpsOverlay(ctx) {
   const sorted = [...fpsSamples].sort((a, b) => a - b);
   const avgMs = fpsSamples.reduce((s, v) => s + v, 0) / fpsSamples.length;
   const p99Ms = sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * 0.99))];
+  const aim = world.aimStats;
+  const showAim = Boolean(aim && (aim.on.shots > 0 || aim.off.shots > 0));
   ctx.save();
   ctx.fillStyle = 'rgba(5,2,16,0.72)';
-  ctx.fillRect(10, VIEW.height - 58, 252, 24);
+  ctx.fillRect(10, VIEW.height - (showAim ? 76 : 58), showAim ? 300 : 252, showAim ? 42 : 24);
   ctx.font = '700 12px ui-monospace, monospace';
   ctx.fillStyle = '#a5f3fc';
   ctx.textAlign = 'left';
-  ctx.fillText(`${(1000 / avgMs).toFixed(0)} fps · 1% ${(1000 / p99Ms).toFixed(0)} · ${avgMs.toFixed(1)}ms · cap ${RENDER_CAPS[renderCapIdx]}`, 16, VIEW.height - 42);
+  ctx.fillText(`${(1000 / avgMs).toFixed(0)} fps · 1% ${(1000 / p99Ms).toFixed(0)} · ${avgMs.toFixed(1)}ms · cap ${RENDER_CAPS[renderCapIdx]}`, 16, VIEW.height - (showAim ? 60 : 42));
+  if (showAim) {
+    const fmt = (b) => `${b.hits}/${b.shots}${b.shots ? `(${Math.round((b.hits / b.shots) * 100)}%)` : ''}`;
+    ctx.fillStyle = '#fde68a';
+    ctx.fillText(`aim on ${fmt(aim.on)} · off ${fmt(aim.off)}`, 16, VIEW.height - 42);
+  }
   ctx.restore();
 }
 
@@ -77,8 +85,8 @@ const input = new Input(canvas);
 
 const preloadLoaders = {
   audio: () => sound.load(),
-  upgrades: () => import('./upgrades.js?v=20261231b'),
-  tutorial: () => import('./tutorial.js?v=20261231b').then((mod) => {
+  upgrades: () => import('./upgrades.js?v=20261231c'),
+  tutorial: () => import('./tutorial.js?v=20261231c').then((mod) => {
     if (world.state === 'playing' && world._wantTutorial && !world._tutorialSkipped && !world.tutorial) {
       world.tutorial = mod.createTutorialState(world);
     } else if (world._tutorialSkipped) {
@@ -88,7 +96,7 @@ const preloadLoaders = {
   }),
 };
 if (shotName) {
-  preloadLoaders.shots = () => import('./shots.js?v=20261231b');
+  preloadLoaders.shots = () => import('./shots.js?v=20261231c');
 }
 const preloadGate = createPreloadGate(preloadLoaders);
 
@@ -121,6 +129,11 @@ window.__voidbloom = {
   getAssetsGate,
   getBackdropBuildStats,
 };
+Object.defineProperty(window, '__voidbloomAimStats', {
+  configurable: true,
+  enumerable: true,
+  get: () => summarizeAimStats(world.aimStats),
+});
 
 let dpr = 1;
 let hudDpr = 1;
@@ -146,9 +159,9 @@ function fitCanvas() {
   if (canvas.height !== newH) canvas.height = newH;
   canvas.style.width = vw + 'px';
   canvas.style.height = vh + 'px';
-  // Tie HUD logical scale to the adaptive world render cap (1.0x..1.6x) so
+  // Tie HUD logical scale to the adaptive world render cap (1.15x..1.6x) so
   // slow machines that drop world cap also shrink transparent HUD overlay
-  // clear+composite cost while keeping HUD text crisp at >=1.0x logical.
+  // clear+composite cost while keeping small Chinese HUD text crisp (>=1.15x).
   hudDpr = shotName ? 1 : Math.min(rawDpr, hudLogicalCap(RENDER_CAPS[renderCapIdx]) / Math.max(vs, 0.01));
   const hudW = Math.round(vw * hudDpr), hudH = Math.round(vh * hudDpr);
   if (hudCanvas.width !== hudW) hudCanvas.width = hudW;
