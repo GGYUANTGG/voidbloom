@@ -37,9 +37,9 @@ export const ASSET_CHUNKS = {
 
 const CHUNK_ORDER = ['core', 'mid', 'late'];
 const CHUNK_MODULES = {
-  core: './assets-data.js?v=20261231c',
-  mid: './assets-data-mid.js?v=20261231c',
-  late: './assets-data-late.js?v=20261231c',
+  core: './assets-data.js?v=20261231d',
+  mid: './assets-data-mid.js?v=20261231d',
+  late: './assets-data-late.js?v=20261231d',
 };
 
 const BG_SET = new Set(BG_NAMES);

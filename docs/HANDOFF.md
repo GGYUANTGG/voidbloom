@@ -31,3 +31,5 @@ cold-start/20261231a(Neon staging主Claude审查合入): assets-data拆三块cor
 pollen/20261231b(Neon chief, ported onto cold-start a): 花粉回路 every 3rd resonance 3 nodes triangle r280 7s, collect-all 60AoE+knockback heal6, 嫁接保底 next draft guaranteed fusion/complement gold card consumed once, HUD 3 petals, pillars/lines, tutorial step. 15 blooms=5 circuits (4-6/run). 61 tests pass. Unverified: real-device, dynamic review.
 
 ui-controls/20261231c(Neon staging主Claude审查合入,移植两次避冷启动/花粉轮): HUD backing下限1.0->1.15(cap0.7/0.85 HUD 1472x828,cap0.7像素+32%仍比旧1.6省48%),HUD最小标签字号12px(HUD_MIN_LABEL_FONT_PX,左栏/模式副题/武器徽章/教程钳制,布局避让);瞄准辅助A/B埋点aimStats{on/off shots/hits}脉冲开火时打标+命中每敌一次,window.__voidbloomAimStats+fps overlay,startRun重置,无玩法改动。公告槽位/Boss条/设置清单/LB帮助/后坐四向测试此前已有核实不重做。63测试过。真机未验。
+
+boss-phase/20261231d(Neon staging主Claude审查合入,sequential after cold-start a/pollen b/ui c): 四Boss阶段记忆形态,三拍1.15s(-0.15 recoil/1.12 overshoot/1.0 settle),void-eye50%眼睑剥离>=12px,magma50%六甲铰开>=16px核心面积>=12%,abyss50%口外翻+3囊轨道间隙>=20px,final66%外瓣脱离反轨/33%内瓣内折核心>=15%;核心明度带+35%非additive对比>=2:1,fxOff灰底可读(数值测试锁定,动态目检待五小陈)。65测试过。真机未验。

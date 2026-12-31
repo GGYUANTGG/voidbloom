@@ -2,23 +2,23 @@
 // spawning, kills and their rewards, experience shards, hearts, collisions
 // and the win/lose edges of a run. Rendering and input live elsewhere.
 
-import { RUN, ARENA, STORAGE_KEY, isBossWave, enemyHpScale, biomeForWave, biomeIndexForWave, xpNextForLevel } from './config.js?v=20261231c';
+import { RUN, ARENA, STORAGE_KEY, isBossWave, enemyHpScale, biomeForWave, biomeIndexForWave, xpNextForLevel } from './config.js?v=20261231d';
 import {
   resonanceThreshold, addResonanceKind, updateResonance, resetResonance,
   trySpawnPollenCircuit, updatePollenCircuit,
   POLLEN_AOE_DAMAGE, POLLEN_AOE_RADIUS, POLLEN_AOE_KNOCKBACK, POLLEN_HEAL,
-} from './resonance.js?v=20261231c';
+} from './resonance.js?v=20261231d';
 export { isBossWave, enemyHpScale, biomeForWave, biomeIndexForWave };
-import { ParticleField } from './particles.js?v=20261231c';
-import { createPlayer, updatePlayer, damagePlayer, playerMagnet } from './player.js?v=20261231c';
-import { spawnEnemy, spawnBoss, updateEnemies, damageEnemy } from './enemies.js?v=20261231c';
-import { updateWeapons, updateBullets, giveWeapon, COMBAT_FEEL, createAimStats } from './weapons.js?v=20261231c';
-import { rng } from './random.js?v=20261231c';
-import { sound } from './sound-lazy.js?v=20261231c';
-import { updateBuild, SCHOOLS, FUSIONS, evolutionStage, EVOLUTION_NAMES, healPlayer } from './builds.js?v=20261231c';
-import { recordRun, CODEX_ENEMIES } from './meta.js?v=20261231c';
-import { createTutorialState, updateTutorial } from './tutorial-lazy.js?v=20261231c';
-import { L } from './i18n.js?v=20261231c';
+import { ParticleField } from './particles.js?v=20261231d';
+import { createPlayer, updatePlayer, damagePlayer, playerMagnet } from './player.js?v=20261231d';
+import { spawnEnemy, spawnBoss, updateEnemies, damageEnemy } from './enemies.js?v=20261231d';
+import { updateWeapons, updateBullets, giveWeapon, COMBAT_FEEL, createAimStats } from './weapons.js?v=20261231d';
+import { rng } from './random.js?v=20261231d';
+import { sound } from './sound-lazy.js?v=20261231d';
+import { updateBuild, SCHOOLS, FUSIONS, evolutionStage, EVOLUTION_NAMES, healPlayer } from './builds.js?v=20261231d';
+import { recordRun, CODEX_ENEMIES } from './meta.js?v=20261231d';
+import { createTutorialState, updateTutorial } from './tutorial-lazy.js?v=20261231d';
+import { L } from './i18n.js?v=20261231d';
 
 const ENEMY_NAMES = Object.fromEntries(CODEX_ENEMIES.map(([id, name]) => [id, name]));
 const BOSS_NAMES = {

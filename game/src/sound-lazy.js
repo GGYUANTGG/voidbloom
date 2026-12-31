@@ -11,7 +11,7 @@ const SFX_METHODS = [
   'tone', 'noise', 'canPlay', 'startMusic',
 ];
 
-export function createLazySound(loader = () => import('./audio.js?v=20261231c')) {
+export function createLazySound(loader = () => import('./audio.js?v=20261231d')) {
   let real = null;
   let loadPromise = null;
   let pendingEnsure = false;

@@ -2,9 +2,9 @@
 // Every ability and fusion has real runtime effects routed through damageEnemy
 // and unified kill handling — zero dead or penalty-only trap cards.
 
-import { rng } from './random.js?v=20261231c';
-import { damageEnemy } from './enemies.js?v=20261231c';
-import { sound } from './sound-lazy.js?v=20261231c';
+import { rng } from './random.js?v=20261231d';
+import { damageEnemy } from './enemies.js?v=20261231d';
+import { sound } from './sound-lazy.js?v=20261231d';
 
 // Prism laser tuning constants (exported for tests & balance verification).
 // focus_charge capped at +60% (1.6x, +30%/s over 2s; previously +100% / 2.0x)

@@ -2,18 +2,18 @@
 // the dash cooldown, carried weapons and the wave banner. Drawn on canvas so
 // screenshots show the full game, chrome and all.
 
-import { WEAPONS } from './weapons.js?v=20261231c';
-import { biomeForWave } from './config.js?v=20261231c';
-import { ICON_COLOR, drawIcon, traceCutRect, traceCutDiamond } from './icons.js?v=20261231c';
-import { SCHOOLS } from './builds.js?v=20261231c';
-import { tutorialStepCount, currentTutorialStep, wrapTutorialText } from './tutorial-lazy.js?v=20261231c';
-import { getSettings } from './settings.js?v=20261231c';
-import { computeTouchLayout } from './input.js?v=20261231c';
-import { L } from './i18n.js?v=20261231c';
+import { WEAPONS } from './weapons.js?v=20261231d';
+import { biomeForWave } from './config.js?v=20261231d';
+import { ICON_COLOR, drawIcon, traceCutRect, traceCutDiamond } from './icons.js?v=20261231d';
+import { SCHOOLS } from './builds.js?v=20261231d';
+import { tutorialStepCount, currentTutorialStep, wrapTutorialText } from './tutorial-lazy.js?v=20261231d';
+import { getSettings } from './settings.js?v=20261231d';
+import { computeTouchLayout } from './input.js?v=20261231d';
+import { L } from './i18n.js?v=20261231d';
 import {
   resonanceThreshold, resonanceWindow, RESONANCE_COOLDOWN,
   pollenPetalProgress, POLLEN_INTERVAL,
-} from './resonance.js?v=20261231c';
+} from './resonance.js?v=20261231d';
 
 // Minimum HUD label font size (px) so Chinese labels stay legible even at cap 0.7.
 export const HUD_MIN_LABEL_FONT_PX = 12;

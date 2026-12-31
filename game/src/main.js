@@ -3,13 +3,13 @@
 // pause, game over and victory. Simulation runs at a fixed 60 Hz step so a
 // run plays the same on every display.
 
-import { VIEW, RUN } from './config.js?v=20261231c';
-import { Input } from './input.js?v=20261231c';
-import { sound } from './sound-lazy.js?v=20261231c';
-import { createWorld, startRun, beginWave, updateWorld, updateAmbient, seedAmbient, updateCamera, clearTransientCombatState, biomeForWave } from './world.js?v=20261231c';
-import { summarizeAimStats } from './weapons.js?v=20261231c';
-import { spawnEnemy } from './enemies.js?v=20261231c';
-import { drawWorld } from './render.js?v=20261231c';
+import { VIEW, RUN } from './config.js?v=20261231d';
+import { Input } from './input.js?v=20261231d';
+import { sound } from './sound-lazy.js?v=20261231d';
+import { createWorld, startRun, beginWave, updateWorld, updateAmbient, seedAmbient, updateCamera, clearTransientCombatState, biomeForWave } from './world.js?v=20261231d';
+import { summarizeAimStats } from './weapons.js?v=20261231d';
+import { spawnEnemy } from './enemies.js?v=20261231d';
+import { drawWorld } from './render.js?v=20261231d';
 import {
   setQuality, getQuality, isQualityLocked, QualityMonitor, prewarmBackdrop,
   createBackdropPrewarmTasks, scheduleIdlePrewarm, getBackdropBuildStats,
@@ -17,18 +17,18 @@ import {
   hudLogicalCap,
   resolveInitialPerfConfig, createAdaptiveCapState, stepAdaptiveCap,
   loadSettledCap, saveSettledCap,
-} from './backdrop.js?v=20261231c';
-import { prewarmSprites, createSpritePrewarmTasks } from './sprites.js?v=20261231c';
-import { createRiggedPrewarmTasks } from './rigged.js?v=20261231c';
-import { ensureAssetsLoading, ensureAssetsForWave, getAssetsGate } from './painted.js?v=20261231c';
-import { drawHud } from './hud.js?v=20261231c';
-import { toggleFullscreen, bindFullscreenSync } from './fullscreen.js?v=20261231c';
-import { drawTitle, drawPause, drawLevelUp, drawGameOver, drawVictory, drawSettings, drawCodex } from './screens.js?v=20261231c';
-import { loadSettings, getSettings, updateSettings } from './settings.js?v=20261231c';
+} from './backdrop.js?v=20261231d';
+import { prewarmSprites, createSpritePrewarmTasks } from './sprites.js?v=20261231d';
+import { createRiggedPrewarmTasks } from './rigged.js?v=20261231d';
+import { ensureAssetsLoading, ensureAssetsForWave, getAssetsGate } from './painted.js?v=20261231d';
+import { drawHud } from './hud.js?v=20261231d';
+import { toggleFullscreen, bindFullscreenSync } from './fullscreen.js?v=20261231d';
+import { drawTitle, drawPause, drawLevelUp, drawGameOver, drawVictory, drawSettings, drawCodex } from './screens.js?v=20261231d';
+import { loadSettings, getSettings, updateSettings } from './settings.js?v=20261231d';
 loadSettings();
-import { skipTutorial, updateTutorial } from './tutorial-lazy.js?v=20261231c';
-import { createPreloadGate } from './preload.js?v=20261231c';
-import { rng } from './random.js?v=20261231c';
+import { skipTutorial, updateTutorial } from './tutorial-lazy.js?v=20261231d';
+import { createPreloadGate } from './preload.js?v=20261231d';
+import { rng } from './random.js?v=20261231d';
 
 const canvas = document.getElementById('game');
 const ctx = canvas.getContext('2d');
@@ -85,8 +85,8 @@ const input = new Input(canvas);
 
 const preloadLoaders = {
   audio: () => sound.load(),
-  upgrades: () => import('./upgrades.js?v=20261231c'),
-  tutorial: () => import('./tutorial.js?v=20261231c').then((mod) => {
+  upgrades: () => import('./upgrades.js?v=20261231d'),
+  tutorial: () => import('./tutorial.js?v=20261231d').then((mod) => {
     if (world.state === 'playing' && world._wantTutorial && !world._tutorialSkipped && !world.tutorial) {
       world.tutorial = mod.createTutorialState(world);
     } else if (world._tutorialSkipped) {
@@ -96,7 +96,7 @@ const preloadLoaders = {
   }),
 };
 if (shotName) {
-  preloadLoaders.shots = () => import('./shots.js?v=20261231c');
+  preloadLoaders.shots = () => import('./shots.js?v=20261231d');
 }
 const preloadGate = createPreloadGate(preloadLoaders);
 

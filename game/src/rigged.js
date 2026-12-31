@@ -3,11 +3,11 @@
 // and counter-rotate on their own pivots, jellyfish tentacles are smooth tapered
 // verlet splines tucked under a feathered bell, armor plates hinge and breathe.
 // Whole-image translation/rotation only places the rig; it is not the motion.
-import { sprite, spriteWhite } from './painted.js?v=20261231c';
-import { getSettings } from './settings.js?v=20261231c';
-import { getQuality } from './backdrop.js?v=20261231c';
-import { evolutionStage, dominantSchool, SCHOOLS } from './builds.js?v=20261231c';
-import { MASS_TIER } from './config.js?v=20261231c';
+import { sprite, spriteWhite } from './painted.js?v=20261231a';
+import { getSettings } from './settings.js?v=20261231a';
+import { getQuality } from './backdrop.js?v=20261231a';
+import { evolutionStage, dominantSchool, SCHOOLS } from './builds.js?v=20261231a';
+import { MASS_TIER } from './config.js?v=20261231a';
 export { MASS_TIER };
 
 const TAU = Math.PI * 2;
@@ -806,6 +806,10 @@ const GRAD_STOPS = {
   magmaCore: [[0, 'rgba(255, 251, 235, 1)'], [0.32, 'rgba(251, 191, 36, 0.82)'], [0.68, 'rgba(249, 115, 22, 0.48)'], [1, 'rgba(234, 88, 12, 0)']],
   magmaHot: [[0, 'rgba(255, 255, 224, 1)'], [0.55, 'rgba(251, 146, 60, 0.55)'], [1, 'rgba(234, 88, 12, 0)']],
   abyssOrifice: [[0, 'rgba(207, 250, 254, 0.85)'], [0.45, 'rgba(45, 212, 191, 0.55)'], [1, 'rgba(45, 212, 191, 0)']],
+  bossCoreVoidEye: [[0, 'rgba(253, 244, 255, 0.96)'], [0.56, 'rgba(243, 232, 255, 0.92)'], [0.88, 'rgba(192, 132, 252, 0.86)'], [1, 'rgba(88, 28, 135, 0)']],
+  bossCoreMagma: [[0, 'rgba(255, 251, 235, 0.96)'], [0.56, 'rgba(254, 240, 138, 0.92)'], [0.88, 'rgba(251, 146, 60, 0.86)'], [1, 'rgba(154, 52, 18, 0)']],
+  bossCoreAbyss: [[0, 'rgba(236, 254, 255, 0.96)'], [0.56, 'rgba(207, 250, 254, 0.92)'], [0.88, 'rgba(94, 234, 212, 0.86)'], [1, 'rgba(15, 118, 110, 0)']],
+  bossCoreFinal: [[0, 'rgba(255, 247, 237, 0.96)'], [0.56, 'rgba(252, 231, 243, 0.92)'], [0.88, 'rgba(244, 114, 182, 0.86)'], [1, 'rgba(131, 24, 67, 0)']],
 };
 function fillUnitRadial(ctx, grad, r, alpha = 1) {
   if (!(r > 0) || alpha <= 0) return;
@@ -1379,6 +1383,7 @@ export function rigState(entity) {
       darterPhase: 'idle',
       darterCycleT: randPhase,
       darterPrevHeading: undefined, darterAngVel: 0,
+      phaseMorph: null,
       hitTimer: -1, hitAngle: 0, hitAmp: 1, lastFlash: 0,
     };
   }
@@ -3053,6 +3058,396 @@ const BOSS_SPRITES = {
   'final-bloom': 'boss',
 };
 
+// ---------- Boss phase memory: thresholds, three-beat transition, metrics & value bands ----------
+export const BOSS_PHASE_THRESHOLDS = {
+  'void-eye': [0.5],
+  'magma-beast': [0.5],
+  'abyss-mother': [0.5],
+  'final-bloom': [0.66, 0.33],
+};
+
+// Three-beat phase morph timeline (1.15s total, within 0.9-1.4s):
+// Beat 1 [0..0.25s]: recoil-in dip to -0.15
+// Beat 2 [0.25..0.70s]: snap-out overshoot to 1.12
+// Beat 3 [0.70..1.15s]: settle to 1.0 (permanent phase memory)
+export const BOSS_PHASE_TRANSITION = {
+  duration: 1.15,
+  beat1End: 0.25,
+  beat2End: 0.70,
+  beat3End: 1.15,
+  recoilMin: -0.15,
+  overshootMax: 1.12,
+  settleVal: 1.0,
+};
+
+export const BOSS_PHASE_METRICS = {
+  'void-eye': {
+    minPeelPx: 12,
+    peelSizeFrac: 0.06,
+    tentacleFlareBonus: 0.48,
+    tentaclePushMinPx: 10,
+    tentaclePushSizeFrac: 0.055,
+    coreRadiusFrac: 0.324,
+  },
+  'magma-beast': {
+    plateCount: 6,
+    minPushPx: 16,
+    pushSizeFrac: 0.085,
+    hingeRad: 0.24,
+    coreRadiusFrac: 0.38,   // (0.38)^2 = 0.1444 >= 0.12 body disc area
+    minCoreAreaRatio: 0.12,
+  },
+  'abyss-mother': {
+    sacCount: 3,
+    minMawEvertPx: 10,
+    mawEvertSizeFrac: 0.055,
+    mawScaleBonus: 0.34,
+    minOrbitGapPx: 20,
+    orbitGapSizeFrac: 0.09,
+    sacRadiusFrac: 0.14,
+    coreRadiusFrac: 0.36,   // (0.36)^2 = 0.1296
+  },
+  'final-bloom': {
+    outerPetalCount: 10,
+    innerPetalCount: 7,
+    minOuterPushPx: 14,
+    outerPushSizeFrac: 0.08,
+    minInnerFoldPushPx: 10,
+    innerFoldSizeFrac: 0.065,
+    innerFoldRotRad: 0.42,
+    innerScaleReduction: 0.24,
+    coreRadiusFrac: 0.42,   // (0.42)^2 = 0.1764 >= 0.15 body disc area
+    minCoreAreaRatio: 0.15,
+  },
+};
+
+// High-contrast non-additive value bands (source-over, alpha ~0.9, contrast >> 2:1
+// vs dark body and crisp on mid-grey #808080 with FX off).
+export const BOSS_VALUE_BANDS = {
+  'void-eye': {
+    bodyColor: '#180828',
+    coreColor: '#f3e8ff',
+    coreRimColor: '#c084fc',
+    coreAlpha: 0.90,
+    brightnessBoost: 0.35,
+    additive: false,
+  },
+  'magma-beast': {
+    bodyColor: '#26120c',
+    coreColor: '#fef08a',
+    coreRimColor: '#fb923c',
+    coreAlpha: 0.90,
+    brightnessBoost: 0.35,
+    additive: false,
+  },
+  'abyss-mother': {
+    bodyColor: '#09222c',
+    coreColor: '#cffafe',
+    coreRimColor: '#2dd4bf',
+    coreAlpha: 0.90,
+    brightnessBoost: 0.35,
+    additive: false,
+  },
+  'final-bloom': {
+    bodyColor: '#1e0a2c',
+    coreColor: '#fce7f3',
+    coreRimColor: '#f472b6',
+    coreAlpha: 0.90,
+    brightnessBoost: 0.35,
+    additive: false,
+  },
+};
+
+function smoothstep01(u) {
+  const x = clamp(u, 0, 1);
+  return x * x * (3 - 2 * x);
+}
+
+// Relative sRGB luminance (0..1) and WCAG contrast ratio (>= 1) for pure value-band assertions.
+export function relativeLuminance(hex) {
+  if (typeof hex !== 'string') return 0;
+  const clean = hex.trim().replace(/^#/, '');
+  if (clean.length !== 6) return 0;
+  const toLin = (c) => {
+    const v = c / 255;
+    return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4);
+  };
+  const r = parseInt(clean.slice(0, 2), 16);
+  const g = parseInt(clean.slice(2, 4), 16);
+  const b = parseInt(clean.slice(4, 6), 16);
+  if (Number.isNaN(r) || Number.isNaN(g) || Number.isNaN(b)) return 0;
+  return 0.2126 * toLin(r) + 0.7152 * toLin(g) + 0.0722 * toLin(b);
+}
+
+export function contrastRatio(hexA, hexB) {
+  const lA = relativeLuminance(hexA);
+  const lB = relativeLuminance(hexB);
+  const hi = Math.max(lA, lB);
+  const lo = Math.min(lA, lB);
+  return (hi + 0.05) / (lo + 0.05);
+}
+
+// Pure evaluation of the 3-beat boss phase transition curve at elapsed timer (seconds).
+export function evalBossPhaseBeat(timer) {
+  const { beat1End, beat2End, beat3End, recoilMin, overshootMax, settleVal } = BOSS_PHASE_TRANSITION;
+  if (!(timer > 0)) return { value: 0, beat: 0 };
+  if (timer <= beat1End) {
+    const u = smoothstep01(timer / beat1End);
+    return { value: lerp(0, recoilMin, u), beat: 1 };
+  }
+  if (timer <= beat2End) {
+    const u = smoothstep01((timer - beat1End) / (beat2End - beat1End));
+    return { value: lerp(recoilMin, overshootMax, u), beat: 2 };
+  }
+  if (timer < beat3End) {
+    const u = smoothstep01((timer - beat2End) / (beat3End - beat2End));
+    return { value: lerp(overshootMax, settleVal, u), beat: 3 };
+  }
+  return { value: settleVal, beat: 0 };
+}
+
+function stepPhaseChannel(triggered, prevActive, prevTimer, dt) {
+  const { duration } = BOSS_PHASE_TRANSITION;
+  const active = Boolean(prevActive || triggered);
+  if (!active) {
+    return { active: false, timer: 0, value: 0, beat: 0, settled: false };
+  }
+  const stepDt = dt > 0 && Number.isFinite(dt) ? dt : 0;
+  const timer = Math.min(duration, Math.max(0, prevTimer || 0) + stepDt);
+  const { value, beat } = evalBossPhaseBeat(timer);
+  return { active: true, timer, value, beat, settled: timer >= duration };
+}
+
+// Pure deterministic boss phase morph state machine (dt-driven, immutable).
+// Single-threshold bosses return { kind, morph, p2, p3: 0, active, timer, beat, settled }.
+// final-bloom (0.66 / 0.33) returns { kind, p2, p3, morph: p2, p2Active, p3Active, p2Timer, p3Timer, ... }.
+export function bossPhaseMorph(kind, hpFrac, prevMorph = null, dt = 0) {
+  const thresholds = BOSS_PHASE_THRESHOLDS[kind] || [0.5];
+  const hp = typeof hpFrac === 'number' && Number.isFinite(hpFrac) ? hpFrac : 1;
+
+  if (thresholds.length >= 2) {
+    const prev = prevMorph && typeof prevMorph === 'object' ? prevMorph : null;
+    const ch2 = stepPhaseChannel(
+      hp <= thresholds[0],
+      prev ? Boolean(prev.p2Active) : false,
+      prev ? (prev.p2Timer || 0) : 0,
+      dt,
+    );
+    const ch3 = stepPhaseChannel(
+      hp <= thresholds[1],
+      prev ? Boolean(prev.p3Active) : false,
+      prev ? (prev.p3Timer || 0) : 0,
+      dt,
+    );
+    return {
+      kind,
+      p2: ch2.value,
+      p3: ch3.value,
+      morph: ch2.value,
+      active: ch2.active || ch3.active,
+      p2Active: ch2.active,
+      p3Active: ch3.active,
+      p2Timer: ch2.timer,
+      p3Timer: ch3.timer,
+      p2Beat: ch2.beat,
+      p3Beat: ch3.beat,
+      timer: ch3.active ? ch3.timer : ch2.timer,
+      beat: ch3.beat || ch2.beat,
+      settled: (ch2.active || ch3.active) && (!ch2.active || ch2.settled) && (!ch3.active || ch3.settled),
+    };
+  }
+
+  const prev = prevMorph && typeof prevMorph === 'object' ? prevMorph : null;
+  const prevNum = typeof prevMorph === 'number' && Number.isFinite(prevMorph) ? prevMorph : 0;
+  const prevActive = prev ? Boolean(prev.active) : prevNum !== 0;
+  const prevTimer = prev
+    ? (prev.timer || 0)
+    : (prevNum >= 1 ? BOSS_PHASE_TRANSITION.duration : 0);
+  const ch = stepPhaseChannel(hp <= thresholds[0], prevActive, prevTimer, dt);
+  return {
+    kind,
+    morph: ch.value,
+    p2: ch.value,
+    p3: 0,
+    active: ch.active,
+    timer: ch.timer,
+    beat: ch.beat,
+    settled: ch.settled,
+  };
+}
+
+// ---------- Pure per-boss phase geometry helpers (exported for tests) ----------
+export function voidEyeLidPeelPx(size, morph = 1) {
+  if (!morph) return 0;
+  const m = BOSS_PHASE_METRICS['void-eye'];
+  return morph * Math.max(m.minPeelPx, size * m.peelSizeFrac);
+}
+
+export function magmaPlatePushPx(size, morph = 1) {
+  if (!morph) return 0;
+  const m = BOSS_PHASE_METRICS['magma-beast'];
+  return morph * Math.max(m.minPushPx, size * m.pushSizeFrac);
+}
+
+export function abyssMawEvertPx(size, morph = 1) {
+  if (!morph) return 0;
+  const m = BOSS_PHASE_METRICS['abyss-mother'];
+  return morph * Math.max(m.minMawEvertPx, size * m.mawEvertSizeFrac);
+}
+
+export function abyssBroodOrbitRadius(size, morph = 1) {
+  const m = BOSS_PHASE_METRICS['abyss-mother'];
+  const bodyR = size * 0.5;
+  const sacR = size * m.sacRadiusFrac;
+  const gapPx = Math.max(m.minOrbitGapPx, size * m.orbitGapSizeFrac);
+  const startR = bodyR * 0.55;
+  const targetOrbitR = bodyR + gapPx + sacR;
+  const orbitR = morph > 0 ? lerp(startR, targetOrbitR, morph) : startR;
+  return {
+    bodyR,
+    sacR,
+    gapPx,
+    orbitR,
+    edgeGapPx: orbitR - bodyR - sacR,
+  };
+}
+
+export function finalBloomOuterPushPx(size, p2 = 1) {
+  if (!p2) return 0;
+  const m = BOSS_PHASE_METRICS['final-bloom'];
+  return p2 * Math.max(m.minOuterPushPx, size * m.outerPushSizeFrac);
+}
+
+export function finalBloomInnerFold(size, p3 = 1) {
+  const m = BOSS_PHASE_METRICS['final-bloom'];
+  return {
+    pushPx: p3 ? -p3 * Math.max(m.minInnerFoldPushPx, size * m.innerFoldSizeFrac) : 0,
+    foldRotRad: p3 ? p3 * m.innerFoldRotRad : 0,
+    scaleMul: clamp(1 - p3 * m.innerScaleReduction, 0.68, 1.06),
+  };
+}
+
+export function finalBloomOrbitSpeeds(p2 = 0, p3 = 0, barraging = false) {
+  const p2Clamped = clamp(p2, 0, 1);
+  const preOuter = barraging ? 0.52 : 0.14;
+  const postOuter = -(barraging ? 0.62 : (p3 > 0.5 ? 0.48 : 0.38));
+  const preInner = -(barraging ? 0.65 : 0.42);
+  const postInner = barraging ? 0.72 : (p3 > 0.5 ? 0.56 : 0.48);
+  return {
+    outerSpeed: lerp(preOuter, postOuter, p2Clamped),
+    innerSpeed: lerp(preInner, postInner, p2Clamped),
+  };
+}
+
+export function computeVoidEyePhaseMetrics(size, morph = 1) {
+  const m = BOSS_PHASE_METRICS['void-eye'];
+  const peelPx = voidEyeLidPeelPx(size, morph);
+  const tentaclePushPx = morph * Math.max(m.tentaclePushMinPx, size * m.tentaclePushSizeFrac);
+  const bodyR = size * 0.5;
+  const coreR = morph > 0 ? bodyR * m.coreRadiusFrac * Math.min(1.08, 0.4 + 0.6 * morph) : 0;
+  return {
+    peelPx,
+    totalGapPx: peelPx * 2,
+    tentaclePushPx,
+    bodyR,
+    coreR,
+    coreAreaRatio: bodyR > 0 ? (coreR / bodyR) ** 2 : 0,
+    coreBrightnessBoost: BOSS_VALUE_BANDS['void-eye'].brightnessBoost,
+  };
+}
+
+export function computeMagmaBeastPhaseMetrics(size, morph = 1) {
+  const m = BOSS_PHASE_METRICS['magma-beast'];
+  const bodyR = size * 0.5;
+  const extraPushPx = magmaPlatePushPx(size, morph);
+  const hingeRad = morph * m.hingeRad;
+  const coreR = morph > 0 ? bodyR * m.coreRadiusFrac * Math.min(1.06, 0.4 + 0.6 * morph) : 0;
+  return {
+    plateCount: m.plateCount,
+    extraPushPx,
+    hingeRad,
+    bodyR,
+    coreR,
+    coreAreaRatio: bodyR > 0 ? (coreR / bodyR) ** 2 : 0,
+    coreBrightnessBoost: BOSS_VALUE_BANDS['magma-beast'].brightnessBoost,
+  };
+}
+
+export function computeAbyssMotherPhaseMetrics(size, morph = 1) {
+  const m = BOSS_PHASE_METRICS['abyss-mother'];
+  const orbit = abyssBroodOrbitRadius(size, morph);
+  const mawEvertPx = abyssMawEvertPx(size, morph);
+  const mawScaleMul = 1 + morph * m.mawScaleBonus;
+  const coreR = morph > 0 ? orbit.bodyR * m.coreRadiusFrac * Math.min(1.06, 0.55 + 0.45 * morph) : 0;
+  return {
+    sacCount: m.sacCount,
+    bodyR: orbit.bodyR,
+    sacR: orbit.sacR,
+    minGapPx: orbit.gapPx,
+    orbitR: orbit.orbitR,
+    edgeGapPx: orbit.edgeGapPx,
+    mawEvertPx,
+    mawScaleMul,
+    coreR,
+    coreAreaRatio: orbit.bodyR > 0 ? (coreR / orbit.bodyR) ** 2 : 0,
+    coreBrightnessBoost: BOSS_VALUE_BANDS['abyss-mother'].brightnessBoost,
+  };
+}
+
+export function computeFinalBloomPhaseMetrics(size, p2 = 1, p3 = 1) {
+  const m = BOSS_PHASE_METRICS['final-bloom'];
+  const bodyR = size * 0.5;
+  const outerPushPx = finalBloomOuterPushPx(size, p2);
+  const innerFold = finalBloomInnerFold(size, p3);
+  const speeds = finalBloomOrbitSpeeds(p2, p3, false);
+  const coreR = p3 > 0 ? bodyR * m.coreRadiusFrac * Math.min(1.06, 0.4 + 0.6 * p3) : 0;
+  return {
+    outerPetalCount: m.outerPetalCount,
+    innerPetalCount: m.innerPetalCount,
+    outerPushPx,
+    outerSpeed: speeds.outerSpeed,
+    innerSpeed: speeds.innerSpeed,
+    counterOrbiting: speeds.outerSpeed * speeds.innerSpeed < 0,
+    innerFoldPushPx: innerFold.pushPx,
+    innerFoldRotRad: innerFold.foldRotRad,
+    innerScaleMul: innerFold.scaleMul,
+    bodyR,
+    coreR,
+    coreAreaRatio: bodyR > 0 ? (coreR / bodyR) ** 2 : 0,
+    coreBrightnessBoost: BOSS_VALUE_BANDS['final-bloom'].brightnessBoost,
+  };
+}
+
+export function computeBossPhaseMetrics(kind, size, morphOrObj = 1) {
+  if (kind === 'void-eye') {
+    const m = typeof morphOrObj === 'object' && morphOrObj !== null ? (morphOrObj.morph ?? morphOrObj.p2 ?? 0) : morphOrObj;
+    return computeVoidEyePhaseMetrics(size, m);
+  }
+  if (kind === 'magma-beast') {
+    const m = typeof morphOrObj === 'object' && morphOrObj !== null ? (morphOrObj.morph ?? morphOrObj.p2 ?? 0) : morphOrObj;
+    return computeMagmaBeastPhaseMetrics(size, m);
+  }
+  if (kind === 'abyss-mother') {
+    const m = typeof morphOrObj === 'object' && morphOrObj !== null ? (morphOrObj.morph ?? morphOrObj.p2 ?? 0) : morphOrObj;
+    return computeAbyssMotherPhaseMetrics(size, m);
+  }
+  const p2 = typeof morphOrObj === 'object' && morphOrObj !== null ? (morphOrObj.p2 ?? 0) : morphOrObj;
+  const p3 = typeof morphOrObj === 'object' && morphOrObj !== null ? (morphOrObj.p3 ?? 0) : morphOrObj;
+  return computeFinalBloomPhaseMetrics(size, p2, p3);
+}
+
+function effectiveBossHpFrac(kind, e) {
+  let hpFrac = e.maxHp > 0 ? clamp(e.hp / e.maxHp, 0, 1) : 1;
+  if (kind === 'final-bloom') {
+    if (e.phase >= 3) hpFrac = Math.min(hpFrac, BOSS_PHASE_THRESHOLDS['final-bloom'][1]);
+    else if (e.phase >= 2) hpFrac = Math.min(hpFrac, BOSS_PHASE_THRESHOLDS['final-bloom'][0]);
+  } else if (e.phase >= 2) {
+    const th = (BOSS_PHASE_THRESHOLDS[kind] || [0.5])[0];
+    hpFrac = Math.min(hpFrac, th);
+  }
+  return hpFrac;
+}
+
 // Pure soft-saturating boss lag curve: soft deadzone suppresses idle micro-jitter
 // while mid-range boost keeps cruise outer-core shift clear and tanh smoothly
 // approaches cap without hard-clipping.
@@ -3193,7 +3588,13 @@ function drawBossVoidEye(ctx, world, e, rig, img, spriteName, size, dt, hit, opt
     [0.52, 'rgba(139, 70, 226, 0.78)'],
     [0.20, 'rgba(216, 180, 254, 0.75)'],
   ];
-  const sweepBoost = sweeping ? 2.4 : (phase >= 2 ? 1.35 : 1.0);
+  const pm = rig.phaseMorph || bossPhaseMorph('void-eye', 1, null, 0);
+  const morph = pm.morph || 0;
+  const morphPos = clamp(morph, 0, 1);
+  const peelPx = voidEyeLidPeelPx(size, morph);
+  const mEye = BOSS_PHASE_METRICS['void-eye'];
+  const vEye = BOSS_VALUE_BANDS['void-eye'];
+  const sweepBoost = sweeping ? 2.4 : (phase >= 2 ? 1.35 + morphPos * 0.35 : 1.0);
   const tentSubdiv = (world?.quality || getQuality()) === 'high' ? 3 : 2;
   rig.chains.forEach((chain, i) => {
     const baseA = ((i + 0.5) / 8) * TAU + Math.sin(rig.t * 1.4 + i) * 0.14;
@@ -3202,9 +3603,10 @@ function drawBossVoidEye(ctx, world, e, rig, img, spriteName, size, dt, hit, opt
       : baseA;
     const ax = e.x + Math.cos(sweepAng) * w * 0.29;
     const ay = e.y + Math.sin(sweepAng) * h * 0.29;
+    const spreadForce = 18 + morphPos * 22;
     chain.step(ax, ay, dt, 0.83, 19 * sweepBoost, rig.t, i * 1.9 + rig.phase,
-      (3.0 + (i % 3) * 0.8) * sweepBoost, Math.cos(sweepAng) * 18, Math.sin(sweepAng) * 18);
-    drawTaperedTentacle(ctx, chain.nodes, size * 0.030, tendrilLayers, tentSubdiv);
+      (3.0 + (i % 3) * 0.8) * sweepBoost, Math.cos(sweepAng) * spreadForce, Math.sin(sweepAng) * spreadForce);
+    drawTaperedTentacle(ctx, chain.nodes, size * (0.030 + morphPos * 0.011), tendrilLayers, tentSubdiv);
   });
 
   const bl = computeBossLag(rig, size, dt);
@@ -3221,14 +3623,18 @@ function drawBossVoidEye(ctx, world, e, rig, img, spriteName, size, dt, hit, opt
   drawFeatheredDisc(ctx, img, w, h, blInnerX, blInnerY, 1.0, { alpha: 0.8, feather: 0.42, overlap: true });
 
   // 1. 8 articulated painted outer tentacles (outer layer lag 1.00).
-  const tentacleFlare = getOpenSpring(rig, 'void-eye').step(sweeping ? 0.85 : exposed ? 0.72 : 0.35 + (phase - 1) * 0.18, dt);
+  const tentacleFlare = getOpenSpring(rig, 'void-eye').step(
+    sweeping ? 0.85 : exposed ? 0.72 : 0.35 + (phase - 1) * 0.18 + morph * mEye.tentacleFlareBonus,
+    dt,
+  );
+  const extraTentaclePush = morph * Math.max(mEye.tentaclePushMinPx, size * mEye.tentaclePushSizeFrac);
   ctx.save();
   ctx.translate(blOuterX, blOuterY);
   for (let i = 0; i < 8; i++) {
     const a0 = (i / 8) * TAU;
     const a1 = ((i + 1) / 8) * TAU;
     const writhe = Math.sin(rig.t * (sweeping ? 5.2 : 2.1) + i * 1.4 + rig.phase) * (sweeping ? 0.12 : 0.055);
-    const push = (tentacleFlare - 0.35) * size * 0.075 + Math.sin(rig.t * 2.8 + i * 2.1) * size * 0.015;
+    const push = (tentacleFlare - 0.35) * size * 0.075 + extraTentaclePush + Math.sin(rig.t * 2.8 + i * 2.1) * size * 0.015;
     sectorAspect(ctx, img, w, h, a0 - 0.10, a1 + 0.10, 0.30, 1.06, writhe, push);
   }
   ctx.restore();
@@ -3254,6 +3660,22 @@ function drawBossVoidEye(ctx, world, e, rig, img, spriteName, size, dt, hit, opt
   applyHitLayerScale(ctx, rig, HIT_LAYER_DELAY.core, HIT_LAYER_DELAY.inner);
   ctx.scale(locking ? irisScale * 0.92 : irisScale, irisScale);
   ctx.drawImage(getPrescaledSprite(img, w * irisScale, h * irisScale), -w * 0.5, -h * 0.5, w, h);
+
+  // Phase 2 (+35% value) bright non-additive iris/core disc behind slit pupil (readable on grey bg, FX off).
+  if (morphPos > 0.01) {
+    const coreR = Math.min(eyeRx, eyeRy) * (0.72 + Math.max(0, morph - 1) * 0.25);
+    fillUnitRadial(ctx, unitRadial(ctx, 'boss-core-void-eye', GRAD_STOPS.bossCoreVoidEye), coreR, vEye.coreAlpha * morphPos);
+    ctx.save();
+    ctx.globalAlpha *= 0.94 * morphPos;
+    ctx.fillStyle = vEye.bodyColor;
+    ctx.beginPath();
+    ctx.ellipse(0, 0, Math.max(1.5, w * (locking ? 0.026 : 0.036)), Math.max(3, h * 0.135), 0, 0, TAU);
+    ctx.fill();
+    ctx.strokeStyle = vEye.coreColor;
+    ctx.lineWidth = Math.max(1.2, size * 0.008);
+    ctx.stroke();
+    ctx.restore();
+  }
 
   // Crisp glowing slit-pupil emphasis so lock-on/tracking reads cleanly in combat.
   if (locking || exposed) {
@@ -3356,6 +3778,53 @@ function drawBossVoidEye(ctx, world, e, rig, img, spriteName, size, dt, hit, opt
   ctx.drawImage(getPrescaledSprite(img, w, h), -w * 0.5, -h * 0.5, w, h);
   ctx.restore();
 
+  // 5. Phase 2 separated crystalline eyelid plates peeled >=12px outward beyond the eye oval (drawn even when not blinking).
+  if (pm.active || Math.abs(peelPx) > 0.01) {
+    const plateAlpha = pm.active ? clamp(0.68 + morphPos * 0.32, 0.60, 1) : clamp(Math.abs(morph) * 4, 0, 1);
+    const plateW = eyeRx * 2.18;
+    const plateH = Math.max(8, eyeRy * 0.42);
+    ctx.save();
+    ctx.translate(blInnerX, blInnerY);
+    applyHitLayerScale(ctx, rig, HIT_LAYER_DELAY.inner);
+    ctx.globalAlpha *= plateAlpha;
+    for (const side of [-1, 1]) {
+      const lidY = side * (eyeRy + peelPx);
+      const lidTilt = side * (morph * 0.055 + Math.sin(rig.t * 2.1 + rig.phase + side) * 0.018);
+      ctx.save();
+      ctx.translate(0, lidY);
+      ctx.rotate(lidTilt);
+      ctx.beginPath();
+      ctx.moveTo(-plateW * 0.56, -side * plateH * 0.22);
+      ctx.lineTo(-plateW * 0.30, side * plateH * 0.52);
+      ctx.lineTo(0, side * plateH * 0.72);
+      ctx.lineTo(plateW * 0.30, side * plateH * 0.52);
+      ctx.lineTo(plateW * 0.56, -side * plateH * 0.22);
+      ctx.lineTo(plateW * 0.26, -side * plateH * 0.02);
+      ctx.lineTo(0, -side * plateH * 0.14);
+      ctx.lineTo(-plateW * 0.26, -side * plateH * 0.02);
+      ctx.closePath();
+      ctx.fillStyle = vEye.bodyColor;
+      ctx.fill();
+      ctx.save();
+      ctx.clip();
+      const srcY = side < 0 ? 0.14 : 0.64;
+      crop(ctx, img, 0.22, srcY, 0.56, 0.22, 0, side * plateH * 0.2, plateW * 1.16, plateH * 1.05);
+      ctx.restore();
+      ctx.strokeStyle = vEye.coreRimColor;
+      ctx.lineWidth = Math.max(1.8, size * 0.013);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(-plateW * 0.32, side * plateH * 0.30);
+      ctx.lineTo(0, side * plateH * 0.48);
+      ctx.lineTo(plateW * 0.32, side * plateH * 0.30);
+      ctx.strokeStyle = vEye.coreColor;
+      ctx.lineWidth = Math.max(1.2, size * 0.008);
+      ctx.stroke();
+      ctx.restore();
+    }
+    ctx.restore();
+  }
+
   if ((opts.flash ?? 0) > 0) {
     ctx.save();
     ctx.translate(blInnerX, blInnerY);
@@ -3373,6 +3842,14 @@ function drawBossMagmaBeast(ctx, world, e, rig, img, spriteName, size, dt, hit, 
   const lobbing = e.action === 'lava-lob';
   const charging = e.action === 'charge';
   const telegraphing = e.action === 'charge-telegraph';
+
+  const pm = rig.phaseMorph || bossPhaseMorph('magma-beast', 1, null, 0);
+  const morph = pm.morph || 0;
+  const morphPos = clamp(morph, 0, 1);
+  const mMagma = BOSS_PHASE_METRICS['magma-beast'];
+  const vMagma = BOSS_VALUE_BANDS['magma-beast'];
+  const extraPushPx = magmaPlatePushPx(size, morph);
+  const hingeMag = morph * mMagma.hingeRad;
 
   const plateTarget = overheating ? 0.145
     : lobbing ? 0.095
@@ -3414,19 +3891,21 @@ function drawBossMagmaBeast(ctx, world, e, rig, img, spriteName, size, dt, hit, 
   // stay bridged with no dark seam/crescent.
   drawFeatheredDisc(ctx, img, w, h, blInnerX, blInnerY, 0.99, { alpha: 0.76, feather: 0.4, overlap: true });
 
-  // Radial molten seam rays shining through separating plates.
-  if (plateOpen > 0.015 || overheating) {
+  // Radial molten seam rays shining through separating plates (also readable FX-off in phase 2).
+  if (plateOpen > 0.015 || overheating || morphPos > 0.01) {
     ctx.save();
     ctx.translate(blInnerX, blInnerY);
     applyHitLayerScale(ctx, rig, HIT_LAYER_DELAY.inner);
-    ctx.strokeStyle = overheating ? 'rgba(254, 240, 138, 0.85)' : `rgba(251, 146, 60, ${(glowIntensity * 0.72).toFixed(3)})`;
-    ctx.lineWidth = Math.max(2.5, size * (0.025 + Math.max(0, plateOpen) * 0.28));
+    ctx.strokeStyle = (overheating || morphPos > 0.25)
+      ? `rgba(254, 240, 138, ${(0.85 * Math.max(overheating ? 1 : 0, morphPos)).toFixed(3)})`
+      : `rgba(251, 146, 60, ${(glowIntensity * 0.72).toFixed(3)})`;
+    ctx.lineWidth = Math.max(2.5, size * (0.025 + Math.max(0, plateOpen) * 0.28 + morphPos * 0.022));
+    const rayLen = Math.max(w, h) * (0.44 + Math.max(0, plateOpen) * 0.5) + Math.max(0, extraPushPx) * 0.85;
     for (let i = 0; i < 6; i++) {
       const seamA = (i / 6) * TAU;
       ctx.beginPath();
       ctx.moveTo(Math.cos(seamA) * size * 0.14, Math.sin(seamA) * size * 0.14);
-      ctx.lineTo(Math.cos(seamA) * Math.max(w, h) * (0.44 + Math.max(0, plateOpen) * 0.5),
-        Math.sin(seamA) * Math.max(w, h) * (0.44 + Math.max(0, plateOpen) * 0.5));
+      ctx.lineTo(Math.cos(seamA) * rayLen, Math.sin(seamA) * rayLen);
       ctx.stroke();
     }
     ctx.restore();
@@ -3439,14 +3918,15 @@ function drawBossMagmaBeast(ctx, world, e, rig, img, spriteName, size, dt, hit, 
     const a0 = (i / 6) * TAU;
     const a1 = ((i + 1) / 6) * TAU;
     const plateJitter = overheating ? Math.sin(rig.t * 16 + i * 1.7) * 0.022 : 0;
-    const plateTilt = Math.sin(rig.t * 1.9 + i * 1.1 + rig.phase) * 0.016 + plateJitter;
-    const push = plateOpen * size + (overheating ? Math.sin(rig.t * 10 + i) * size * 0.012 : 0);
+    const hingeRot = (i % 2 === 0 ? 1 : -1) * hingeMag;
+    const plateTilt = Math.sin(rig.t * 1.9 + i * 1.1 + rig.phase) * 0.016 + plateJitter + hingeRot;
+    const push = plateOpen * size + extraPushPx + (overheating ? Math.sin(rig.t * 10 + i) * size * 0.012 : 0);
     sectorAspect(ctx, img, w, h, a0 - 0.09, a1 + 0.09, 0.14, 1.08, plateTilt, push);
   }
   ctx.restore();
 
   // 3. Central molten reactor core (core lag 0.22; angular velocity spring with turn coupling).
-  const coreTargetSpeed = overheating ? 2.2 : 0.35 + heatFrac * 0.9;
+  const coreTargetSpeed = overheating ? 2.2 : 0.35 + heatFrac * 0.9 + morphPos * 0.65;
   const coreSpin = stepRigRotation(rig, 'magmaCore', coreTargetSpeed, 0, dt, 26, 7.6, -0.12);
   const coreScale = overheating
     ? 1.16 + Math.sin(rig.t * 12) * 0.08
@@ -3455,6 +3935,28 @@ function drawBossMagmaBeast(ctx, world, e, rig, img, spriteName, size, dt, hit, 
   ctx.translate(blCoreX, blCoreY);
   applyHitLayerScale(ctx, rig, HIT_LAYER_DELAY.core);
   drawFeatheredDisc(ctx, img, w, h, 0, 0, 0.44, { rot: coreSpin, scale: coreScale, alpha: 0.62, feather: 0.2, overlap: true });
+
+  // Phase 2 exposed reactor core (>=12% body disc area, +35% value, non-additive, readable on grey bg FX-off).
+  if (morphPos > 0.01) {
+    const bodyR = size * 0.5;
+    const coreR = bodyR * mMagma.coreRadiusFrac * Math.min(1.06, 0.4 + 0.6 * morph);
+    ctx.save();
+    ctx.globalAlpha *= 0.92 * morphPos;
+    ctx.fillStyle = vMagma.bodyColor;
+    ctx.beginPath();
+    ctx.arc(0, 0, coreR * 1.09, 0, TAU);
+    ctx.fill();
+    ctx.restore();
+    fillUnitRadial(ctx, unitRadial(ctx, 'boss-core-magma', GRAD_STOPS.bossCoreMagma), coreR, vMagma.coreAlpha * morphPos);
+    ctx.save();
+    ctx.globalAlpha *= 0.88 * morphPos;
+    ctx.strokeStyle = '#fffbeb';
+    ctx.lineWidth = Math.max(1.6, size * 0.012);
+    ctx.beginPath();
+    ctx.arc(0, 0, coreR * 0.68, 0, TAU);
+    ctx.stroke();
+    ctx.restore();
+  }
 
   // Additive overheat incandescent bloom over core & vents.
   if ((overheating || heatFrac > 0.45) && !world?.fxOff) {
@@ -3482,6 +3984,14 @@ function drawBossAbyssMother(ctx, world, e, rig, img, spriteName, size, dt, hit,
   const pushing = e.action === 'push-wave';
   const ringing = e.action === 'tentacle-ring' || e.action === 'tentacle-ring-warn';
   const recovering = e.action === 'recover';
+
+  const pm = rig.phaseMorph || bossPhaseMorph('abyss-mother', 1, null, 0);
+  const morph = pm.morph || 0;
+  const morphPos = clamp(morph, 0, 1);
+  const mAbyss = BOSS_PHASE_METRICS['abyss-mother'];
+  const vAbyss = BOSS_VALUE_BANDS['abyss-mother'];
+  const mawEvertPx = abyssMawEvertPx(size, morph);
+  const orbitInfo = abyssBroodOrbitRadius(size, morph);
 
   // Peristaltic brood-sac contraction cycle.
   const pulseRate = summoning ? 5.0 : pushing ? 4.2 : ringing ? 3.2 : 1.85;
@@ -3554,9 +4064,10 @@ function drawBossAbyssMother(ctx, world, e, rig, img, spriteName, size, dt, hit,
   }
   ctx.restore();
 
-  // 2. Translucent pulsing brood sac (inner lag 0.58; volume-conserving jelly breathing).
-  const sacScaleX = 1 + bell * 0.10;
-  const sacScaleY = 1 - bell * 0.085;
+  // 2. Translucent pulsing brood sac (inner lag 0.58; volume-conserving jelly breathing + beat-1 clench).
+  const clench = morph < 0 ? morph * 0.18 : 0;
+  const sacScaleX = 1 + bell * 0.10 + clench;
+  const sacScaleY = 1 - bell * 0.085 + clench;
   ctx.save();
   ctx.translate(blInnerX, blInnerY);
   applyHitLayerScale(ctx, rig, HIT_LAYER_DELAY.inner);
@@ -3583,19 +4094,96 @@ function drawBossAbyssMother(ctx, world, e, rig, img, spriteName, size, dt, hit,
   }
   ctx.restore();
 
-  // 3. Spawn orifice / brood maw (core lag 0.22): dilates & glows when spawning.
+  // 3. Spawn orifice / brood maw (core lag 0.22): dilates, everts outward >=10px & brightens in phase 2.
   const ox = -0.055 * w;
   const oy = -0.185 * h;
+  const oLen = Math.hypot(ox, oy) || 1;
+  const evertDx = (ox / oLen) * mawEvertPx;
+  const evertDy = (oy / oLen) * mawEvertPx;
+  const evertScale = orificeScale * (1 + morph * mAbyss.mawScaleBonus);
   ctx.save();
-  ctx.translate(blCoreX + ox, blCoreY + oy);
+  ctx.translate(blCoreX + ox + evertDx, blCoreY + oy + evertDy);
   applyHitLayerScale(ctx, rig, HIT_LAYER_DELAY.core);
+  if (morphPos > 0.01) {
+    const coreR = size * 0.5 * mAbyss.coreRadiusFrac * Math.min(1.06, 0.55 + 0.45 * morph);
+    ctx.save();
+    ctx.globalAlpha *= 0.92 * morphPos;
+    ctx.fillStyle = vAbyss.bodyColor;
+    ctx.beginPath();
+    ctx.arc(0, 0, coreR * 1.08, 0, TAU);
+    ctx.fill();
+    ctx.restore();
+    fillUnitRadial(ctx, unitRadial(ctx, 'boss-core-abyss', GRAD_STOPS.bossCoreAbyss), coreR, vAbyss.coreAlpha * morphPos);
+  }
   if (summoning || pushing || ringing) {
-    const glowR = Math.min(w, h) * 0.20 * orificeScale;
+    const glowR = Math.min(w, h) * 0.20 * evertScale;
     fillUnitRadial(ctx, unitRadial(ctx, 'abyss-orifice', GRAD_STOPS.abyssOrifice, 0.12), glowR);
   }
   const mawRot = Math.sin(rig.t * (summoning ? 5.2 : 1.9) + rig.phase) * (summoning ? 0.14 : 0.05);
-  drawFeatheredDisc(ctx, img, w, h, 0, 0, 0.4, { rot: mawRot, scale: orificeScale, srcOffX: ox, srcOffY: oy, alpha: 0.66, feather: 0.2, overlap: true });
+  drawFeatheredDisc(ctx, img, w, h, 0, 0, 0.4, { rot: mawRot, scale: evertScale, srcOffX: ox, srcOffY: oy, alpha: 0.66, feather: 0.2, overlap: true });
+  if (morphPos > 0.01) {
+    const lipR = Math.min(w, h) * 0.15 * evertScale;
+    ctx.save();
+    ctx.globalAlpha *= 0.88 * morphPos;
+    ctx.strokeStyle = vAbyss.coreColor;
+    ctx.lineWidth = Math.max(1.8, size * 0.012);
+    ctx.beginPath();
+    ctx.arc(0, 0, lipR, 0, TAU);
+    ctx.stroke();
+    ctx.restore();
+  }
   ctx.restore();
+
+  // 4. Phase 2: 3 detached brood sacs orbiting body with >=20px gap from sac edge (painted crops, readable FX-off).
+  if (morph > 0.01) {
+    const sacOrbitRot = stepRigRotation(rig, 'abyssSacs', 0.65, rig.phase, dt, 22, 6.8, -0.10);
+    const actualBodyR = Math.max(w, h) * 0.5;
+    const sacR = orbitInfo.sacR;
+    const curOrbitR = lerp(actualBodyR * 0.55, actualBodyR + orbitInfo.gapPx + sacR, morph);
+    const minDim = Math.min(w, h);
+    const cropBaseScale = sacR / Math.max(1, minDim * 0.5 * 0.46);
+    ctx.save();
+    ctx.translate(blOuterX * 0.85, blOuterY * 0.85);
+    for (let i = 0; i < mAbyss.sacCount; i++) {
+      const a = sacOrbitRot + (i / mAbyss.sacCount) * TAU;
+      const sx = Math.cos(a) * curOrbitR;
+      const sy = Math.sin(a) * curOrbitR;
+      const sacBreath = 1 + Math.sin(rig.t * 3.8 + i * 2.1 + rig.phase) * 0.065;
+      const sacSelfRot = a + Math.PI * 0.5 + Math.sin(rig.t * 2.4 + i * 1.9 + rig.phase) * 0.16;
+      const rDraw = sacR * sacBreath;
+      ctx.save();
+      ctx.translate(sx, sy);
+      // Solid dark silhouette backing so detached painted sacs pop cleanly on grey bg with FX off.
+      ctx.save();
+      ctx.globalAlpha *= 0.90 * morphPos;
+      ctx.fillStyle = vAbyss.bodyColor;
+      ctx.beginPath();
+      ctx.arc(0, 0, rDraw * 1.06, 0, TAU);
+      ctx.fill();
+      ctx.restore();
+      // Painted brood-sac crop from boss sprite (cached feathered disc, moving relative on its own pivot).
+      drawFeatheredDisc(ctx, img, w, h, 0, 0, 0.46, {
+        rot: sacSelfRot,
+        scale: cropBaseScale * sacBreath,
+        srcOffX: 0,
+        srcOffY: -0.14 * h,
+        alpha: 0.95 * morphPos,
+        feather: 0.52,
+      });
+      // Non-additive inner value bead + teal contour rim.
+      fillUnitRadial(ctx, unitRadial(ctx, 'boss-core-abyss', GRAD_STOPS.bossCoreAbyss), rDraw * 0.42, 0.88 * morphPos);
+      ctx.save();
+      ctx.globalAlpha *= 0.86 * morphPos;
+      ctx.strokeStyle = vAbyss.coreRimColor;
+      ctx.lineWidth = Math.max(1.5, size * 0.009);
+      ctx.beginPath();
+      ctx.arc(0, 0, rDraw * 1.02, 0, TAU);
+      ctx.stroke();
+      ctx.restore();
+      ctx.restore();
+    }
+    ctx.restore();
+  }
 
   if ((opts.flash ?? 0) > 0) {
     ctx.save();
@@ -3614,6 +4202,17 @@ function drawBossFinalBloom(ctx, world, e, rig, img, spriteName, size, dt, hit, 
   const pulling = e.action === 'gravity-pull';
   const barraging = e.action === 'petal-barrage';
   const breathing = e.action === 'bloom-breath';
+
+  const pm = rig.phaseMorph || bossPhaseMorph('final-bloom', 1, null, 0);
+  const p2 = pm.p2 || 0;
+  const p3 = pm.p3 || 0;
+  const p2Pos = clamp(p2, 0, 1);
+  const p3Pos = clamp(p3, 0, 1);
+  const mBloom = BOSS_PHASE_METRICS['final-bloom'];
+  const vBloom = BOSS_VALUE_BANDS['final-bloom'];
+  const outerExtraPush = finalBloomOuterPushPx(size, p2);
+  const innerFold = finalBloomInnerFold(size, p3);
+  const speeds = finalBloomOrbitSpeeds(p2, p3, barraging);
 
   const openTarget = pulling ? 0.18
     : breathing ? 0.92
@@ -3655,30 +4254,31 @@ function drawBossFinalBloom(ctx, world, e, rig, img, spriteName, size, dt, hit, 
   ctx.translate(e.x, e.y);
   applyHitTransform(ctx, hit, rig.hitAngle, size, rig.hitArcBoost);
 
-  // Feathered backing disc rides inner midpoint (0.58) so outer (1.00), inner (0.58),
-  // and 5-piece core (0.22) shift cleanly relative to each other with zero seam/crescent.
-  drawFeatheredDisc(ctx, img, w, h, blInnerX, blInnerY, 0.98, { alpha: 0.8, feather: 0.4, overlap: true });
-  const outerSpeed = barraging ? 0.52 : (phase === 3 ? 0.30 : 0.14);
+  // Feathered backing disc rides inner midpoint (0.58); softens when outer 10 petals detach so silhouette gap reads cleanly.
+  drawFeatheredDisc(ctx, img, w, h, blInnerX, blInnerY, 0.98, { alpha: 0.8 * (1 - p2Pos * 0.48), feather: 0.4, overlap: true });
+  const outerSpeed = speeds.outerSpeed;
   const outerBaseRot = stepRigRotation(rig, 'bloomOuter', outerSpeed, rig.phase, dt, 20, 6.8, -0.14);
+  const outerPush = (open - 0.35) * size * 0.12 + outerExtraPush;
   ctx.save();
   ctx.translate(blOuterX, blOuterY);
   for (let i = 0; i < 10; i++) {
     const a = (i / 10) * TAU;
     const wave = Math.sin(rig.t * 1.6 + i * 0.8 + rig.phase) * 0.045;
     sectorAspect(ctx, img, w, h, a - TAU / 20 - 0.10, a + TAU / 20 + 0.10, 0.32, 1.03,
-      outerBaseRot + wave, (open - 0.35) * size * 0.12);
+      outerBaseRot + wave, outerPush);
   }
   ctx.restore();
-  const innerSpeed = -(barraging ? 0.65 : 0.42);
+  const innerSpeed = speeds.innerSpeed;
   const innerBaseRot = stepRigRotation(rig, 'bloomInner', innerSpeed, -rig.phase, dt, 26, 7.6, 0.12);
+  const innerPush = (open - 0.35) * size * 0.06 + innerFold.pushPx;
   ctx.save();
   ctx.translate(blInnerX, blInnerY);
   applyHitLayerScale(ctx, rig, HIT_LAYER_DELAY.inner);
   for (let i = 0; i < 7; i++) {
     const a = (i / 7) * TAU;
     sectorAspect(ctx, img, w * 0.92, h * 0.92, a - TAU / 14 - 0.10, a + TAU / 14 + 0.10, 0.15, 0.62,
-      innerBaseRot + Math.sin(rig.t * 2.2 + i + rig.phase) * 0.055,
-      (open - 0.35) * size * 0.06);
+      innerBaseRot + innerFold.foldRotRad + Math.sin(rig.t * 2.2 + i + rig.phase) * 0.055,
+      innerPush, innerFold.scaleMul);
   }
   ctx.restore();
 
@@ -3709,8 +4309,29 @@ function drawBossFinalBloom(ctx, world, e, rig, img, spriteName, size, dt, hit, 
     const breath = Math.sin(rig.t * (2.1 + (i % 3) * 0.35) + pPhase);
     const pieceScale = dilate * (1 + breath * 0.035);
     const pieceRot = coreBaseRot + Math.sin(rig.t * 1.8 + pPhase) * 0.065 + (dilate - 1) * (i % 2 ? 0.16 : -0.16);
-    const piecePush = (dilate - 1) * size * 0.042 + breath * size * 0.012;
+    const piecePush = (dilate - 1) * size * 0.042 + breath * size * 0.012 + p3Pos * size * 0.065;
     sectorAspect(ctx, coreImg, w, h, a - TAU / 10 - 0.18, a + TAU / 10 + 0.18, 0, 0.45, pieceRot, piecePush, pieceScale);
+  }
+  // Phase 3 (<=33%) exposed radiant core disc (>=15% body disc area, +35% value, non-additive, readable FX-off).
+  if (p3Pos > 0.01) {
+    const bodyR = size * 0.5;
+    const coreR = bodyR * mBloom.coreRadiusFrac * Math.min(1.06, 0.4 + 0.6 * p3);
+    ctx.save();
+    ctx.globalAlpha *= 0.92 * p3Pos;
+    ctx.fillStyle = vBloom.bodyColor;
+    ctx.beginPath();
+    ctx.arc(0, 0, coreR * 1.08, 0, TAU);
+    ctx.fill();
+    ctx.restore();
+    fillUnitRadial(ctx, unitRadial(ctx, 'boss-core-final', GRAD_STOPS.bossCoreFinal), coreR, vBloom.coreAlpha * p3Pos);
+    ctx.save();
+    ctx.globalAlpha *= 0.88 * p3Pos;
+    ctx.strokeStyle = '#fff7ed';
+    ctx.lineWidth = Math.max(1.8, size * 0.012);
+    ctx.beginPath();
+    ctx.arc(0, 0, coreR * 0.62, 0, TAU);
+    ctx.stroke();
+    ctx.restore();
   }
   ctx.restore();
 
@@ -3735,6 +4356,12 @@ export function drawRiggedBoss(ctx, world, e, dt, opts = {}) {
   trackVelocity(rig, e, dt, kind);
   const hit = stepHit(rig, e, dt, opts, kind);
   const size = e.radius * 2 * 2.7;
+  const phaseHpFrac = effectiveBossHpFrac(kind, e);
+  const phaseDt = dt > 0 ? Math.min(dt, 0.1) : 0;
+  rig.phaseMorph = bossPhaseMorph(kind, phaseHpFrac, rig.phaseMorph, phaseDt);
+  if (opts.phaseSettled && rig.phaseMorph.active && !rig.phaseMorph.settled) {
+    rig.phaseMorph = bossPhaseMorph(kind, phaseHpFrac, rig.phaseMorph, BOSS_PHASE_TRANSITION.duration);
+  }
 
   if (kind === 'void-eye') return drawBossVoidEye(ctx, world, e, rig, img, resolvedName, size, dt, hit, opts);
   if (kind === 'magma-beast') return drawBossMagmaBeast(ctx, world, e, rig, img, resolvedName, size, dt, hit, opts);
