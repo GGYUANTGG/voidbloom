@@ -2,12 +2,12 @@
 // hearts, lightning zaps, bullets, the brood, the Warden and the weather of
 // falling petals. Capped screen shake and damage number pop are applied here.
 
-import { sprites, PETAL_BY_BIOME } from './sprites.js?v=20261231a';
-import { drawPlayerBody, drawEnemyBody, drawBolt, drawDeathParts, drawHazards, drawBossTelegraphs } from './art.js?v=20261231a';
-import { drawBackdrop, drawForeground, getQuality } from './backdrop.js?v=20261231a';
-import { biomeForWave } from './world.js?v=20261231a';
-import { rng } from './random.js?v=20261231a';
-import { getSettings } from './settings.js?v=20261231a';
+import { sprites, PETAL_BY_BIOME } from './sprites.js?v=20261231b';
+import { drawPlayerBody, drawEnemyBody, drawBolt, drawDeathParts, drawHazards, drawBossTelegraphs } from './art.js?v=20261231b';
+import { drawBackdrop, drawForeground, getQuality } from './backdrop.js?v=20261231b';
+import { biomeForWave } from './world.js?v=20261231b';
+import { rng } from './random.js?v=20261231b';
+import { getSettings } from './settings.js?v=20261231b';
 
 const SHAKE_CAP = 14;
 export const RECOIL_CAM_CAP = 6.0;
@@ -91,6 +91,146 @@ function drawSprite(ctx, sprite, x, y, size, alpha = 1, rotation = 0) {
   ctx.restore();
 }
 
+function drawPollenCircuit(ctx, world, inView, segInView) {
+  const circuit = world.pollenCircuit;
+  if (!circuit || !Array.isArray(circuit.nodes) || circuit.nodes.length === 0) return;
+  const nodes = circuit.nodes;
+  const fxOff = Boolean(world.fxOff);
+  const maxTimer = circuit.maxTimer || 7;
+  const timer = Math.max(0, circuit.timer || 0);
+  const frac = Math.max(0, Math.min(1, timer / maxTimer));
+  const urgent = frac < 0.3;
+  const t = world.time || 0;
+  const pulse = fxOff ? 1 : (0.76 + 0.24 * Math.sin(t * (urgent ? 18 : 6)));
+
+  ctx.save();
+  // 1. Connecting triangle lines between the 3 pollen nodes.
+  for (let i = 0; i < nodes.length; i++) {
+    const a = nodes[i];
+    const b = nodes[(i + 1) % nodes.length];
+    if (!segInView(a.x, a.y, b.x, b.y, 60)) continue;
+    ctx.save();
+    if (a.collected && b.collected) {
+      ctx.strokeStyle = '#fde047';
+      ctx.globalAlpha = 0.92;
+      ctx.lineWidth = 3;
+    } else if (a.collected || b.collected) {
+      ctx.strokeStyle = urgent ? '#fb923c' : '#fbbf24';
+      ctx.globalAlpha = 0.72 * pulse;
+      ctx.lineWidth = 2.2;
+    } else {
+      ctx.strokeStyle = urgent ? '#fb7185' : '#fbbf24';
+      ctx.globalAlpha = (urgent ? 0.8 : 0.56) * pulse;
+      ctx.lineWidth = 2;
+      ctx.setLineDash([10, 8]);
+      if (!fxOff) ctx.lineDashOffset = -t * 36;
+    }
+    ctx.beginPath();
+    ctx.moveTo(a.x, a.y);
+    ctx.lineTo(b.x, b.y);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.restore();
+  }
+
+  // 2. Pollen nodes: light pillars, ground rings, expiry arc & 3-petal core.
+  for (const node of nodes) {
+    if (!inView(node.x, node.y, 260)) continue;
+    const r = node.radius || 24;
+    if (node.collected) {
+      ctx.save();
+      ctx.globalAlpha = 0.7;
+      ctx.strokeStyle = '#fde047';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(node.x, node.y, r * 0.55, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.fillStyle = '#fef3c7';
+      ctx.beginPath();
+      ctx.arc(node.x, node.y, 4.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+      continue;
+    }
+
+    const pillarH = 140 + 85 * frac;
+    ctx.save();
+    // Vertical light pillar (fades upward in layered shafts; fxOff uses clean flat beam).
+    if (!fxOff) {
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.fillStyle = urgent ? 'rgba(251, 113, 133, 0.08)' : 'rgba(251, 191, 36, 0.08)';
+      ctx.fillRect(node.x - 18, node.y - pillarH, 36, pillarH);
+      ctx.fillStyle = urgent ? 'rgba(251, 146, 60, 0.14)' : 'rgba(251, 191, 36, 0.14)';
+      ctx.fillRect(node.x - 10, node.y - pillarH * 0.88, 20, pillarH * 0.88);
+      ctx.fillStyle = 'rgba(254, 243, 199, 0.36)';
+      ctx.globalAlpha = pulse;
+      ctx.fillRect(node.x - 2.5, node.y - pillarH * 0.75, 5, pillarH * 0.75);
+      // Soft ground aura disc
+      ctx.fillStyle = urgent ? 'rgba(251, 113, 133, 0.16)' : 'rgba(251, 191, 36, 0.16)';
+      ctx.beginPath();
+      ctx.arc(node.x, node.y, r * 1.45, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.globalCompositeOperation = 'source-over';
+      ctx.globalAlpha = 1;
+    } else {
+      ctx.fillStyle = urgent ? 'rgba(251, 113, 133, 0.24)' : 'rgba(251, 191, 36, 0.24)';
+      ctx.fillRect(node.x - 4, node.y - pillarH * 0.85, 8, pillarH * 0.85);
+      ctx.fillStyle = 'rgba(254, 243, 199, 0.6)';
+      ctx.fillRect(node.x - 1, node.y - pillarH * 0.75, 2, pillarH * 0.75);
+    }
+
+    // Ground contrast disc + track ring
+    ctx.fillStyle = 'rgba(12, 8, 28, 0.74)';
+    ctx.beginPath();
+    ctx.arc(node.x, node.y, r, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(251, 191, 36, 0.24)';
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.arc(node.x, node.y, r, 0, Math.PI * 2);
+    ctx.stroke();
+
+    // Expiry countdown radial arc
+    if (frac > 0) {
+      ctx.strokeStyle = urgent ? '#fb7185' : '#fbbf24';
+      ctx.lineWidth = 3.5;
+      ctx.beginPath();
+      ctx.arc(node.x, node.y, r, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * frac);
+      ctx.stroke();
+    }
+
+    // 3-petal golden blossom core
+    ctx.save();
+    ctx.translate(node.x, node.y);
+    if (!fxOff) ctx.rotate(t * 1.4);
+    for (let p = 0; p < 3; p++) {
+      ctx.save();
+      ctx.rotate((p * Math.PI * 2) / 3);
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.quadraticCurveTo(6, -6, 13, 0);
+      ctx.quadraticCurveTo(6, 6, 0, 0);
+      ctx.closePath();
+      ctx.fillStyle = urgent ? '#fda4af' : '#fde047';
+      ctx.fill();
+      ctx.restore();
+    }
+    ctx.fillStyle = '#fffbeb';
+    ctx.beginPath();
+    ctx.arc(0, 0, 3.6, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+
+    // Expiry countdown label below node
+    ctx.textAlign = 'center';
+    ctx.font = '800 11px system-ui, sans-serif';
+    ctx.fillStyle = urgent ? '#fda4af' : '#fef3c7';
+    ctx.fillText(`${timer.toFixed(1)}s`, node.x, node.y + r + 14);
+    ctx.restore();
+  }
+  ctx.restore();
+}
+
 export function drawWorld(ctx, world) {
   const { width, height } = world;
   const biome = biomeForWave(Math.max(1, world.wave));
@@ -167,6 +307,7 @@ export function drawWorld(ctx, world) {
     // Arena boundary so the fixed playfield edge is readable.
     if (camActive) { ctx.strokeStyle = 'rgba(167,139,250,0.35)'; ctx.lineWidth = 3; ctx.strokeRect(0, 0, world.arenaW, world.arenaH); }
     if (isPlaying) drawHazards(ctx, world);
+    if (isPlaying) drawPollenCircuit(ctx, world, inView, segInView);
 
     // Edge-spawn warning rings (0.6s telegraph before enemies materialize).
     if (isPlaying) {
@@ -613,6 +754,9 @@ export function drawWorld(ctx, world) {
   if (isPlaying && camActive) {
     const marks = [];
     if (world.boss && world.boss.hp > 0) marks.push({ x: world.boss.x, y: world.boss.y, color: '#fb7185', big: true });
+    for (const n of world.pollenCircuit?.nodes || []) {
+      if (!n.collected) marks.push({ x: n.x, y: n.y, color: '#fbbf24' });
+    }
     for (const w of world.spawnWarnings || []) marks.push({ x: w.x, y: w.y, color: '#f472b6' });
     for (const m of marks) {
       const sx = m.x - world.camX, sy = m.y - world.camY;

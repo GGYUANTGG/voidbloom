@@ -2,15 +2,18 @@
 // the dash cooldown, carried weapons and the wave banner. Drawn on canvas so
 // screenshots show the full game, chrome and all.
 
-import { WEAPONS } from './weapons.js?v=20261231a';
-import { biomeForWave } from './config.js?v=20261231a';
-import { ICON_COLOR, drawIcon, traceCutRect, traceCutDiamond } from './icons.js?v=20261231a';
-import { SCHOOLS } from './builds.js?v=20261231a';
-import { tutorialStepCount, currentTutorialStep, wrapTutorialText } from './tutorial-lazy.js?v=20261231a';
-import { getSettings } from './settings.js?v=20261231a';
-import { computeTouchLayout } from './input.js?v=20261231a';
-import { L } from './i18n.js?v=20261231a';
-import { resonanceThreshold, resonanceWindow, RESONANCE_COOLDOWN } from './resonance.js?v=20261231a';
+import { WEAPONS } from './weapons.js?v=20261231b';
+import { biomeForWave } from './config.js?v=20261231b';
+import { ICON_COLOR, drawIcon, traceCutRect, traceCutDiamond } from './icons.js?v=20261231b';
+import { SCHOOLS } from './builds.js?v=20261231b';
+import { tutorialStepCount, currentTutorialStep, wrapTutorialText } from './tutorial-lazy.js?v=20261231b';
+import { getSettings } from './settings.js?v=20261231b';
+import { computeTouchLayout } from './input.js?v=20261231b';
+import { L } from './i18n.js?v=20261231b';
+import {
+  resonanceThreshold, resonanceWindow, RESONANCE_COOLDOWN,
+  pollenPetalProgress, POLLEN_INTERVAL,
+} from './resonance.js?v=20261231b';
 
 // Bar fill gradients are vertical and bars sit at fixed y/h per layout, so
 // cache per ctx by geometry+color instead of allocating ~4 gradients per frame.
@@ -175,6 +178,31 @@ function drawResonanceIcon(ctx, kind, cx, cy, r, alpha = 1, dim = false) {
   ctx.restore();
 }
 
+function drawPollenPetal(ctx, cx, cy, angle, len, lit, pulse = false) {
+  ctx.save();
+  ctx.translate(cx, cy);
+  ctx.rotate(angle);
+  ctx.beginPath();
+  ctx.moveTo(0, 0);
+  ctx.quadraticCurveTo(len * 0.45, -len * 0.42, len, 0);
+  ctx.quadraticCurveTo(len * 0.45, len * 0.42, 0, 0);
+  ctx.closePath();
+  if (lit) {
+    ctx.fillStyle = pulse ? '#fde047' : '#fbbf24';
+    ctx.fill();
+    ctx.strokeStyle = '#fef3c7';
+    ctx.lineWidth = 1.1;
+    ctx.stroke();
+  } else {
+    ctx.fillStyle = 'rgba(15, 10, 32, 0.72)';
+    ctx.fill();
+    ctx.strokeStyle = pulse ? 'rgba(253, 224, 71, 0.85)' : 'rgba(251, 191, 36, 0.45)';
+    ctx.lineWidth = pulse ? 1.3 : 1;
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
 export function drawHud(ctx, world) {
   const { width, height } = world;
   const player = world.player;
@@ -281,6 +309,31 @@ export function drawHud(ctx, world) {
     if (frac > 0) {
       ctx.fillStyle = cd > 0 ? 'rgba(148,163,184,0.7)' : frac < 0.3 ? '#fb7185' : '#67e8f9';
       ctx.fillRect(iconX0 - 5, leftY + 3, barW * frac, 3);
+    }
+    // 3-petal Pollen Circuit progress (blooms % 3) + live circuit / graft cue.
+    const petalCx = iconX0 + Math.max(resNeed, 3) * 15 + 16;
+    const petalCy = leftY - 2;
+    const circuit = world.pollenCircuit;
+    const progress = pollenPetalProgress(world);
+    const activePulse = Boolean(circuit) && !world.fxOff;
+    for (let i = 0; i < POLLEN_INTERVAL; i++) {
+      const a = -Math.PI / 2 + (i * Math.PI * 2) / POLLEN_INTERVAL;
+      const lit = circuit ? Boolean(circuit.nodes?.[i]?.collected) : (i < progress);
+      drawPollenPetal(ctx, petalCx, petalCy, a, 8.2, lit, activePulse);
+    }
+    ctx.beginPath();
+    ctx.arc(petalCx, petalCy, 1.9, 0, Math.PI * 2);
+    ctx.fillStyle = circuit ? '#fef08a' : (progress > 0 ? '#fde68a' : 'rgba(251,191,36,0.5)');
+    ctx.fill();
+    if (circuit) {
+      const urgent = (circuit.timer || 0) / (circuit.maxTimer || 7) < 0.3;
+      ctx.font = '800 10.5px system-ui, sans-serif';
+      ctx.fillStyle = urgent ? '#fb7185' : '#fde047';
+      ctx.fillText(`${circuit.collectedCount || 0}/3 · ${Math.max(0, circuit.timer || 0).toFixed(1)}s`, petalCx + 13, leftY);
+    } else if (world.graftGuarantee) {
+      ctx.font = '800 10.5px system-ui, sans-serif';
+      ctx.fillStyle = '#fde68a';
+      ctx.fillText(L('✦ 嫁接就绪'), petalCx + 13, leftY);
     }
     leftY += 20;
   }

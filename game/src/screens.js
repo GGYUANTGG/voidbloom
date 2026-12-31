@@ -2,15 +2,15 @@
 // level-up draft, game over and victory. Each returns its clickable buttons
 // so main.js can route mouse clicks without knowing the layout.
 
-import { ICON_COLOR, drawIcon, traceCutDiamond } from './icons.js?v=20261231a';
-import { getSettings } from './settings.js?v=20261231a';
-import { MODES, ACHIEVEMENTS, CODEX_ENEMIES, getStats } from './meta.js?v=20261231a';
-import { SCHOOLS, EVOLUTION_NAMES, evolutionStage } from './builds.js?v=20261231a';
-import { sprite, spriteWhite } from './painted.js?v=20261231a';
-import { formatBuildSummary } from './world.js?v=20261231a';
-import { L } from './i18n.js?v=20261231a';
-import { getQuality } from './backdrop.js?v=20261231a';
-import { measureTextCached } from './hud.js?v=20261231a';
+import { ICON_COLOR, drawIcon, traceCutDiamond } from './icons.js?v=20261231b';
+import { getSettings } from './settings.js?v=20261231b';
+import { MODES, ACHIEVEMENTS, CODEX_ENEMIES, getStats } from './meta.js?v=20261231b';
+import { SCHOOLS, EVOLUTION_NAMES, evolutionStage } from './builds.js?v=20261231b';
+import { sprite, spriteWhite } from './painted.js?v=20261231b';
+import { formatBuildSummary } from './world.js?v=20261231b';
+import { L } from './i18n.js?v=20261231b';
+import { getQuality } from './backdrop.js?v=20261231b';
+import { measureTextCached } from './hud.js?v=20261231b';
 
 // UI language: settings.language switches main-menu/settings/codex chrome.
 // (Ability/enemy names stay bilingual by design.)
@@ -1130,12 +1130,13 @@ export function drawLevelUp(ctx, world) {
 
     const liftY = -11 * hoverT;
     const scale = enterScale * (1 + 0.032 * hoverT);
+    const isGraft = Boolean(choice.graft);
     const fusionHint = getFusionHint(choice);
     const rarity = resolveCardRarity(choice, fusionHint);
     const edgeColor = rarity.color;
     const edgeRgb = parseHexRgb(edgeColor);
-    const frameColor = isLocked ? '#fbbf24' : edgeColor;
-    const frameRgb = isLocked ? [251, 191, 36] : edgeRgb;
+    const frameColor = (isLocked || isGraft) ? '#fbbf24' : edgeColor;
+    const frameRgb = (isLocked || isGraft) ? [251, 191, 36] : edgeRgb;
 
     ctx.save();
     ctx.globalAlpha = enterAlpha;
@@ -1146,9 +1147,9 @@ export function drawLevelUp(ctx, world) {
     const cut = Math.min(18, cardW * 0.09);
     const crown = 7;
 
-    // 1. Rarity-colored (or gold when locked) multi-layer outer edge glow.
+    // 1. Rarity-colored (or gold when locked/graft) multi-layer outer edge glow.
     if (!fxOff) {
-      const glowBoost = 1 + hoverT * 0.85 + settleFlash + (isLocked ? 0.55 : 0);
+      const glowBoost = 1 + hoverT * 0.85 + settleFlash + (isLocked ? 0.55 : 0) + (isGraft ? 0.65 : 0);
       ctx.save();
       crystalCardPath(ctx, 0, 0, cardW, cardH, cut, crown);
       ctx.strokeStyle = rgbaStr(frameRgb, 0.11 * glowBoost);
@@ -1243,15 +1244,16 @@ export function drawLevelUp(ctx, world) {
     }
     ctx.restore();
 
-    // 3. Crisp rarity-colored (or gold when locked) crystal bevel stroke + inner etched filigree.
+    // 3. Crisp rarity-colored (or gold when locked/graft) crystal bevel stroke + inner etched filigree.
+    const goldFrame = isLocked || isGraft;
     crystalCardPath(ctx, 0, 0, cardW, cardH, cut, crown);
     ctx.strokeStyle = frameColor;
-    ctx.lineWidth = (isLocked ? 2.8 : 1.7) + hoverT * 1.1;
+    ctx.lineWidth = (goldFrame ? 2.8 : 1.7) + hoverT * 1.1;
     ctx.stroke();
 
     crystalCardPath(ctx, 5, 5, cardW - 10, cardH - 10, Math.max(8, cut - 4), Math.max(4, crown - 2));
-    ctx.strokeStyle = rgbaStr(frameRgb, (isLocked ? 0.55 : 0.24) + hoverT * 0.28);
-    ctx.lineWidth = isLocked ? 1.25 : 0.95;
+    ctx.strokeStyle = rgbaStr(frameRgb, (goldFrame ? 0.55 : 0.24) + hoverT * 0.28);
+    ctx.lineWidth = goldFrame ? 1.25 : 0.95;
     ctx.stroke();
 
     // Bright top crown highlight bar.
@@ -1347,7 +1349,25 @@ export function drawLevelUp(ctx, world) {
     ctx.fillStyle = hoverT > 0.35 ? '#ffffff' : edgeColor;
     ctx.fillText(`${i + 1}`, cardW * 0.5, keyY + 4.5);
 
-    // 9. Top-corner lock toggle badge (keeps card across one reroll).
+    // 9. Top-left Graft Guarantee gold badge (when card is marked graft: true).
+    if (isGraft) {
+      const graftLabel = t('✦ 嫁接必出', '✦ GRAFT');
+      const graftW = small ? 72 : 90;
+      const graftH = 22;
+      const graftLocalX = 12;
+      const graftLocalY = -5;
+      cutRect(ctx, graftLocalX, graftLocalY, graftW, graftH, 5);
+      ctx.fillStyle = 'rgba(251, 191, 36, 0.96)';
+      ctx.fill();
+      ctx.strokeStyle = '#fef3c7';
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+      ctx.font = `800 ${small ? 9.5 : 10.5}px system-ui, sans-serif`;
+      ctx.fillStyle = '#1c1003';
+      ctx.fillText(graftLabel, graftLocalX + graftW / 2, graftLocalY + graftH / 2 + 3.5, graftW - 8);
+    }
+
+    // 10. Top-corner lock toggle badge (keeps card across one reroll).
     if (showLockControl) {
       const lockKey = ['Q', 'W', 'E'][i] || '';
       const lockLabel = isLocked

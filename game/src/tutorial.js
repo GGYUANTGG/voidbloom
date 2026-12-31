@@ -2,7 +2,7 @@
 // Persists a seen flag in localStorage once finished or skipped so returning
 // players are never nagged.
 
-import { registerTutorial } from './tutorial-lazy.js?v=20261231a';
+import { registerTutorial } from './tutorial-lazy.js?v=20261231b';
 
 const TUTORIAL_KEY = 'voidbloom-tutorial-v1';
 
@@ -36,6 +36,11 @@ export const TUTORIAL_STEPS = [
     id: 'overload',
     zh: '过载绽放：充能满后按 Q 或点绽放按钮清弹爆发',
     en: 'Overload: Fill bloom bar via kills/grazes, then press Q',
+  },
+  {
+    id: 'pollen',
+    zh: '花粉回路：每3次共鸣生成3处花粉光柱，7秒内集齐爆发回血，下次升级必出嫁接卡',
+    en: 'Pollen Circuit: Every 3rd Resonance spawns 3 pollen pillars — collect all 3 in 7s for AoE blast, heal & a guaranteed Graft card',
   },
 ];
 
@@ -163,6 +168,10 @@ export function updateTutorial(world, dt, event = null, storage = null) {
     }
   } else if (step.id === 'overload') {
     if (event === 'overload' || world.overloadActive > 0) {
+      advanceTutorial(tut, world, storage);
+    }
+  } else if (step.id === 'pollen') {
+    if (event === 'pollen' || (world.pollenCircuitsCompleted ?? 0) > 0 || Boolean(world.graftGuarantee)) {
       advanceTutorial(tut, world, storage);
     }
   }

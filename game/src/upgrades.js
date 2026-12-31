@@ -2,13 +2,14 @@
 // weapon the Warden already carries, a school ability, a fusion, or a capped
 // passive boon. The draft always offers three distinct cards.
 
-import { rng } from './random.js?v=20261231a';
-import { L } from './i18n.js?v=20261231a';
-import { WEAPONS, giveWeapon } from './weapons.js?v=20261231a';
+import { rng } from './random.js?v=20261231b';
+import { L } from './i18n.js?v=20261231b';
+import { WEAPONS, giveWeapon } from './weapons.js?v=20261231b';
 import {
   ABILITIES, FUSIONS, SCHOOLS,
   applyAbility, applyFusion, availableFusions, fusionHintForAbility, healPlayer,
-} from './builds.js?v=20261231a';
+} from './builds.js?v=20261231b';
+import { selectGraftCandidate, consumeGraftGuarantee } from './resonance.js?v=20261231b';
 
 export const PASSIVE_CAPS = {
   speedBonus: 0.85,
@@ -167,7 +168,7 @@ function buildChoicePool(player, challengeSchool = null) {
       const owned = player.build.schoolCount[ab.school] || 0;
       const hint = lockedSchool ? '' : fusionHintForAbility(player.build, id);
       pool.push({
-        kind: 'ability', id, title: L(ab.name),
+        kind: 'ability', id, school: ab.school, title: L(ab.name),
         behavior: L(ABILITY_BEHAVIOR[id] || ab.text),
         text: L(`代价：${ab.cost}`),
         detail: L(`${SCHOOLS[ab.school].name} ${owned} → ${owned + 1} 件`),
@@ -205,9 +206,23 @@ function pickWeightedIndex(list) {
   return index;
 }
 
-export function rollChoices(player, challengeSchool = null) {
+export function rollChoices(player, challengeSchool = null, graftSource = null) {
   const choices = [];
   const copy = buildChoicePool(player, challengeSchool);
+  const graftTarget = (graftSource && typeof graftSource === 'object')
+    ? graftSource
+    : (challengeSchool && typeof challengeSchool === 'object' && 'graftGuarantee' in challengeSchool
+      ? challengeSchool
+      : null);
+  const useGraft = consumeGraftGuarantee(graftTarget);
+  if (useGraft && copy.length > 0) {
+    const picked = selectGraftCandidate(copy, player?.build, pickWeightedIndex);
+    if (picked) {
+      const idx = copy.indexOf(picked);
+      if (idx !== -1) copy.splice(idx, 1);
+      choices.push({ ...picked, graft: true });
+    }
+  }
   while (choices.length < 3 && copy.length > 0) {
     choices.push(copy.splice(pickWeightedIndex(copy), 1)[0]);
   }

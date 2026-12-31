@@ -1,7 +1,7 @@
 // Central zh->en dictionary. Data tables (builds/meta/upgrades/world) stay
 // Chinese in source; display code passes strings through L() so English
 // mode is complete without duplicating every data row.
-import { getSettings } from './settings.js?v=20261231a';
+import { getSettings } from './settings.js?v=20261231b';
 
 export function t(zh, en) { return getSettings().language === 'en' ? en : zh; }
 export function isEn() { return getSettings().language === 'en'; }
@@ -130,6 +130,13 @@ const DICT = {
   '共鸣还差1种!': 'One species to Resonance!', '共鸣令牌!': 'Resonance token!',
   '不同物种连杀触发:回血·减速·吸晶·过载+10': 'Varied-species streak: heal · slow · vacuum · overload +10',
   '回血 · 减速 · 吸晶 · 过载+10': 'Heal · Slow · Vacuum · Overload +10', '超新星过载': 'Supernova Overload', '过载绽放': 'Overload Bloom',
+  '花粉回路!': 'Pollen Circuit!',
+  '7秒内收集3处花粉：范围爆发 · 回血 · 必出嫁接': 'Gather 3 pollen nodes in 7s: AoE blast · heal · Graft guarantee',
+  '花粉回路完成!': 'Pollen Circuit Complete!',
+  '范围爆发 · 回复6生命 · 下次升级必出嫁接卡': 'AoE blast · Heal 6 · Next draft guarantees Graft card',
+  '花粉爆发! 嫁接就绪': 'Pollen Burst! Graft Ready',
+  '✦ 嫁接就绪': '✦ GRAFT READY',
+  '花粉 ': 'Pollen ',
   '清除剩余敌人以进入下一波': 'Clear the rest to advance',
   '挑战锁定：': 'Challenge lock: ', '练习模式': 'Practice', '无尽模式 ∞': 'Endless ∞',
   '擦弹': 'Graze', '完美冲刺!': 'Perfect dash!', '敌方弹幕': 'Enemy barrage',

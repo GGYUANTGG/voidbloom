@@ -2,19 +2,23 @@
 // spawning, kills and their rewards, experience shards, hearts, collisions
 // and the win/lose edges of a run. Rendering and input live elsewhere.
 
-import { RUN, ARENA, STORAGE_KEY, isBossWave, enemyHpScale, biomeForWave, biomeIndexForWave, xpNextForLevel } from './config.js?v=20261231a';
-import { resonanceThreshold, addResonanceKind, updateResonance, resetResonance } from './resonance.js?v=20261231a';
+import { RUN, ARENA, STORAGE_KEY, isBossWave, enemyHpScale, biomeForWave, biomeIndexForWave, xpNextForLevel } from './config.js?v=20261231b';
+import {
+  resonanceThreshold, addResonanceKind, updateResonance, resetResonance,
+  trySpawnPollenCircuit, updatePollenCircuit,
+  POLLEN_AOE_DAMAGE, POLLEN_AOE_RADIUS, POLLEN_AOE_KNOCKBACK, POLLEN_HEAL,
+} from './resonance.js?v=20261231b';
 export { isBossWave, enemyHpScale, biomeForWave, biomeIndexForWave };
-import { ParticleField } from './particles.js?v=20261231a';
-import { createPlayer, updatePlayer, damagePlayer, playerMagnet } from './player.js?v=20261231a';
-import { spawnEnemy, spawnBoss, updateEnemies, damageEnemy } from './enemies.js?v=20261231a';
-import { updateWeapons, updateBullets, giveWeapon, COMBAT_FEEL } from './weapons.js?v=20261231a';
-import { rng } from './random.js?v=20261231a';
-import { sound } from './sound-lazy.js?v=20261231a';
-import { updateBuild, SCHOOLS, FUSIONS, evolutionStage, EVOLUTION_NAMES, healPlayer } from './builds.js?v=20261231a';
-import { recordRun, CODEX_ENEMIES } from './meta.js?v=20261231a';
-import { createTutorialState, updateTutorial } from './tutorial-lazy.js?v=20261231a';
-import { L } from './i18n.js?v=20261231a';
+import { ParticleField } from './particles.js?v=20261231b';
+import { createPlayer, updatePlayer, damagePlayer, playerMagnet } from './player.js?v=20261231b';
+import { spawnEnemy, spawnBoss, updateEnemies, damageEnemy } from './enemies.js?v=20261231b';
+import { updateWeapons, updateBullets, giveWeapon, COMBAT_FEEL } from './weapons.js?v=20261231b';
+import { rng } from './random.js?v=20261231b';
+import { sound } from './sound-lazy.js?v=20261231b';
+import { updateBuild, SCHOOLS, FUSIONS, evolutionStage, EVOLUTION_NAMES, healPlayer } from './builds.js?v=20261231b';
+import { recordRun, CODEX_ENEMIES } from './meta.js?v=20261231b';
+import { createTutorialState, updateTutorial } from './tutorial-lazy.js?v=20261231b';
+import { L } from './i18n.js?v=20261231b';
 
 const ENEMY_NAMES = Object.fromEntries(CODEX_ENEMIES.map(([id, name]) => [id, name]));
 const BOSS_NAMES = {
@@ -110,6 +114,7 @@ export function createWorld(width, height) {
     resonanceKinds: [], resonanceBlooms: 0, enemySlowTimer: 0,
     resonanceTimer: 0, resonanceCooldown: 0, resonanceClearKinds: [], resonanceClearTimer: 0, resonanceOneAwayShown: false,
     resonanceFlash: 0, resonanceFlashMax: 0.75,
+    pollenCircuit: null, pollenCircuitsSpawned: 0, pollenCircuitsCompleted: 0, graftGuarantee: false,
     stats: { damageDealt: 0, damageTaken: 0, shotsFired: 0, killsByKind: {}, deathCause: null, levelUps: 0 },
     runRecorded: false,
     _recordedSnapshot: null,
@@ -418,8 +423,58 @@ export function createWorld(width, height) {
           width: 3.5, kind: 'ring', color: '#a5f3fc', additive: true,
         });
       }
+      const circuit = trySpawnPollenCircuit(this);
+      if (circuit) {
+        pushBanner(this, L('花粉回路!'), L('7秒内收集3处花粉：范围爆发 · 回血 · 必出嫁接'), 1.8);
+        if (!this.fxOff && this.particles) {
+          for (const node of circuit.nodes) {
+            this.particles.spawn({
+              x: node.x, y: node.y, life: 0.42, size: 12, endSize: 64,
+              width: 3, kind: 'ring', color: '#fbbf24', additive: true,
+            });
+          }
+        }
+      }
       sound.fusion?.();
       updateTutorial(this, 0, 'resonance');
+    },
+
+    // Pollen Circuit completion reward: 60 AoE damage + knockback to nearby
+    // enemies, heal 6 HP, and arm graftGuarantee for the next upgrade draft.
+    applyPollenCircuitReward(circuit = null) {
+      const p = this.player;
+      this.graftGuarantee = true;
+      healPlayer(p, POLLEN_HEAL);
+      for (const enemy of [...this.enemies]) {
+        if (enemy.hp <= 0) continue;
+        const d = Math.hypot(enemy.x - p.x, enemy.y - p.y);
+        if (d < POLLEN_AOE_RADIUS + (enemy.radius || 0)) {
+          const a = Math.atan2(enemy.y - p.y, enemy.x - p.x);
+          const killed = damageEnemy(this, enemy, POLLEN_AOE_DAMAGE, a, POLLEN_AOE_KNOCKBACK);
+          this.addFloater?.(enemy.x, enemy.y - (enemy.radius || 16) - 8, `${POLLEN_AOE_DAMAGE}`, '#fcd34d');
+          if (killed) this.killEnemy(enemy, a);
+        }
+      }
+      this.addFloater?.(p.x, p.y - 42, '花粉爆发! 嫁接就绪', '#fcd34d');
+      pushBanner(this, L('花粉回路完成!'), L('范围爆发 · 回复6生命 · 下次升级必出嫁接卡'), 1.5);
+      if (!this.fxOff && this.particles) {
+        this.particles.burst(p.x, p.y, { count: 36, color: 'player', speed: 380, size: 16 });
+        this.particles.spawn({
+          x: p.x, y: p.y, life: 0.42, size: 24, endSize: POLLEN_AOE_RADIUS,
+          width: 4.5, kind: 'ring', color: '#fbbf24', additive: true,
+        });
+        if (circuit?.nodes) {
+          for (const node of circuit.nodes) {
+            this.particles.spawn({
+              x: node.x, y: node.y, life: 0.3, size: 10, endSize: 54,
+              width: 3, kind: 'ring', color: '#fde047', additive: true,
+            });
+          }
+        }
+      }
+      this.shake = Math.min(COMBAT_FEEL.shakeCap, (this.shake || 0) + 6);
+      sound.evolve?.();
+      updateTutorial(this, 0, 'pollen');
     },
 
     releaseOverload() {
@@ -569,6 +624,7 @@ export function clearTransientCombatState(world) {
   world.banner = null;
   world.banners = [];
   world.resonanceFlash = 0;
+  world.pollenCircuit = null;
   world.aimAssistTarget = null;
   world.muzzleFlash = null;
   world.petalCharge = 0;
@@ -992,6 +1048,21 @@ export function updateWorld(world, input, dt) {
     if (world.comboTimer <= 0) world.combo = 0; // resonance window is decoupled
   }
   updateResonance(world, dt);
+  const pollenRes = updatePollenCircuit(world, dt);
+  if (pollenRes.completed) {
+    world.applyPollenCircuitReward(pollenRes.circuit);
+  } else if (pollenRes.collected.length > 0) {
+    for (const node of pollenRes.collected) {
+      world.addFloater?.(node.x, node.y - 22, `花粉 ${pollenRes.circuit.collectedCount}/3`, '#fde68a');
+      if (!world.fxOff && world.particles) {
+        world.particles.spawn({
+          x: node.x, y: node.y, life: 0.28, size: 12, endSize: 56,
+          width: 3, kind: 'ring', color: '#fbbf24', additive: true,
+        });
+      }
+    }
+    sound.pickup();
+  }
   if (world.overloadActive > 0) world.overloadActive = Math.max(0, world.overloadActive - dt);
   if (world.hurtTimer > 0) world.hurtTimer = Math.max(0, world.hurtTimer - dt);
 }
