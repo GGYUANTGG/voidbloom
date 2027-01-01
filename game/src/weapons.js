@@ -3,11 +3,11 @@
 // bullet flight, bullet trails, directional hit sparks, crit feedback,
 // build ability hooks, and Prism enemy bullet reflection live here.
 
-import { rng } from './random.js?v=20270101c';
-import { damageEnemy } from './enemies.js?v=20270101c';
-import { sound } from './sound-lazy.js?v=20270101c';
-import { playerDamageMult, addCoreHeat, onHitEnemy, prismBudDps } from './builds.js?v=20270101c';
-import { getSettings } from './settings.js?v=20270101c';
+import { rng } from './random.js?v=20270101d';
+import { damageEnemy } from './enemies.js?v=20270101d';
+import { sound } from './sound-lazy.js?v=20270101d';
+import { playerDamageMult, addCoreHeat, onHitEnemy, prismBudDps } from './builds.js?v=20270101d';
+import { getSettings } from './settings.js?v=20270101d';
 
 export { prismBudDps };
 

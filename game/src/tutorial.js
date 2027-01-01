@@ -2,7 +2,7 @@
 // Persists a seen flag in localStorage once finished or skipped so returning
 // players are never nagged.
 
-import { registerTutorial } from './tutorial-lazy.js?v=20270101c';
+import { registerTutorial } from './tutorial-lazy.js?v=20270101d';
 
 const TUTORIAL_KEY = 'voidbloom-tutorial-v1';
 

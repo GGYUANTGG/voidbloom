@@ -39,3 +39,5 @@ verify-gap/20270101b(Neon staging主Claude审查合入): perf.js帧时记录器�
 art-baseline/20270101b(Neon chief,主Claude审查): Boss常开核心明度带+暗领+边缘压暗+四Boss/水母剪影突出部;敌人核心提亮体压暗剪影切分;地图violet压暗azure降饱和危险白描边;FX受击闪0.5共鸣金环敌弹红白核;HUD标签压暗scrim19%低血亮红闪升级图标暗底;菜单层级结算12.5px图鉴暗底标题花瓣;spitter/prism/rooter0.45s前摇半速;击杀级联60/100ms XP延迟150ms hitstop30/40ms。81测试过。真机未验。
 
 form-pulse-cap/20270101c: prism/ring形态脉冲锁Lv2(weaponMaxLevelFor/PULSE_OFF_FORM_MAX_LEVEL=2,giveWeapon硬顶,升级池Lv2后不再出脉冲卡,防Lv3多重射击收敛成脉冲主C);形态武器升级权重3.6>=脉冲3.2且带协同标签(synergyTagFor weapon分支,脉冲形态自身亦带),副武器脉冲无标签。82测试过。真机/五小陈复审未验。
+
+settlement-label/20270101d: compact结算标签11.5->12.5px(SETTLEMENT_LABEL_FONT_PX全档);菜单层级(大开始/练习文字链/次级链接)与标题花瓣签名核查已在。Boss阶段灰底0.25x动态验收待五小陈。

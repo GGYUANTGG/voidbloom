@@ -3,14 +3,14 @@
 // pause, game over and victory. Simulation runs at a fixed 60 Hz step so a
 // run plays the same on every display.
 
-import { VIEW, RUN } from './config.js?v=20270101c';
-import { Input } from './input.js?v=20270101c';
-import { sound } from './sound-lazy.js?v=20270101c';
-import { createWorld, startRun, beginWave, updateWorld, updateAmbient, seedAmbient, updateCamera, clearTransientCombatState, biomeForWave } from './world.js?v=20270101c';
-import { summarizeAimStats, FORMS } from './weapons.js?v=20270101c';
-import { spawnEnemy, applyBossPhaseJump } from './enemies.js?v=20270101c';
-import { createFrameRecorder } from './perf.js?v=20270101c';
-import { drawWorld } from './render.js?v=20270101c';
+import { VIEW, RUN } from './config.js?v=20270101d';
+import { Input } from './input.js?v=20270101d';
+import { sound } from './sound-lazy.js?v=20270101d';
+import { createWorld, startRun, beginWave, updateWorld, updateAmbient, seedAmbient, updateCamera, clearTransientCombatState, biomeForWave } from './world.js?v=20270101d';
+import { summarizeAimStats, FORMS } from './weapons.js?v=20270101d';
+import { spawnEnemy, applyBossPhaseJump } from './enemies.js?v=20270101d';
+import { createFrameRecorder } from './perf.js?v=20270101d';
+import { drawWorld } from './render.js?v=20270101d';
 import {
   setQuality, getQuality, isQualityLocked, QualityMonitor, prewarmBackdrop,
   createBackdropPrewarmTasks, scheduleIdlePrewarm, getBackdropBuildStats,
@@ -18,18 +18,18 @@ import {
   hudLogicalCap,
   resolveInitialPerfConfig, createAdaptiveCapState, stepAdaptiveCap,
   loadSettledCap, saveSettledCap,
-} from './backdrop.js?v=20270101c';
-import { prewarmSprites, createSpritePrewarmTasks } from './sprites.js?v=20270101c';
-import { createRiggedPrewarmTasks } from './rigged.js?v=20270101c';
-import { ensureAssetsLoading, ensureAssetsForWave, getAssetsGate } from './painted.js?v=20270101c';
-import { drawHud } from './hud.js?v=20270101c';
-import { toggleFullscreen, bindFullscreenSync } from './fullscreen.js?v=20270101c';
-import { drawTitle, drawPause, drawLevelUp, drawGameOver, drawVictory, drawSettings, drawCodex } from './screens.js?v=20270101c';
-import { loadSettings, getSettings, updateSettings } from './settings.js?v=20270101c';
+} from './backdrop.js?v=20270101d';
+import { prewarmSprites, createSpritePrewarmTasks } from './sprites.js?v=20270101d';
+import { createRiggedPrewarmTasks } from './rigged.js?v=20270101d';
+import { ensureAssetsLoading, ensureAssetsForWave, getAssetsGate } from './painted.js?v=20270101d';
+import { drawHud } from './hud.js?v=20270101d';
+import { toggleFullscreen, bindFullscreenSync } from './fullscreen.js?v=20270101d';
+import { drawTitle, drawPause, drawLevelUp, drawGameOver, drawVictory, drawSettings, drawCodex } from './screens.js?v=20270101d';
+import { loadSettings, getSettings, updateSettings } from './settings.js?v=20270101d';
 loadSettings();
-import { skipTutorial, updateTutorial } from './tutorial-lazy.js?v=20270101c';
-import { createPreloadGate } from './preload.js?v=20270101c';
-import { rng } from './random.js?v=20270101c';
+import { skipTutorial, updateTutorial } from './tutorial-lazy.js?v=20270101d';
+import { createPreloadGate } from './preload.js?v=20270101d';
+import { rng } from './random.js?v=20270101d';
 
 const canvas = document.getElementById('game');
 const ctx = canvas.getContext('2d');
@@ -109,8 +109,8 @@ const input = new Input(canvas);
 
 const preloadLoaders = {
   audio: () => sound.load(),
-  upgrades: () => import('./upgrades.js?v=20270101c'),
-  tutorial: () => import('./tutorial.js?v=20270101c').then((mod) => {
+  upgrades: () => import('./upgrades.js?v=20270101d'),
+  tutorial: () => import('./tutorial.js?v=20270101d').then((mod) => {
     if (world.state === 'playing' && world._wantTutorial && !world._tutorialSkipped && !world.tutorial) {
       world.tutorial = mod.createTutorialState(world);
     } else if (world._tutorialSkipped) {
@@ -120,7 +120,7 @@ const preloadLoaders = {
   }),
 };
 if (shotName) {
-  preloadLoaders.shots = () => import('./shots.js?v=20270101c');
+  preloadLoaders.shots = () => import('./shots.js?v=20270101d');
 }
 const preloadGate = createPreloadGate(preloadLoaders);
 

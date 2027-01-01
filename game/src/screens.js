@@ -2,16 +2,16 @@
 // level-up draft, game over and victory. Each returns its clickable buttons
 // so main.js can route mouse clicks without knowing the layout.
 
-import { ICON_COLOR, drawIcon, traceCutDiamond } from './icons.js?v=20270101c';
-import { getSettings } from './settings.js?v=20270101c';
-import { MODES, ACHIEVEMENTS, CODEX_ENEMIES, getStats } from './meta.js?v=20270101c';
-import { SCHOOLS, EVOLUTION_NAMES, evolutionStage } from './builds.js?v=20270101c';
-import { sprite, spriteWhite } from './painted.js?v=20270101c';
-import { formatBuildSummary } from './world.js?v=20270101c';
-import { FORMS, FORM_ORDER, resolveFormId } from './weapons.js?v=20270101c';
-import { L } from './i18n.js?v=20270101c';
-import { getQuality } from './backdrop.js?v=20270101c';
-import { measureTextCached } from './hud.js?v=20270101c';
+import { ICON_COLOR, drawIcon, traceCutDiamond } from './icons.js?v=20270101d';
+import { getSettings } from './settings.js?v=20270101d';
+import { MODES, ACHIEVEMENTS, CODEX_ENEMIES, getStats } from './meta.js?v=20270101d';
+import { SCHOOLS, EVOLUTION_NAMES, evolutionStage } from './builds.js?v=20270101d';
+import { sprite, spriteWhite } from './painted.js?v=20270101d';
+import { formatBuildSummary } from './world.js?v=20270101d';
+import { FORMS, FORM_ORDER, resolveFormId } from './weapons.js?v=20270101d';
+import { L } from './i18n.js?v=20270101d';
+import { getQuality } from './backdrop.js?v=20270101d';
+import { measureTextCached } from './hud.js?v=20270101d';
 
 // UI language: settings.language switches main-menu/settings/codex chrome.
 // (Ability/enemy names stay bilingual by design.)
@@ -1847,7 +1847,7 @@ function drawSettlementCard(ctx, world, { won, topY }) {
     const cellX = x + 18 + col * cellW;
     const cellY = curY + row * cellH;
     ctx.textAlign = 'center';
-    ctx.font = `600 ${compact ? 11.5 : SETTLEMENT_LABEL_FONT_PX}px system-ui, sans-serif`;
+    ctx.font = `600 ${SETTLEMENT_LABEL_FONT_PX}px system-ui, sans-serif`;
     ctx.fillStyle = '#94a3b8';
     ctx.fillText(L(label), cellX + cellW / 2, cellY + (compact ? 9 : 12));
     ctx.font = `800 ${compact ? 12.5 : small ? 14 : 16}px system-ui, sans-serif`;
