@@ -2,21 +2,37 @@
 // the dash cooldown, carried weapons and the wave banner. Drawn on canvas so
 // screenshots show the full game, chrome and all.
 
-import { WEAPONS } from './weapons.js?v=20261231d';
-import { biomeForWave } from './config.js?v=20261231d';
-import { ICON_COLOR, drawIcon, traceCutRect, traceCutDiamond } from './icons.js?v=20261231d';
-import { SCHOOLS } from './builds.js?v=20261231d';
-import { tutorialStepCount, currentTutorialStep, wrapTutorialText } from './tutorial-lazy.js?v=20261231d';
-import { getSettings } from './settings.js?v=20261231d';
-import { computeTouchLayout } from './input.js?v=20261231d';
-import { L } from './i18n.js?v=20261231d';
+import { WEAPONS } from './weapons.js?v=20270101c';
+import { biomeForWave } from './config.js?v=20270101c';
+import { ICON_COLOR, drawIcon, traceCutRect, traceCutDiamond } from './icons.js?v=20270101c';
+import { SCHOOLS } from './builds.js?v=20270101c';
+import { tutorialStepCount, currentTutorialStep, wrapTutorialText } from './tutorial-lazy.js?v=20270101c';
+import { getSettings } from './settings.js?v=20270101c';
+import { computeTouchLayout } from './input.js?v=20270101c';
+import { L } from './i18n.js?v=20270101c';
 import {
   resonanceThreshold, resonanceWindow, RESONANCE_COOLDOWN,
   pollenPetalProgress, POLLEN_INTERVAL,
-} from './resonance.js?v=20261231d';
+} from './resonance.js?v=20270101c';
 
 // Minimum HUD label font size (px) so Chinese labels stay legible even at cap 0.7.
 export const HUD_MIN_LABEL_FONT_PX = 12;
+
+// HUD scrims (<=19% of 720p combined height, halved alpha so backdrop breathes)
+// and dimmed label palette (value < 120 so labels never compete with player/boss cores).
+export const HUD_TOP_SCRIM_H = 84;
+export const HUD_BOTTOM_SCRIM_H = 48;
+export const HUD_LABEL_COLORS = Object.freeze({
+  neutral: '#5d6977', // max 119, lum 103.5 (<120)
+  cool: '#4a6f75',    // max 117, lum 103.6 (<120)
+  accent: '#625877',  // max 119, lum 92.4 (<120)
+});
+// Low HP bar blinks in bright red (~200 lum peak, brighter than full #4ade80 ~184).
+export const HUD_HP_LOW_COLORS = Object.freeze({
+  bright: '#ffbab5',
+  vivid: '#ff5252',
+  border: '#ff6b6b',
+});
 
 // Bar fill gradients are vertical and bars sit at fixed y/h per layout, so
 // cache per ctx by geometry+color instead of allocating ~4 gradients per frame.
@@ -63,14 +79,14 @@ function getHudScrims(ctx, height) {
   if (scrimCache.ctx === ctx && scrimCache.height === height && scrimCache.top && scrimCache.bottom) {
     return scrimCache;
   }
-  const top = ctx.createLinearGradient(0, 0, 0, 124);
-  top.addColorStop(0, 'rgba(5, 3, 15, 0.62)');
-  top.addColorStop(0.55, 'rgba(5, 3, 15, 0.26)');
+  const top = ctx.createLinearGradient(0, 0, 0, HUD_TOP_SCRIM_H);
+  top.addColorStop(0, 'rgba(5, 3, 15, 0.31)');
+  top.addColorStop(0.55, 'rgba(5, 3, 15, 0.13)');
   top.addColorStop(1, 'rgba(5, 3, 15, 0)');
-  const bottom = ctx.createLinearGradient(0, Math.max(0, height - 76), 0, height);
+  const bottom = ctx.createLinearGradient(0, Math.max(0, height - HUD_BOTTOM_SCRIM_H), 0, height);
   bottom.addColorStop(0, 'rgba(5, 3, 15, 0)');
-  bottom.addColorStop(0.55, 'rgba(5, 3, 15, 0.22)');
-  bottom.addColorStop(1, 'rgba(5, 3, 15, 0.44)');
+  bottom.addColorStop(0.55, 'rgba(5, 3, 15, 0.11)');
+  bottom.addColorStop(1, 'rgba(5, 3, 15, 0.22)');
   scrimCache = { ctx, height, top, bottom };
   return scrimCache;
 }
@@ -99,7 +115,7 @@ function barGradient(ctx, y, h, fill) {
 
 // Angled crystal-frame bar: slanted ends, dark glass track, gradient fill
 // with segment ticks, bright leading edge. No plain rectangles.
-function bar(ctx, x, y, w, h, fraction, fill, back = 'rgba(10,6,26,0.72)') {
+function bar(ctx, x, y, w, h, fraction, fill, back = 'rgba(10,6,26,0.72)', borderColor = 'rgba(196,181,253,0.45)') {
   const slant = Math.min(8, h * 0.9);
   const frac = Math.max(0, Math.min(1, fraction));
   const frame = (inset) => {
@@ -113,7 +129,7 @@ function bar(ctx, x, y, w, h, fraction, fill, back = 'rgba(10,6,26,0.72)') {
   frame(0);
   ctx.fillStyle = back;
   ctx.fill();
-  ctx.strokeStyle = 'rgba(196,181,253,0.45)';
+  ctx.strokeStyle = borderColor;
   ctx.lineWidth = 1;
   ctx.stroke();
   if (frac > 0) {
@@ -215,13 +231,12 @@ export function drawHud(ctx, world) {
 
   ctx.save();
 
-  // Top & bottom translucent HUD scrims so large bosses/brutes passing under
-  // the HUD bars never obscure HP/Wave/Score/XP/weapon readouts.
+  // Top & bottom translucent HUD scrims (<=19% height, halved alpha).
   const scrims = getHudScrims(ctx, height);
   ctx.fillStyle = scrims.top;
-  ctx.fillRect(0, 0, width, 124);
+  ctx.fillRect(0, 0, width, HUD_TOP_SCRIM_H);
   ctx.fillStyle = scrims.bottom;
-  ctx.fillRect(0, Math.max(0, height - 76), width, 76);
+  ctx.fillRect(0, Math.max(0, height - HUD_BOTTOM_SCRIM_H), width, HUD_BOTTOM_SCRIM_H);
 
   // Resonance screen pulse: soft cyan edge vignette glow driven by world.resonanceFlash.
   if ((world.resonanceFlash || 0) > 0 && !world.fxOff && world.state === 'playing') {
@@ -241,22 +256,30 @@ export function drawHud(ctx, world) {
   // Top-left: Health bar + Dash cooldown (kept compact within top-left corner).
   const hpW = Math.min(228, Math.max(150, Math.round(width * 0.18)));
   const hpRatio = player.hp / player.maxHp;
-  bar(ctx, pad, 20, hpW, 15, hpRatio, hpRatio > 0.3 ? '#4ade80' : '#fb7185');
+  const lowHp = hpRatio <= 0.3;
+  const lowBlinkBright = world.fxOff || Math.sin((world.time || 0) * Math.PI * 12) >= 0;
+  const hpFill = lowHp
+    ? (lowBlinkBright ? HUD_HP_LOW_COLORS.bright : HUD_HP_LOW_COLORS.vivid)
+    : '#4ade80';
+  bar(ctx, pad, 20, hpW, 15, hpRatio, hpFill, 'rgba(10,6,26,0.72)', lowHp ? HUD_HP_LOW_COLORS.border : 'rgba(196,181,253,0.45)');
   ctx.textAlign = 'left';
   ctx.font = '700 13px system-ui, sans-serif';
-  ctx.fillStyle = ICON_COLOR;
-  ctx.fillText(`HP ${Math.ceil(player.hp)} / ${player.maxHp}`, pad, 51);
+  ctx.fillStyle = HUD_LABEL_COLORS.neutral;
+  ctx.fillText('HP', pad, 51);
+  const hpLabelW = Math.ceil(measureTextCached(ctx, 'HP '));
+  ctx.fillStyle = lowHp ? HUD_HP_LOW_COLORS.bright : '#cbd5e1';
+  ctx.fillText(`${Math.ceil(player.hp)} / ${player.maxHp}`, pad + hpLabelW, 51);
 
   const dashFraction = 1 - Math.max(0, player.dashCooldown) / (1.6 * (player.dashCooldownMul || 1));
   const barX = pad + 50;
   ctx.font = '700 12px system-ui, sans-serif';
-  ctx.fillStyle = '#94a3b8';
+  ctx.fillStyle = HUD_LABEL_COLORS.neutral;
   ctx.fillText('DASH', pad, 72);
   bar(ctx, barX, 63, 76, 8, dashFraction, '#7dd3fc');
   // Overload charge + ready cue + active buff indicator (Q releases)
   const ovActive = (world.overloadActive || 0) > 0;
   const ovReady = (world.overload || 0) >= 100;
-  ctx.fillStyle = ovActive ? '#fde047' : ovReady ? '#ffd166' : '#94a3b8';
+  ctx.fillStyle = ovActive ? '#fde047' : ovReady ? '#ffd166' : HUD_LABEL_COLORS.neutral;
   ctx.fillText(getSettings().language === 'en' ? 'BLOOM' : '绽放', pad, 92);
   bar(ctx, barX, 83, 76, 8, ovActive ? (world.overloadActive / 3) : (world.overload || 0) / 100,
     ovActive ? '#fde047' : ovReady ? '#ffd166' : '#c084fc');
@@ -293,7 +316,7 @@ export function drawHud(ctx, world) {
     const cd = world.resonanceCooldown || 0;
     const resLabel = L(`共鸣 ${kinds.length}/${resNeed}`);
     ctx.font = '700 12px system-ui, sans-serif';
-    ctx.fillStyle = cd > 0 ? 'rgba(148,163,184,0.8)' : '#a5f3fc';
+    ctx.fillStyle = cd > 0 ? HUD_LABEL_COLORS.neutral : HUD_LABEL_COLORS.cool;
     ctx.fillText(resLabel, pad, leftY);
     const iconX0 = pad + Math.max(66, Math.ceil(measureTextCached(ctx, resLabel)) + 12);
     for (let i = 0; i < resNeed; i++) {
@@ -323,24 +346,34 @@ export function drawHud(ctx, world) {
     const circuit = world.pollenCircuit;
     const progress = pollenPetalProgress(world);
     const activePulse = Boolean(circuit) && !world.fxOff;
+    const popFrac = Math.max(0, Math.min(1, (world.pollenCounterPop || 0) / 0.35));
+    const popScale = 1 + 0.6 * popFrac;
     for (let i = 0; i < POLLEN_INTERVAL; i++) {
       const a = -Math.PI / 2 + (i * Math.PI * 2) / POLLEN_INTERVAL;
       const lit = circuit ? Boolean(circuit.nodes?.[i]?.collected) : (i < progress);
-      drawPollenPetal(ctx, petalCx, petalCy, a, 8.2, lit, activePulse);
+      drawPollenPetal(ctx, petalCx, petalCy, a, 8.2 * popScale, lit, activePulse);
     }
     ctx.beginPath();
-    ctx.arc(petalCx, petalCy, 1.9, 0, Math.PI * 2);
+    ctx.arc(petalCx, petalCy, 1.9 * popScale, 0, Math.PI * 2);
     ctx.fillStyle = circuit ? '#fef08a' : (progress > 0 ? '#fde68a' : 'rgba(251,191,36,0.5)');
     ctx.fill();
     if (circuit) {
       const urgent = (circuit.timer || 0) / (circuit.maxTimer || 7) < 0.3;
+      ctx.save();
+      ctx.translate(petalCx + 13, leftY);
+      if (popScale > 1) ctx.scale(popScale, popScale);
       ctx.font = '800 12px system-ui, sans-serif';
       ctx.fillStyle = urgent ? '#fb7185' : '#fde047';
-      ctx.fillText(`${circuit.collectedCount || 0}/3 · ${Math.max(0, circuit.timer || 0).toFixed(1)}s`, petalCx + 13, leftY);
+      ctx.fillText(`${circuit.collectedCount || 0}/3 · ${Math.max(0, circuit.timer || 0).toFixed(1)}s`, 0, 0);
+      ctx.restore();
     } else if (world.graftGuarantee) {
+      ctx.save();
+      ctx.translate(petalCx + 13, leftY);
+      if (popScale > 1) ctx.scale(popScale, popScale);
       ctx.font = '800 12px system-ui, sans-serif';
       ctx.fillStyle = '#fde68a';
-      ctx.fillText(L('✦ 嫁接就绪'), petalCx + 13, leftY);
+      ctx.fillText(L('✦ 嫁接就绪'), 0, 0);
+      ctx.restore();
     }
     leftY += 20;
   }
@@ -350,13 +383,13 @@ export function drawHud(ctx, world) {
     ctx.fillText(L(`${world.combo} 连杀`), pad, leftY + 2);
   }
 
-  // Top-center: Wave header + biome subtitle + centered boss bar.
+  // Top-center: Wave header + dimmed biome subtitle + centered boss bar.
   ctx.textAlign = 'center';
   ctx.font = '800 22px system-ui, sans-serif';
-  ctx.fillStyle = ICON_COLOR;
+  ctx.fillStyle = '#cbd5e1';
   ctx.fillText(world.endless ? `Wave ${world.wave} ∞` : `Wave ${wave}`, width / 2, 34);
   ctx.font = '600 12px system-ui, sans-serif';
-  ctx.fillStyle = biome.petal;
+  ctx.fillStyle = HUD_LABEL_COLORS.accent;
   ctx.fillText(biome.name, width / 2, 52);
 
   if (world.mode === 'challenge' && world.challengeSchool && SCHOOLS[world.challengeSchool]) {
@@ -388,13 +421,13 @@ export function drawHud(ctx, world) {
     bar(ctx, width / 2 - bossW / 2, bossTop + 7, bossW, 10, boss.hp / boss.maxHp, '#e879f9');
   }
 
-  // Top-right: Score + kills/time telemetry.
+  // Top-right: Score + dimmed kills/time telemetry.
   ctx.textAlign = 'right';
   ctx.font = '800 22px system-ui, sans-serif';
   ctx.fillStyle = '#fde68a';
   ctx.fillText(`${world.score}`, width - pad, 32);
   ctx.font = '600 12px system-ui, sans-serif';
-  ctx.fillStyle = '#cbd5e1';
+  ctx.fillStyle = HUD_LABEL_COLORS.neutral;
   ctx.fillText(`${world.kills} kills · ${formatTime(world.runTime)}`, width - pad, 50);
 
   // Top-right utility icon buttons: Pause, Sound, Fullscreen.
@@ -448,12 +481,15 @@ export function drawHud(ctx, world) {
     });
   }
 
-  // Bottom: Full-width slim XP bar + level indicator on the left.
+  // Bottom: Full-width slim XP bar + dimmed Lv label with readable level number.
   bar(ctx, pad, height - 18, width - pad * 2, 8, player.xp / player.xpNext, '#67e8f9', 'rgba(255,255,255,0.10)');
   ctx.textAlign = 'left';
   ctx.font = '700 13px system-ui, sans-serif';
-  ctx.fillStyle = '#a5f3fc';
-  ctx.fillText(`Lv ${player.level}`, pad, height - 27);
+  ctx.fillStyle = HUD_LABEL_COLORS.cool;
+  ctx.fillText('Lv', pad, height - 27);
+  const lvLabelW = Math.ceil(measureTextCached(ctx, 'Lv '));
+  ctx.fillStyle = '#bae6fd';
+  ctx.fillText(`${player.level}`, pad + lvLabelW, height - 27);
 
   // Bottom-right: Carried weapon diamond slots (vector icon + level digit).
   const weapons = [...player.weapons].reverse();
@@ -466,6 +502,15 @@ export function drawHud(ctx, world) {
     const layout = computeTouchLayout(getSettings());
     slotRight = Math.min(slotRight, layout.rightStick.x - layout.rightStick.r - 36);
   }
+  const formWeapon = player.weapons.find((w) => WEAPONS[w.id]?.formOnly === player.form) || player.weapons[0];
+  if (formWeapon && WEAPONS[formWeapon.id]) {
+    const fSpec = WEAPONS[formWeapon.id];
+    ctx.textAlign = 'right';
+    ctx.font = '700 12px system-ui, sans-serif';
+    ctx.fillStyle = fSpec.color;
+    ctx.fillText(`${L(fSpec.name)} Lv.${formWeapon.level}`, slotRight + 22, slotY - 30);
+  }
+
   weapons.forEach((weapon, i) => {
     const spec = WEAPONS[weapon.id];
     const color = spec ? spec.color : ICON_COLOR;
@@ -540,7 +585,8 @@ export function drawHud(ctx, world) {
 
   // First-run sequential tutorial hint bar (non-blocking, with Skip button).
   if (world.state === 'playing' && world.tutorial && world.tutorial.active) {
-    const step = currentTutorialStep(world.tutorial);
+    const playerForm = world.player?.form || 'pulse';
+    const step = currentTutorialStep(world.tutorial, playerForm);
     if (step) {
       const lang = getSettings().language === 'en' ? 'en' : 'zh';
       const hintText = step[lang] || step.zh;
@@ -562,7 +608,7 @@ export function drawHud(ctx, world) {
       const pillX = (width - pillW) / 2;
       const badge = `${world.tutorial.stepIndex + 1}/${tutorialStepCount()}`;
       const gap = Math.max(10, fontPx * 0.7);
-      const layoutKey = `${lang}|${world.tutorial.stepIndex}|${Math.round(fontPx * 10)}|${Math.round(pillW)}`;
+      const layoutKey = `${lang}|${playerForm}|${world.tutorial.stepIndex}|${Math.round(fontPx * 10)}|${Math.round(pillW)}`;
       let tutLayout = tutorialLayoutByCtx?.get(ctx);
       if (!tutLayout || tutLayout.key !== layoutKey) {
         ctx.font = `800 ${auxFontPx}px system-ui, sans-serif`;

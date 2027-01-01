@@ -3,11 +3,11 @@
 // with multi-phase state machines, entrance telegraphs, output windows, and
 // global cooldown gating so high-danger attacks never stack unfairly.
 
-import { rng } from './random.js?v=20261231d';
-import { sound } from './sound-lazy.js?v=20261231d';
-import { biomeIndexForWave, BOSS_BY_BIOME, BOSS_BY_WAVE, MASS_TIER } from './config.js?v=20261231d';
-import { damagePlayer } from './player.js?v=20261231d';
-import { addResonanceKind } from './resonance.js?v=20261231d';
+import { rng } from './random.js?v=20270101c';
+import { sound } from './sound-lazy.js?v=20270101c';
+import { biomeIndexForWave, BOSS_BY_BIOME, BOSS_BY_WAVE, MASS_TIER } from './config.js?v=20270101c';
+import { damagePlayer } from './player.js?v=20270101c';
+import { addResonanceKind } from './resonance.js?v=20270101c';
 
 export const BOSS_SPECS = {
   'void-eye': {
@@ -44,6 +44,11 @@ export const ENEMY_KINDS = {
 };
 
 export const ELITE_MODS = ['swift', 'armored', 'vampiric', 'explosive', 'shielded', 'giant'];
+
+// P0 ranged-enemy telegraph windup: spitter, prism, and rooter enter a 0.45s
+// pre-fire state at half movement speed before launching projectiles.
+export const ENEMY_WINDUP_DURATION = 0.45;
+export const ENEMY_WINDUP_SPEED_MUL = 0.5;
 
 export function spawnEnemy(world, kind, x, y, hpScale = 1, elite = null) {
   const base = ENEMY_KINDS[kind];
@@ -155,6 +160,23 @@ export function bossHpForWave(bossKind, wave) {
 // ~35-45s window rather than old 9x -> ~50k).
 export const PRACTICE_BOSS_HP_MUL = { 3: 1.5, 5: 2.2, 8: 1.5, 10: 2.25 };
 
+export function bossPhaseHpFraction(bossKind, phase) {
+  const maxPhases = BOSS_SPECS[bossKind]?.maxPhases ?? (bossKind === 'final-bloom' ? 3 : 2);
+  const clamped = Math.max(1, Math.min(maxPhases, Math.floor(Number(phase) || 1)));
+  if (clamped <= 1) return 1;
+  if (bossKind === 'final-bloom') return clamped >= 3 ? 0.32 : 0.65;
+  return 0.49;
+}
+
+export function applyBossPhaseJump(world, phase) {
+  const boss = world?.boss;
+  if (!boss || !(boss.maxHp > 0)) return null;
+  const frac = bossPhaseHpFraction(boss.bossKind, phase);
+  boss.hp = Math.max(1, Math.round(boss.maxHp * frac));
+  if (frac <= 0.75) boss.resonanceToken75 = true;
+  return boss;
+}
+
 export function spawnBoss(world, forcedKind = null) {
   const biomeIdx = biomeIndexForWave(Math.max(1, world.wave || 1));
   const bossKind = forcedKind && BOSS_SPECS[forcedKind]
@@ -228,6 +250,7 @@ export function spawnBoss(world, forcedKind = null) {
   }
   world.enemies.push(boss);
   world.boss = boss;
+  if (world.debugBossPhase > 1) applyBossPhaseJump(world, world.debugBossPhase);
   sound.bossRoar();
   return boss;
 }
@@ -316,31 +339,45 @@ export function updateEnemies(world, dt) {
       steer(enemy, player.x + Math.cos(orbit) * 130, player.y + Math.sin(orbit) * 130, dt, slowMul);
     } else if (enemy.kind === 'spitter') {
       const distance = distToPlayer;
-      if (distance > 300) steer(enemy, player.x, player.y, dt, slowMul);
-      else if (distance < 210) steer(enemy, enemy.x * 2 - player.x, enemy.y * 2 - player.y, dt, 0.7 * slowMul);
+      const moveMul = slowMul * ((enemy._windup || 0) > 0 ? ENEMY_WINDUP_SPEED_MUL : 1);
+      if (distance > 300) steer(enemy, player.x, player.y, dt, moveMul);
+      else if (distance < 210) steer(enemy, enemy.x * 2 - player.x, enemy.y * 2 - player.y, dt, 0.7 * moveMul);
       else { enemy.vx *= 0.9; enemy.vy *= 0.9; }
-      enemy.fireTimer -= dt;
-      if (enemy.fireTimer <= 0 && distance < 430) {
-        enemy.fireTimer = rng.range(1.7, 2.6);
-        const angle = Math.atan2(player.y - enemy.y, player.x - enemy.x);
-        world.enemyBullets.push({
-          x: enemy.x, y: enemy.y,
-          vx: Math.cos(angle) * 215, vy: Math.sin(angle) * 215,
-          radius: 6, damage: 9, life: 3.4, source: '毒囊兽 毒弹', owner: enemy,
-        });
+      if ((enemy._windup || 0) > 0) {
+        enemy._windup -= dt;
+        const maxW = enemy._windupMax || ENEMY_WINDUP_DURATION;
+        enemy._windupProgress = Math.max(0, Math.min(1, 1 - enemy._windup / maxW));
+        if (enemy._windup <= 0) {
+          enemy._windup = 0;
+          enemy._windupProgress = 0;
+          enemy.fireTimer = rng.range(1.7, 2.6);
+          const angle = Math.atan2(player.y - enemy.y, player.x - enemy.x);
+          world.enemyBullets.push({
+            x: enemy.x, y: enemy.y,
+            vx: Math.cos(angle) * 215, vy: Math.sin(angle) * 215,
+            radius: 6, damage: 9, life: 3.4, source: '毒囊兽 毒弹', owner: enemy,
+          });
+        }
+      } else {
+        enemy.fireTimer -= dt;
+        if (enemy.fireTimer <= 0 && distance < 430) {
+          enemy._windup = ENEMY_WINDUP_DURATION;
+          enemy._windupMax = ENEMY_WINDUP_DURATION;
+          enemy._windupProgress = 0;
+        }
       }
     } else if (enemy.kind === 'brute') {
       steer(enemy, player.x, player.y, dt, slowMul);
     } else if (enemy.kind === 'rooter') {
       const distance = distToPlayer;
+      const moveMul = slowMul * ((enemy._windup || 0) > 0 ? ENEMY_WINDUP_SPEED_MUL : 1);
       if (distance > 270) {
         enemy._rooted = false;
-        steer(enemy, player.x, player.y, dt, slowMul);
+        steer(enemy, player.x, player.y, dt, moveMul);
       } else {
         // Anchors in place and spawns path-blocking root snares + thorn volleys.
         enemy._rooted = true;
         enemy.vx *= 0.75; enemy.vy *= 0.75;
-        enemy.fireTimer -= dt;
         enemy._rootTimer = (enemy._rootTimer ?? 1.4) - dt;
         if (enemy._rootTimer <= 0) {
           enemy._rootTimer = 3.6;
@@ -364,7 +401,14 @@ export function updateEnemies(world, dt) {
             });
           }
         }
-        if (enemy.fireTimer <= 0) {
+      }
+      if ((enemy._windup || 0) > 0) {
+        enemy._windup -= dt;
+        const maxW = enemy._windupMax || ENEMY_WINDUP_DURATION;
+        enemy._windupProgress = Math.max(0, Math.min(1, 1 - enemy._windup / maxW));
+        if (enemy._windup <= 0) {
+          enemy._windup = 0;
+          enemy._windupProgress = 0;
           enemy.fireTimer = 2.8;
           for (let i = -1; i <= 1; i++) {
             const angle = Math.atan2(player.y - enemy.y, player.x - enemy.x) + i * 0.22;
@@ -374,10 +418,18 @@ export function updateEnemies(world, dt) {
             });
           }
         }
+      } else if (distance <= 270) {
+        enemy.fireTimer -= dt;
+        if (enemy.fireTimer <= 0) {
+          enemy._windup = ENEMY_WINDUP_DURATION;
+          enemy._windupMax = ENEMY_WINDUP_DURATION;
+          enemy._windupProgress = 0;
+        }
       }
     } else if (enemy.kind === 'prism') {
       const orbit = enemy.wobble * 0.4;
-      steer(enemy, player.x + Math.cos(orbit) * 240, player.y + Math.sin(orbit) * 240, dt, slowMul);
+      const moveMul = slowMul * ((enemy._windup || 0) > 0 ? ENEMY_WINDUP_SPEED_MUL : 1);
+      steer(enemy, player.x + Math.cos(orbit) * 240, player.y + Math.sin(orbit) * 240, dt, moveMul);
       // Slowly tracks player with its reflective crystal facet (player can flank or use laser).
       const targetFace = Math.atan2(player.y - enemy.y, player.x - enemy.x);
       if (enemy._faceAngle === undefined) enemy._faceAngle = targetFace;
@@ -386,16 +438,29 @@ export function updateEnemies(world, dt) {
         const step = Math.sign(diff) * Math.min(Math.abs(diff), 1.4 * dt);
         enemy._faceAngle += step;
       }
-      enemy.fireTimer -= dt;
-      if (enemy.fireTimer <= 0) {
-        enemy.fireTimer = 3.2;
-        const angle = Math.atan2(player.y - enemy.y, player.x - enemy.x);
-        for (let i = 0; i < 5; i++) {
-          const a = angle + (i - 2) * 0.16;
-          world.enemyBullets.push({
-            x: enemy.x, y: enemy.y, vx: Math.cos(a) * 240, vy: Math.sin(a) * 240,
-            radius: 5, damage: 8, life: 3, source: '棱镜体 折射弹', owner: enemy,
-          });
+      if ((enemy._windup || 0) > 0) {
+        enemy._windup -= dt;
+        const maxW = enemy._windupMax || ENEMY_WINDUP_DURATION;
+        enemy._windupProgress = Math.max(0, Math.min(1, 1 - enemy._windup / maxW));
+        if (enemy._windup <= 0) {
+          enemy._windup = 0;
+          enemy._windupProgress = 0;
+          enemy.fireTimer = 3.2;
+          const angle = Math.atan2(player.y - enemy.y, player.x - enemy.x);
+          for (let i = 0; i < 5; i++) {
+            const a = angle + (i - 2) * 0.16;
+            world.enemyBullets.push({
+              x: enemy.x, y: enemy.y, vx: Math.cos(a) * 240, vy: Math.sin(a) * 240,
+              radius: 5, damage: 8, life: 3, source: '棱镜体 折射弹', owner: enemy,
+            });
+          }
+        }
+      } else {
+        enemy.fireTimer -= dt;
+        if (enemy.fireTimer <= 0) {
+          enemy._windup = ENEMY_WINDUP_DURATION;
+          enemy._windupMax = ENEMY_WINDUP_DURATION;
+          enemy._windupProgress = 0;
         }
       }
     } else if (enemy.kind === 'siphon') {

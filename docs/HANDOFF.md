@@ -33,3 +33,9 @@ pollen/20261231b(Neon chief, ported onto cold-start a): 花粉回路 every 3rd r
 ui-controls/20261231c(Neon staging主Claude审查合入,移植两次避冷启动/花粉轮): HUD backing下限1.0->1.15(cap0.7/0.85 HUD 1472x828,cap0.7像素+32%仍比旧1.6省48%),HUD最小标签字号12px(HUD_MIN_LABEL_FONT_PX,左栏/模式副题/武器徽章/教程钳制,布局避让);瞄准辅助A/B埋点aimStats{on/off shots/hits}脉冲开火时打标+命中每敌一次,window.__voidbloomAimStats+fps overlay,startRun重置,无玩法改动。公告槽位/Boss条/设置清单/LB帮助/后坐四向测试此前已有核实不重做。63测试过。真机未验。
 
 boss-phase/20261231d(Neon staging主Claude审查合入,sequential after cold-start a/pollen b/ui c): 四Boss阶段记忆形态,三拍1.15s(-0.15 recoil/1.12 overshoot/1.0 settle),void-eye50%眼睑剥离>=12px,magma50%六甲铰开>=16px核心面积>=12%,abyss50%口外翻+3囊轨道间隙>=20px,final66%外瓣脱离反轨/33%内瓣内折核心>=15%;核心明度带+35%非additive对比>=2:1,fxOff灰底可读(数值测试锁定,动态目检待五小陈)。65测试过。真机未验。
+
+verify-gap/20270101b(Neon staging主Claude审查合入): perf.js帧时记录器常开(window.__voidbloomFrameStats/__voidbloom.frameStats,worst/p99 1%low/first3s,开局重置,?fps=1 overlay两行);?bossphase=2|3+__voidbloom.jumpBossPhase(n)阶段跳转(final P2 65%/P3 32%,余49%,无头验W10 final phase3 hp5569/17404);设置灰底背景+关闭特效(?grey=1/?fx=off同效,灰底跳backdrop/ambient/foreground/vignette);花粉拾取飞向玩家弧线+计数pop+专属pollen音。69测试过。真机未验。
+
+art-baseline/20270101b(Neon chief,主Claude审查): Boss常开核心明度带+暗领+边缘压暗+四Boss/水母剪影突出部;敌人核心提亮体压暗剪影切分;地图violet压暗azure降饱和危险白描边;FX受击闪0.5共鸣金环敌弹红白核;HUD标签压暗scrim19%低血亮红闪升级图标暗底;菜单层级结算12.5px图鉴暗底标题花瓣;spitter/prism/rooter0.45s前摇半速;击杀级联60/100ms XP延迟150ms hitstop30/40ms。81测试过。真机未验。
+
+form-pulse-cap/20270101c: prism/ring形态脉冲锁Lv2(weaponMaxLevelFor/PULSE_OFF_FORM_MAX_LEVEL=2,giveWeapon硬顶,升级池Lv2后不再出脉冲卡,防Lv3多重射击收敛成脉冲主C);形态武器升级权重3.6>=脉冲3.2且带协同标签(synergyTagFor weapon分支,脉冲形态自身亦带),副武器脉冲无标签。82测试过。真机/五小陈复审未验。

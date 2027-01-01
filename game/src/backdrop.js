@@ -17,8 +17,8 @@
 // All static layers are pre-rendered into offscreen canvases keyed by
 // dimensions + biome + quality tier so per-frame cost stays minimal.
 
-import { Random } from './random.js?v=20261231d';
-import { backgroundImage } from './painted.js?v=20261231d';
+import { Random } from './random.js?v=20270101c';
+import { backgroundImage } from './painted.js?v=20270101c';
 
 const QUALITY_LEVELS = ['low', 'medium', 'high'];
 let currentQuality = 'high';
@@ -121,6 +121,94 @@ function createOffscreenCanvas(width, height) {
 // Color & Palette Derivation (adapts to any biome with { sky, glow, petal })
 // ---------------------------------------------------------------------------
 
+// Per-biome backdrop grading so player/boss cores win value contrast and
+// azure never over-saturates the arena. Crimson and garden pass unchanged.
+export const BACKDROP_BIOME_GRADE = Object.freeze({
+  'bg-violet': Object.freeze({ valueMul: 0.70, satMax: 1 }),
+  'bg-azure': Object.freeze({ valueMul: 1, satMax: 0.58 }),
+});
+
+/** Pure RGB grading for a biome backdrop pixel or palette color. */
+export function gradeBackdropRgb(bgKey, r, g, b) {
+  const grade = BACKDROP_BIOME_GRADE[bgKey];
+  if (!grade) return [r, g, b];
+  let rr = r;
+  let gg = g;
+  let bb = b;
+  if (grade.satMax < 1) {
+    const max = Math.max(rr, gg, bb);
+    const min = Math.min(rr, gg, bb);
+    if (max > 0) {
+      const sat = (max - min) / max;
+      if (sat > grade.satMax) {
+        const lum = 0.2126 * rr + 0.7152 * gg + 0.0722 * bb;
+        const denom = (max - min) - grade.satMax * (max - lum);
+        const k = denom > 1e-6 ? Math.max(0, Math.min(1, (grade.satMax * lum) / denom)) : 0;
+        rr = lum + (rr - lum) * k;
+        gg = lum + (gg - lum) * k;
+        bb = lum + (bb - lum) * k;
+      }
+    }
+  }
+  if (grade.valueMul !== 1) {
+    rr *= grade.valueMul;
+    gg *= grade.valueMul;
+    bb *= grade.valueMul;
+  }
+  return [
+    Math.max(0, Math.min(255, Math.round(rr))),
+    Math.max(0, Math.min(255, Math.round(gg))),
+    Math.max(0, Math.min(255, Math.round(bb))),
+  ];
+}
+
+function gradeCanvasBackdrop(ctx, width, height, bgKey) {
+  const grade = BACKDROP_BIOME_GRADE[bgKey];
+  if (!grade) return;
+  if (grade.satMax < 1 && typeof ctx.getImageData === 'function' && typeof ctx.putImageData === 'function') {
+    try {
+      const img = ctx.getImageData(0, 0, width, height);
+      const data = img.data;
+      const satMax = grade.satMax;
+      const valMul = grade.valueMul;
+      for (let i = 0; i < data.length; i += 4) {
+        let rr = data[i];
+        let gg = data[i + 1];
+        let bb = data[i + 2];
+        const max = rr > gg ? (rr > bb ? rr : bb) : (gg > bb ? gg : bb);
+        if (max > 0) {
+          const min = rr < gg ? (rr < bb ? rr : bb) : (gg < bb ? gg : bb);
+          const span = max - min;
+          if (span > satMax * max) {
+            const lum = 0.2126 * rr + 0.7152 * gg + 0.0722 * bb;
+            const denom = span - satMax * (max - lum);
+            const k = denom > 1e-6 ? Math.max(0, Math.min(1, (satMax * lum) / denom)) : 0;
+            rr = lum + (rr - lum) * k;
+            gg = lum + (gg - lum) * k;
+            bb = lum + (bb - lum) * k;
+          }
+        }
+        if (valMul !== 1) {
+          rr *= valMul;
+          gg *= valMul;
+          bb *= valMul;
+        }
+        data[i] = rr < 0 ? 0 : rr > 255 ? 255 : (rr + 0.5) | 0;
+        data[i + 1] = gg < 0 ? 0 : gg > 255 ? 255 : (gg + 0.5) | 0;
+        data[i + 2] = bb < 0 ? 0 : bb > 255 ? 255 : (bb + 0.5) | 0;
+      }
+      ctx.putImageData(img, 0, 0);
+      return;
+    } catch {
+      // Fall through to non-pixel darkening when canvas is tainted or mocked.
+    }
+  }
+  if (grade.valueMul < 1) {
+    ctx.fillStyle = `rgba(0,0,0,${(1 - grade.valueMul).toFixed(3)})`;
+    ctx.fillRect(0, 0, width, height);
+  }
+}
+
 function parseHex(hex, fallback = [18, 10, 36]) {
   if (typeof hex !== 'string') return fallback;
   const clean = hex.trim().replace(/^#/, '');
@@ -202,14 +290,15 @@ function hashString(str) {
 }
 
 function buildPalette(biome) {
-  const sky = parseHex(biome?.sky, [18, 10, 36]);
-  const glow = parseHex(biome?.glow, [139, 92, 246]);
+  const bgKey = biome?.bg || '';
+  const sky = gradeBackdropRgb(bgKey, ...parseHex(biome?.sky, [18, 10, 36]));
+  const glow = gradeBackdropRgb(bgKey, ...parseHex(biome?.glow, [139, 92, 246]));
   const petal = biome?.petal ? parseHex(biome.petal, glow) : mixRgb(glow, [255, 255, 255], 0.45);
 
   const [gh, gs, gl] = rgbToHsl(glow[0], glow[1], glow[2]);
   // Companion hue shifted ~34deg for subtle cosmic depth without clashing.
-  const nebulaB = hslToRgb(gh + 0.095, Math.min(0.75, gs * 0.85), Math.min(0.5, gl * 0.85));
-  const nebulaC = hslToRgb(gh - 0.08, Math.min(0.65, gs * 0.72), Math.min(0.45, gl * 0.72));
+  const nebulaB = gradeBackdropRgb(bgKey, ...hslToRgb(gh + 0.095, Math.min(0.75, gs * 0.85), Math.min(0.5, gl * 0.85)));
+  const nebulaC = gradeBackdropRgb(bgKey, ...hslToRgb(gh - 0.08, Math.min(0.65, gs * 0.72), Math.min(0.45, gl * 0.72)));
 
   const abyss = [
     Math.max(2, Math.round(sky[0] * 0.42)),
@@ -1986,6 +2075,7 @@ function prescaledPainting(painting, biome, width, height, palette, fxOff = fals
       g.restore();
     }
   }
+  gradeCanvasBackdrop(g, c.width, c.height, biome?.bg);
   if (paintingCache.size > 8) paintingCache.clear();
   paintingCache.set(key, c);
   return c;
@@ -2038,6 +2128,11 @@ export function drawBackdrop(ctx, world, biome) {
       ctx.drawImage(painting, dx - 64, dy - 64, width + 128, height + 128);
       ctx.fillStyle = 'rgba(4,2,14,0.30)';
       ctx.fillRect(-32, -32, width + 64, height + 64);
+      const grade = BACKDROP_BIOME_GRADE[biome?.bg];
+      if (grade && grade.valueMul < 1) {
+        ctx.fillStyle = `rgba(0,0,0,${(1 - grade.valueMul).toFixed(3)})`;
+        ctx.fillRect(-32, -32, width + 64, height + 64);
+      }
     }
   } else {
     cached = peekStaticLayer(width, height, biome, quality);

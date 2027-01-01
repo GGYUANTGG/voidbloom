@@ -4,7 +4,7 @@
 // Pure state logic here so world/enemies/hud share one definition and the
 // numbers can be unit/sim checked without a canvas.
 
-import { isBossWave } from './config.js?v=20261231d';
+import { isBossWave } from './config.js?v=20270101c';
 
 // Distinct kinds needed: W1=2, W2-5=3, W6-10=4 (boss waves included —
 // boss tokens at 75% HP / phase change cover scarce adds); endless 4,
@@ -67,6 +67,25 @@ export function pollenPetalProgress(worldOrBlooms) {
     ? worldOrBlooms
     : (worldOrBlooms?.resonanceBlooms || 0);
   return Math.max(0, Math.floor(raw)) % POLLEN_INTERVAL;
+}
+
+/**
+ * Pure arc trajectory from collected pollen node (x0, y0) to the player.
+ * Uses eased progress u^1.6 with an upward sin(pi*u)*70 arc lift.
+ */
+export function pollenFlightPos(flight, player) {
+  const dur = Math.max(1e-6, Number(flight?.dur) || 0.45);
+  const t = Number(flight?.t) || 0;
+  const u = Math.max(0, Math.min(1, t / dur));
+  const ease = Math.pow(u, 1.6);
+  const x0 = Number(flight?.x0) || 0;
+  const y0 = Number(flight?.y0) || 0;
+  const tx = Number.isFinite(player?.x) ? player.x : x0;
+  const ty = Number.isFinite(player?.y) ? player.y : y0;
+  const lift = (u <= 0 || u >= 1) ? 0 : Math.sin(Math.PI * u) * 70;
+  const x = x0 + (tx - x0) * ease;
+  const y = y0 + (ty - y0) * ease - lift;
+  return { x, y, u, done: u >= 1 };
 }
 
 /**

@@ -20,6 +20,8 @@ export const DEFAULT_SETTINGS = {
   musicVolume: 0.7,
   sfxVolume: 0.9,
   language: 'zh',
+  greyBg: false,
+  fxOff: false,
 };
 
 let current = { ...DEFAULT_SETTINGS };
@@ -42,6 +44,8 @@ function clampSettings(s) {
     musicVolume: num(s.musicVolume, 0, 1, 0.7),
     sfxVolume: num(s.sfxVolume, 0, 1, 0.9),
     language: s.language === 'en' ? 'en' : 'zh',
+    greyBg: Boolean(s.greyBg),
+    fxOff: Boolean(s.fxOff),
   };
 }
 

@@ -3,13 +3,14 @@
 // pause, game over and victory. Simulation runs at a fixed 60 Hz step so a
 // run plays the same on every display.
 
-import { VIEW, RUN } from './config.js?v=20261231d';
-import { Input } from './input.js?v=20261231d';
-import { sound } from './sound-lazy.js?v=20261231d';
-import { createWorld, startRun, beginWave, updateWorld, updateAmbient, seedAmbient, updateCamera, clearTransientCombatState, biomeForWave } from './world.js?v=20261231d';
-import { summarizeAimStats } from './weapons.js?v=20261231d';
-import { spawnEnemy } from './enemies.js?v=20261231d';
-import { drawWorld } from './render.js?v=20261231d';
+import { VIEW, RUN } from './config.js?v=20270101c';
+import { Input } from './input.js?v=20270101c';
+import { sound } from './sound-lazy.js?v=20270101c';
+import { createWorld, startRun, beginWave, updateWorld, updateAmbient, seedAmbient, updateCamera, clearTransientCombatState, biomeForWave } from './world.js?v=20270101c';
+import { summarizeAimStats, FORMS } from './weapons.js?v=20270101c';
+import { spawnEnemy, applyBossPhaseJump } from './enemies.js?v=20270101c';
+import { createFrameRecorder } from './perf.js?v=20270101c';
+import { drawWorld } from './render.js?v=20270101c';
 import {
   setQuality, getQuality, isQualityLocked, QualityMonitor, prewarmBackdrop,
   createBackdropPrewarmTasks, scheduleIdlePrewarm, getBackdropBuildStats,
@@ -17,18 +18,18 @@ import {
   hudLogicalCap,
   resolveInitialPerfConfig, createAdaptiveCapState, stepAdaptiveCap,
   loadSettledCap, saveSettledCap,
-} from './backdrop.js?v=20261231d';
-import { prewarmSprites, createSpritePrewarmTasks } from './sprites.js?v=20261231d';
-import { createRiggedPrewarmTasks } from './rigged.js?v=20261231d';
-import { ensureAssetsLoading, ensureAssetsForWave, getAssetsGate } from './painted.js?v=20261231d';
-import { drawHud } from './hud.js?v=20261231d';
-import { toggleFullscreen, bindFullscreenSync } from './fullscreen.js?v=20261231d';
-import { drawTitle, drawPause, drawLevelUp, drawGameOver, drawVictory, drawSettings, drawCodex } from './screens.js?v=20261231d';
-import { loadSettings, getSettings, updateSettings } from './settings.js?v=20261231d';
+} from './backdrop.js?v=20270101c';
+import { prewarmSprites, createSpritePrewarmTasks } from './sprites.js?v=20270101c';
+import { createRiggedPrewarmTasks } from './rigged.js?v=20270101c';
+import { ensureAssetsLoading, ensureAssetsForWave, getAssetsGate } from './painted.js?v=20270101c';
+import { drawHud } from './hud.js?v=20270101c';
+import { toggleFullscreen, bindFullscreenSync } from './fullscreen.js?v=20270101c';
+import { drawTitle, drawPause, drawLevelUp, drawGameOver, drawVictory, drawSettings, drawCodex } from './screens.js?v=20270101c';
+import { loadSettings, getSettings, updateSettings } from './settings.js?v=20270101c';
 loadSettings();
-import { skipTutorial, updateTutorial } from './tutorial-lazy.js?v=20261231d';
-import { createPreloadGate } from './preload.js?v=20261231d';
-import { rng } from './random.js?v=20261231d';
+import { skipTutorial, updateTutorial } from './tutorial-lazy.js?v=20270101c';
+import { createPreloadGate } from './preload.js?v=20270101c';
+import { rng } from './random.js?v=20270101c';
 
 const canvas = document.getElementById('game');
 const ctx = canvas.getContext('2d');
@@ -53,40 +54,63 @@ const perfInit = resolveInitialPerfConfig({
   settledCap: loadSettledCap(),
 });
 setQuality(perfInit.quality, { lock: perfInit.qualityLocked });
-// ?fps=1: small frame-time overlay (avg FPS, 1% low, avg ms). Absent = no
-// sampling, no drawing, zero impact.
+// ?fps=1: frame-time overlay (avg FPS, 1% low, worst ms, first3s avg FPS, cap).
+// Recorder always runs cheaply in rAF so telemetry is available via __voidbloomFrameStats.
 const fpsEnabled = params.get('fps') === '1';
-const fpsSamples = fpsEnabled ? [] : null;
+const frameRecorder = createFrameRecorder();
+frameRecorder.reset(performance.now());
 function drawFpsOverlay(ctx) {
-  if (!fpsEnabled || fpsSamples.length < 10) return;
-  const sorted = [...fpsSamples].sort((a, b) => a - b);
-  const avgMs = fpsSamples.reduce((s, v) => s + v, 0) / fpsSamples.length;
-  const p99Ms = sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * 0.99))];
+  if (!fpsEnabled) return;
+  const stats = frameRecorder.summary();
+  if (stats.count < 1) return;
   const aim = world.aimStats;
   const showAim = Boolean(aim && (aim.on.shots > 0 || aim.off.shots > 0));
+  const lines = showAim ? 3 : 2;
+  const boxH = lines * 18 + 8;
+  const boxY = VIEW.height - 34 - boxH;
+  const boxW = 356;
   ctx.save();
   ctx.fillStyle = 'rgba(5,2,16,0.72)';
-  ctx.fillRect(10, VIEW.height - (showAim ? 76 : 58), showAim ? 300 : 252, showAim ? 42 : 24);
+  ctx.fillRect(10, boxY, boxW, boxH);
   ctx.font = '700 12px ui-monospace, monospace';
   ctx.fillStyle = '#a5f3fc';
   ctx.textAlign = 'left';
-  ctx.fillText(`${(1000 / avgMs).toFixed(0)} fps · 1% ${(1000 / p99Ms).toFixed(0)} · ${avgMs.toFixed(1)}ms · cap ${RENDER_CAPS[renderCapIdx]}`, 16, VIEW.height - (showAim ? 60 : 42));
+  ctx.fillText(
+    `avg ${stats.avgFps.toFixed(0)} fps · 1% ${stats.onePercentLowFps.toFixed(0)} · worst ${stats.worstMs.toFixed(1)}ms`,
+    16, boxY + 16,
+  );
+  ctx.fillStyle = '#c4b5fd';
+  const f3 = stats.first3s.count > 0 ? stats.first3s.avgFps.toFixed(0) : '--';
+  ctx.fillText(`first3s ${f3} fps · cap ${RENDER_CAPS[renderCapIdx]}`, 16, boxY + 34);
   if (showAim) {
     const fmt = (b) => `${b.hits}/${b.shots}${b.shots ? `(${Math.round((b.hits / b.shots) * 100)}%)` : ''}`;
     ctx.fillStyle = '#fde68a';
-    ctx.fillText(`aim on ${fmt(aim.on)} · off ${fmt(aim.off)}`, 16, VIEW.height - 42);
+    ctx.fillText(`aim on ${fmt(aim.on)} · off ${fmt(aim.off)}`, 16, boxY + 52);
   }
   ctx.restore();
 }
 
 const world = createWorld(VIEW.width, VIEW.height);
-world.fxOff = params.get('fx') === 'off'; // ?fx=off strips particles/petals for art review
+function applyVisualSettings() {
+  const st = getSettings();
+  world.fxOff = params.get('fx') === 'off' || Boolean(st.fxOff);
+  world.greyBg = params.get('grey') === '1' || Boolean(st.greyBg);
+}
+applyVisualSettings();
+const bossPhaseParam = Number(params.get('bossphase'));
+if (bossPhaseParam === 2 || bossPhaseParam === 3) {
+  world.debugBossPhase = bossPhaseParam;
+}
+const formParam = params.get('form');
+if (formParam && FORMS[formParam]) {
+  world.selectedForm = formParam;
+}
 const input = new Input(canvas);
 
 const preloadLoaders = {
   audio: () => sound.load(),
-  upgrades: () => import('./upgrades.js?v=20261231d'),
-  tutorial: () => import('./tutorial.js?v=20261231d').then((mod) => {
+  upgrades: () => import('./upgrades.js?v=20270101c'),
+  tutorial: () => import('./tutorial.js?v=20270101c').then((mod) => {
     if (world.state === 'playing' && world._wantTutorial && !world._tutorialSkipped && !world.tutorial) {
       world.tutorial = mod.createTutorialState(world);
     } else if (world._tutorialSkipped) {
@@ -96,7 +120,7 @@ const preloadLoaders = {
   }),
 };
 if (shotName) {
-  preloadLoaders.shots = () => import('./shots.js?v=20261231d');
+  preloadLoaders.shots = () => import('./shots.js?v=20270101c');
 }
 const preloadGate = createPreloadGate(preloadLoaders);
 
@@ -128,11 +152,19 @@ window.__voidbloom = {
   }),
   getAssetsGate,
   getBackdropBuildStats,
+  frameStats: () => frameRecorder.summary(),
+  resetFrameStats: () => frameRecorder.reset(performance.now()),
+  jumpBossPhase: (n) => applyBossPhaseJump(world, n),
 };
 Object.defineProperty(window, '__voidbloomAimStats', {
   configurable: true,
   enumerable: true,
   get: () => summarizeAimStats(world.aimStats),
+});
+Object.defineProperty(window, '__voidbloomFrameStats', {
+  configurable: true,
+  enumerable: true,
+  get: () => frameRecorder.summary(),
 });
 
 let dpr = 1;
@@ -252,11 +284,15 @@ function announce(text) {
 function handleAction(action) {
   sound.ensure();
   if (action === 'start' || action === 'restart') {
+    frameRecorder.reset(performance.now());
     world.showHelp = false;
     const mode = action === 'restart'
       ? (world.mode || world.selectedMode || 'standard')
       : (world.selectedMode || 'standard');
-    startRun(world, { mode, practiceWave: world.practiceWave || 1 });
+    const form = action === 'restart'
+      ? (world.player?.form || world.selectedForm || 'pulse')
+      : (world.selectedForm || 'pulse');
+    startRun(world, { mode, form, practiceWave: world.practiceWave || 1 });
     ensureAssetsForWave(world.wave);
     if (!capLocked && !shotName) {
       const clampedIdx = Math.max(capState.capIdx, WARMUP_CAP_IDX);
@@ -274,6 +310,9 @@ function handleAction(action) {
       }
     }
     announce(`Run started (${mode}). Wave ${world.wave}.`);
+  } else if (action.startsWith('form-')) {
+    const form = action.slice('form-'.length);
+    if (FORMS[form]) world.selectedForm = form;
   } else if (action.startsWith('mode-')) {
     const mode = action.slice('mode-'.length);
     if (['standard', 'endless', 'challenge', 'practice'].includes(mode)) {
@@ -346,8 +385,10 @@ function handleAction(action) {
       musicVolume: cycle(st.musicVolume, [0, 0.4, 0.7, 1]),
       sfxVolume: cycle(st.sfxVolume, [0, 0.4, 0.7, 1]),
       language: st.language === 'zh' ? 'en' : 'zh',
+      greyBg: !st.greyBg,
+      fxOff: !st.fxOff,
     };
-    if (key in patches) { updateSettings({ [key]: patches[key] }); sound.refreshVolumes?.(); }
+    if (key in patches) { updateSettings({ [key]: patches[key] }); applyVisualSettings(); sound.refreshVolumes?.(); }
   } else if (action === 'pause') {
     if (world.state === 'playing') world.state = 'paused';
   } else if (action === 'resume') {
@@ -405,6 +446,9 @@ function handleKeys() {
   }
   if (input.tapped('KeyM')) handleAction('sound');
   if (world.state === 'title') {
+    if (input.tapped('Digit1')) handleAction('form-pulse');
+    if (input.tapped('Digit2')) handleAction('form-prism');
+    if (input.tapped('Digit3')) handleAction('form-ring');
     if (input.tapped('Enter', 'Space')) handleAction('start');
   } else if (world.state === 'playing') {
     if (input.tapped('KeyP', 'Escape')) world.state = 'paused';
@@ -608,10 +652,7 @@ if (shotName) {
   function frame(now) {
     const frameMs = now - lastTime;
     lastTime = now;
-    if (fpsEnabled && frameMs > 0 && frameMs < 250) {
-      fpsSamples.push(frameMs);
-      if (fpsSamples.length > 180) fpsSamples.shift();
-    }
+    frameRecorder.record(frameMs, now);
     if (!isQualityLocked() && !world.quality) {
       const allowQualityUpgrade = world.state === 'playing' && (world.runTime || 0) >= WARMUP_DURATION_SEC;
       const nextQuality = qualityMonitor.sample(frameMs, { allowUpgrade: allowQualityUpgrade });

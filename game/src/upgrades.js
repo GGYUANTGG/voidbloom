@@ -2,14 +2,17 @@
 // weapon the Warden already carries, a school ability, a fusion, or a capped
 // passive boon. The draft always offers three distinct cards.
 
-import { rng } from './random.js?v=20261231d';
-import { L } from './i18n.js?v=20261231d';
-import { WEAPONS, giveWeapon } from './weapons.js?v=20261231d';
+import { rng } from './random.js?v=20270101c';
+import { L } from './i18n.js?v=20270101c';
+import {
+  WEAPONS, FORMS, resolveFormId, giveWeapon, weaponMaxLevelFor, prismBudDps, ringSeedDamage,
+  RING_SEED_BASE_BLADES, RING_SEED_BASE_RADIUS,
+} from './weapons.js?v=20270101c';
 import {
   ABILITIES, FUSIONS, SCHOOLS,
   applyAbility, applyFusion, availableFusions, fusionHintForAbility, healPlayer,
-} from './builds.js?v=20261231d';
-import { selectGraftCandidate, consumeGraftGuarantee } from './resonance.js?v=20261231d';
+} from './builds.js?v=20270101c';
+import { selectGraftCandidate, consumeGraftGuarantee } from './resonance.js?v=20270101c';
 
 export const PASSIVE_CAPS = {
   speedBonus: 0.85,
@@ -68,6 +71,8 @@ export const PASSIVES = {
 
 const WEAPON_STATS = {
   pulse: (lv) => `伤害 ${11 + lv * 3} · 射速 ${(1 / Math.max(0.06, 0.24 - lv * 0.018)).toFixed(1)}/s · 弹数 ${1 + Math.floor((lv - 1) / 2)}`,
+  prismbud: (lv) => `光束 DPS ${prismBudDps(lv)} · 射程 520`,
+  ringseed: (lv) => `伤害 ${ringSeedDamage(lv)} · 刀刃 ${RING_SEED_BASE_BLADES} 把 · 半径 ${RING_SEED_BASE_RADIUS}`,
   nova: (lv) => `伤害 ${20 + lv * 6} · 导弹 ${1 + Math.floor(lv / 2)} 枚`,
   blades: (lv) => `伤害 ${13 + lv * 4} · 刀刃 ${1 + lv} 把`,
   arc: (lv) => `伤害 ${15 + lv * 5} · 连锁 ${2 + lv} 个目标`,
@@ -87,6 +92,8 @@ const PASSIVE_DETAIL = {
 // Pure-stat abilities get a behavior phrasing here instead of bare percentages.
 const WEAPON_BEHAVIOR = {
   pulse: '朝瞄准方向连射，升级后多重射击并穿透',
+  prismbud: '朝瞄准方向发射穿透激光，移动时伤害降低',
+  ringseed: '3把环刃自动绕身切割，移速+6%，击杀叠护盾',
   nova: '自动追踪敌人的导弹，不用瞄准',
   blades: '晶刃绕身旋转，贴身敌人自动挨切',
   arc: '闪电自动跳向附近敌人，连锁一串',
@@ -129,7 +136,44 @@ export function rarityRank(rarityOrChoice) {
   return RARITY_RANK[String(r).toLowerCase()] ?? 0;
 }
 
-function buildChoicePool(player, challengeSchool = null) {
+export function isFormSynergyAbility(player, school) {
+  if (!school) return false;
+  const formDef = FORMS[resolveFormId(player?.form)];
+  return Boolean(formDef?.synergySchools?.includes(school));
+}
+
+export function synergyTagFor(player, choice) {
+  if (!player || !choice) return '';
+  const formDef = FORMS[resolveFormId(player.form)];
+  if (!formDef) return '';
+  const kind = choice.kind || (choice.school || ABILITIES[choice.id] ? 'ability' : (FUSIONS[choice.id] ? 'fusion' : ''));
+  if (kind === 'weapon') {
+    // The form's own weapon upgrade carries the synergy tag; the off-form
+    // pulse sidearm does not.
+    return choice.id === formDef.weaponId ? L(`协同·${formDef.name}`) : '';
+  }
+  if (kind === 'ability') {
+    const school = choice.school || ABILITIES[choice.id]?.school;
+    if (!school) return '';
+    if (formDef.synergySchools.includes(school)) {
+      return L(`协同·${formDef.name}`);
+    }
+    if ((player.build?.schoolCount?.[school] || 0) >= 1 && SCHOOLS[school]) {
+      return L(`协同·${SCHOOLS[school].name}`);
+    }
+    return '';
+  }
+  if (kind === 'fusion') {
+    const schools = FUSIONS[choice.id]?.schools || [];
+    if (schools.some((s) => formDef.synergySchools.includes(s))) {
+      return L(`协同·${formDef.name}`);
+    }
+    return '';
+  }
+  return '';
+}
+
+export function buildChoicePool(player, challengeSchool = null) {
   const lockedSchool = typeof challengeSchool === 'string'
     ? challengeSchool
     : (challengeSchool && typeof challengeSchool === 'object' ? challengeSchool.challengeSchool : null);
@@ -138,20 +182,30 @@ function buildChoicePool(player, challengeSchool = null) {
     for (const [id, weapon] of Object.entries(WEAPONS)) {
       const owned = player.weapons.find((carried) => carried.id === id);
       if (!owned) {
+        if (weapon.formOnly) continue;
         pool.push({
           kind: 'weapon', id, title: L(weapon.name), behavior: L(WEAPON_BEHAVIOR[id]),
           text: L('新武器'), detail: L(WEAPON_STATS[id](1)),
           color: weapon.color, rarity: 'rare', tag: L('武器'), weight: 1,
         });
-      } else if (owned.level < weapon.maxLevel) {
+      } else if (owned.level < weaponMaxLevelFor(player, id)) {
+        // Effective cap: off-form pulse stops at Lv2, so it leaves the pool
+        // there instead of offering Lv3 multishot to prism/ring.
+        const maxLevel = weaponMaxLevelFor(player, id);
         const nextLevel = owned.level + 1;
-        pool.push({
+        const isFormWeapon = id === FORMS[resolveFormId(player.form)].weaponId;
+        const card = {
           kind: 'weapon', id, title: L(weapon.name), behavior: L(WEAPON_BEHAVIOR[id]),
           text: L(`等级 ${owned.level} → ${nextLevel}`),
           detail: L(`${WEAPON_STATS[id](owned.level)}  →  ${WEAPON_STATS[id](nextLevel)}`),
-          color: weapon.color, rarity: nextLevel >= weapon.maxLevel ? 'epic' : 'common',
-          tag: L('武器'), weight: 1.6,
-        });
+          color: weapon.color, rarity: nextLevel >= maxLevel ? 'epic' : 'common',
+          // Form weapon upgrade out-weights the pulse sidearm upgrade so
+          // the form stays the main carry, not a pulse accessory.
+          tag: L('武器'), weight: isFormWeapon ? 3.6 : (id === 'pulse' ? 3.2 : 1.6),
+        };
+        const synTag = synergyTagFor(player, card);
+        if (synTag) card.synergyTag = synTag;
+        pool.push(card);
       }
     }
   }
@@ -167,7 +221,9 @@ function buildChoicePool(player, challengeSchool = null) {
       if (req && !player.build.abilities.has(req)) continue;
       const owned = player.build.schoolCount[ab.school] || 0;
       const hint = lockedSchool ? '' : fusionHintForAbility(player.build, id);
-      pool.push({
+      const baseWeight = (lockedSchool ? 2.4 : 1) + owned * 1.1 + (hint ? 1.2 : 0);
+      const weight = isFormSynergyAbility(player, ab.school) ? baseWeight * 1.5 : baseWeight;
+      const card = {
         kind: 'ability', id, school: ab.school, title: L(ab.name),
         behavior: L(ABILITY_BEHAVIOR[id] || ab.text),
         text: L(`代价：${ab.cost}`),
@@ -176,19 +232,25 @@ function buildChoicePool(player, challengeSchool = null) {
         color: SCHOOLS[ab.school].color,
         rarity: owned >= 2 ? 'epic' : owned >= 1 ? 'rare' : 'common',
         tag: L(SCHOOLS[ab.school].name),
-        // Targeting: deepen the schools already invested in, and surface
-        // fusion-completing pieces, instead of a flat pool.
-        weight: (lockedSchool ? 2.4 : 1) + owned * 1.1 + (hint ? 1.2 : 0),
-      });
+        // Targeting: deepen the schools already invested in, surface
+        // fusion-completing pieces, and boost form-synergy schools x1.5.
+        weight,
+      };
+      const synTag = synergyTagFor(player, card);
+      if (synTag) card.synergyTag = synTag;
+      pool.push(card);
     }
     if (!lockedSchool) {
       for (const id of availableFusions(player.build)) {
         const f = FUSIONS[id];
-        pool.push({
+        const card = {
           kind: 'fusion', id, title: L(`融合·${f.name}`), behavior: L(f.text), text: L(f.text),
           color: '#ffd166', rarity: 'legendary',
           tag: f.schools.map((s) => L(SCHOOLS[s].name)).join(' + '), weight: 3,
-        });
+        };
+        const synTag = synergyTagFor(player, card);
+        if (synTag) card.synergyTag = synTag;
+        pool.push(card);
       }
     }
   }

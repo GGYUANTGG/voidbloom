@@ -27,9 +27,14 @@ export function createTutorialState(world, storage = null) {
   return mod.createTutorialState(world, storage);
 }
 
-export function currentTutorialStep(tutorial) {
+export function currentTutorialStep(tutorial, form = 'pulse') {
   if (!mod?.currentTutorialStep) return null;
-  return mod.currentTutorialStep(tutorial);
+  return mod.currentTutorialStep(tutorial, form);
+}
+
+export function tutorialFireStepForForm(form = 'pulse') {
+  if (!mod?.tutorialFireStepForForm) return null;
+  return mod.tutorialFireStepForForm(form);
 }
 
 export function wrapTutorialText(measure, text, maxWidth, maxLines = 3) {

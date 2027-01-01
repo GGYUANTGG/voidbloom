@@ -3,22 +3,27 @@
 // screenshots in screenshots/ are real renders of the real game — the title,
 // a dense mid-run fight, the level-up draft and the boss — never composites.
 
-import { rng } from './random.js?v=20261231d';
-import { createPlayer } from './player.js?v=20261231d';
-import { giveWeapon } from './weapons.js?v=20261231d';
-import { spawnEnemy, spawnBoss } from './enemies.js?v=20261231d';
-import { seedAmbient, pushBanner } from './world.js?v=20261231d';
-import { rollChoices } from './upgrades.js?v=20261231d';
-import { xpNextForLevel } from './config.js?v=20261231d';
+import { rng } from './random.js?v=20270101c';
+import { createPlayer } from './player.js?v=20270101c';
+import { giveWeapon, FORMS, resolveFormId } from './weapons.js?v=20270101c';
+import { spawnEnemy, spawnBoss } from './enemies.js?v=20270101c';
+import { seedAmbient, pushBanner } from './world.js?v=20270101c';
+import { rollChoices } from './upgrades.js?v=20270101c';
+import { xpNextForLevel } from './config.js?v=20270101c';
 
 function stagePlayer(world, x, y, { hp = 100, level = 1, weapons = [] } = {}) {
   const player = createPlayer(x, y);
+  const form = resolveFormId(world.selectedForm);
+  const formDef = FORMS[form];
+  player.form = form;
+  if (formDef.speedBonus) player.speedBonus += formDef.speedBonus;
   player.hp = hp;
   player.level = level;
   player.xpNext = xpNextForLevel(level);
   player.xp = Math.floor(player.xpNext * 0.4);
   for (const [id, weaponLevel] of weapons) {
-    for (let i = 0; i < weaponLevel; i++) giveWeapon(player, id);
+    const actualId = id === 'pulse' ? formDef.weaponId : id;
+    for (let i = 0; i < weaponLevel; i++) giveWeapon(player, actualId);
   }
   player.aimAngle = -0.5;
   world.player = player;

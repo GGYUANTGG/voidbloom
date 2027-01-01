@@ -2,23 +2,23 @@
 // spawning, kills and their rewards, experience shards, hearts, collisions
 // and the win/lose edges of a run. Rendering and input live elsewhere.
 
-import { RUN, ARENA, STORAGE_KEY, isBossWave, enemyHpScale, biomeForWave, biomeIndexForWave, xpNextForLevel } from './config.js?v=20261231d';
+import { RUN, ARENA, STORAGE_KEY, isBossWave, enemyHpScale, biomeForWave, biomeIndexForWave, xpNextForLevel } from './config.js?v=20270101c';
 import {
   resonanceThreshold, addResonanceKind, updateResonance, resetResonance,
   trySpawnPollenCircuit, updatePollenCircuit,
   POLLEN_AOE_DAMAGE, POLLEN_AOE_RADIUS, POLLEN_AOE_KNOCKBACK, POLLEN_HEAL,
-} from './resonance.js?v=20261231d';
+} from './resonance.js?v=20270101c';
 export { isBossWave, enemyHpScale, biomeForWave, biomeIndexForWave };
-import { ParticleField } from './particles.js?v=20261231d';
-import { createPlayer, updatePlayer, damagePlayer, playerMagnet } from './player.js?v=20261231d';
-import { spawnEnemy, spawnBoss, updateEnemies, damageEnemy } from './enemies.js?v=20261231d';
-import { updateWeapons, updateBullets, giveWeapon, COMBAT_FEEL, createAimStats } from './weapons.js?v=20261231d';
-import { rng } from './random.js?v=20261231d';
-import { sound } from './sound-lazy.js?v=20261231d';
-import { updateBuild, SCHOOLS, FUSIONS, evolutionStage, EVOLUTION_NAMES, healPlayer } from './builds.js?v=20261231d';
-import { recordRun, CODEX_ENEMIES } from './meta.js?v=20261231d';
-import { createTutorialState, updateTutorial } from './tutorial-lazy.js?v=20261231d';
-import { L } from './i18n.js?v=20261231d';
+import { ParticleField } from './particles.js?v=20270101c';
+import { createPlayer, updatePlayer, damagePlayer, playerMagnet } from './player.js?v=20270101c';
+import { spawnEnemy, spawnBoss, updateEnemies, damageEnemy } from './enemies.js?v=20270101c';
+import { updateWeapons, updateBullets, giveWeapon, COMBAT_FEEL, createAimStats, FORMS, resolveFormId } from './weapons.js?v=20270101c';
+import { rng } from './random.js?v=20270101c';
+import { sound } from './sound-lazy.js?v=20270101c';
+import { updateBuild, SCHOOLS, FUSIONS, evolutionStage, EVOLUTION_NAMES, healPlayer, applyRingKillShield } from './builds.js?v=20270101c';
+import { recordRun, CODEX_ENEMIES } from './meta.js?v=20270101c';
+import { createTutorialState, updateTutorial } from './tutorial-lazy.js?v=20270101c';
+import { L } from './i18n.js?v=20270101c';
 
 const ENEMY_NAMES = Object.fromEntries(CODEX_ENEMIES.map(([id, name]) => [id, name]));
 const BOSS_NAMES = {
@@ -60,12 +60,28 @@ export function formatBuildSummary(player) {
   return parts.join(' | ');
 }
 
+// Pure FX & kill-feedback timing constants (exported for unit tests).
+export const RESONANCE_GOLD_RING = Object.freeze({
+  size: 28,
+  endSize: 400, // +120px wider than the 280px cyan ring
+  life: 0.55,
+  width: 4.5,
+  color: '#fbbf24',
+});
+
+export const KILL_FEEDBACK = Object.freeze({
+  partCascadeDelay: 0.060, // 60ms cascade across non-boss death shell parts
+  corePartDelay: 0.100,    // core part detaches +100ms late after shell cascade
+  xpSpawnDelay: 0.150,     // XP shards pop out 150ms after non-boss death
+});
+
 export function createWorld(width, height) {
   return {
     width, height,
     arenaW: ARENA.width, arenaH: ARENA.height, camX: 0, camY: 0,
     state: 'title',
     selectedMode: 'standard',
+    selectedForm: 'pulse',
     mode: 'standard',
     endless: false,
     challengeSchool: null,
@@ -78,6 +94,7 @@ export function createWorld(width, height) {
     bullets: [],
     enemyBullets: [],
     shards: [],
+    pendingShards: [],
     pickups: [],
     zaps: [],
     floaters: [],
@@ -115,6 +132,7 @@ export function createWorld(width, height) {
     resonanceTimer: 0, resonanceCooldown: 0, resonanceClearKinds: [], resonanceClearTimer: 0, resonanceOneAwayShown: false,
     resonanceFlash: 0, resonanceFlashMax: 0.75,
     pollenCircuit: null, pollenCircuitsSpawned: 0, pollenCircuitsCompleted: 0, graftGuarantee: false,
+    pollenFlights: [], pollenCounterPop: 0,
     stats: { damageDealt: 0, damageTaken: 0, shotsFired: 0, killsByKind: {}, deathCause: null, levelUps: 0 },
     aimStats: createAimStats(),
     runRecorded: false,
@@ -180,6 +198,9 @@ export function createWorld(width, height) {
       }
       if (this.player.build?.abilities.has('siphon')) {
         healPlayer(this.player, 1);
+      }
+      if (this.player.form === 'ring') {
+        applyRingKillShield(this.player);
       }
       // Body disassembly: painted parts fly apart, spin and dissolve
       if (enemy.isBoss) {
@@ -272,19 +293,37 @@ export function createWorld(width, height) {
         if (this.deaths.length > 48) this.deaths.splice(0, this.deaths.length - 48);
         const partCount = enemy.kind === 'brute' ? 9 : 6;
         // Uniform part size + zero initial rotation: sectors tile the intact
-        // body exactly at t=0, so death starts seamless.
+        // body at t=0; outer parts cascade over 60ms from hitAngle, while the
+        // core lingers +100ms late on top before breaking free.
         const partSize = enemy.radius * 2.0;
+        const strikeAngle = Number.isFinite(hitAngle) ? hitAngle : 0;
+        this.deaths.push({
+          kind: enemy.kind,
+          boss: false,
+          role: 'core',
+          x: enemy.x, y: enemy.y,
+          vx: Math.cos(strikeAngle) * rng.range(24, 58),
+          vy: Math.sin(strikeAngle) * rng.range(24, 58),
+          angle: 0, spin: rng.range(-1.8, 1.8), size: partSize,
+          coreRatio: 0.42,
+          sector: 0, sectors: 1,
+          delay: KILL_FEEDBACK.partCascadeDelay + KILL_FEEDBACK.corePartDelay,
+          life: rng.range(0.58, 0.85),
+          maxLife: 0.85,
+        });
         for (let i = 0; i < partCount; i++) {
           const a = ((i + 0.5) / partCount) * Math.PI * 2;
+          const align = 0.5 * (1 - Math.cos(a - strikeAngle));
           const speed = rng.range(40, 190);
           this.deaths.push({
             kind: enemy.kind,
             boss: false,
+            role: 'shell',
             x: enemy.x, y: enemy.y,
             vx: Math.cos(a) * speed, vy: Math.sin(a) * speed,
             angle: 0, spin: rng.range(-2.6, 2.6), size: partSize,
             sector: i, sectors: partCount,
-            delay: 0,
+            delay: align * KILL_FEEDBACK.partCascadeDelay,
             life: rng.range(0.55, 0.95),
             maxLife: 0.95,
           });
@@ -327,12 +366,19 @@ export function createWorld(width, height) {
         const value = Math.min(remaining, rng.int(1, 3));
         remaining -= value;
         const angle = rng.angle();
-        this.shards.push({
+        const shard = {
           x: enemy.x, y: enemy.y,
           vx: Math.cos(angle) * rng.range(30, 120),
           vy: Math.sin(angle) * rng.range(30, 120),
           value, big: value >= 3, age: 0,
-        });
+        };
+        if (enemy.isBoss) {
+          this.shards.push(shard);
+        } else {
+          this.pendingShards = this.pendingShards || [];
+          shard.delay = KILL_FEEDBACK.xpSpawnDelay;
+          this.pendingShards.push(shard);
+        }
       }
       if (enemy.kind === 'brute') {
         const splitScale = enemyHpScale(this.wave);
@@ -422,6 +468,16 @@ export function createWorld(width, height) {
         this.particles.spawn({
           x: this.player.x, y: this.player.y, life: 0.45, size: 24, endSize: 280,
           width: 3.5, kind: 'ring', color: '#a5f3fc', additive: true,
+        });
+        this.particles.spawn({
+          x: this.player.x, y: this.player.y,
+          life: RESONANCE_GOLD_RING.life,
+          size: RESONANCE_GOLD_RING.size,
+          endSize: RESONANCE_GOLD_RING.endSize,
+          width: RESONANCE_GOLD_RING.width,
+          kind: 'ring',
+          color: RESONANCE_GOLD_RING.color,
+          additive: true,
         });
       }
       const circuit = trySpawnPollenCircuit(this);
@@ -620,12 +676,15 @@ export function clearTransientCombatState(world) {
   world.fireTrails = [];
   world.spawnWarnings = [];
   world.deaths = [];
+  world.pendingShards = [];
   world.hurtArcs = [];
   world.hurtTimer = 0;
   world.banner = null;
   world.banners = [];
   world.resonanceFlash = 0;
   world.pollenCircuit = null;
+  world.pollenFlights = [];
+  world.pollenCounterPop = 0;
   world.aimAssistTarget = null;
   world.muzzleFlash = null;
   world.petalCharge = 0;
@@ -664,10 +723,21 @@ export function startRun(world, options = {}) {
   const requestedWave = options.practiceWave ?? world.practiceWave ?? 1;
   const startWave = mode === 'practice' && [1, 3, 5, 8, 10].includes(requestedWave) ? requestedWave : 1;
 
+  const form = resolveFormId(options.form || world.selectedForm || 'pulse');
+  const formDef = FORMS[form];
+  const formWeaponId = formDef.weaponId;
   world.player = createPlayer(world.arenaW / 2, world.arenaH / 2);
+  world.player.form = form;
+  if (formDef.speedBonus) world.player.speedBonus += formDef.speedBonus;
+  if (form === 'ring') world.player.build.shield = 10;
   world.camX = Math.max(0, Math.min(world.arenaW - world.width, world.player.x - world.width / 2));
   world.camY = Math.max(0, Math.min(world.arenaH - world.height, world.player.y - world.height / 2));
+  // Form weapon rides alongside the pulse blaster; pulse form starts at
+  // pulse Lv2 instead of a second weapon (sim: replacement-only prism/ring
+  // cleared 0-10% vs pulse 45-70%, a fake choice).
   giveWeapon(world.player, 'pulse');
+  if (form === 'pulse') giveWeapon(world.player, 'pulse');
+  else giveWeapon(world.player, formWeaponId);
   world.enemies = [];
   world.shards = [];
   world.pickups = [];
@@ -703,14 +773,14 @@ export function startRun(world, options = {}) {
       world.player.level = 4;
       world.player.xpNext = xpNextForLevel(4);
       world.player.maxHp = 110; world.player.hp = 110;
-      giveWeapon(world.player, 'pulse');
+      giveWeapon(world.player, formWeaponId);
       world.pendingLevels = 1;
     } else if (startWave === 8) {
       world.player.level = 9;
       world.player.xpNext = xpNextForLevel(9);
       world.player.maxHp = 135; world.player.hp = 135;
       world.player.damageBonus = 0.22;
-      giveWeapon(world.player, 'pulse'); giveWeapon(world.player, 'pulse');
+      giveWeapon(world.player, formWeaponId); giveWeapon(world.player, formWeaponId);
       giveWeapon(world.player, 'nova'); giveWeapon(world.player, 'blades');
       world.pendingLevels = 2;
     } else if (startWave === 5) {
@@ -719,8 +789,8 @@ export function startRun(world, options = {}) {
       world.player.maxHp = 120;
       world.player.hp = 120;
       world.player.damageBonus = 0.15;
-      giveWeapon(world.player, 'pulse');
-      giveWeapon(world.player, 'pulse');
+      giveWeapon(world.player, formWeaponId);
+      giveWeapon(world.player, formWeaponId);
       giveWeapon(world.player, 'blades');
       world.pendingLevels = 2;
     } else if (startWave === 10) {
@@ -730,9 +800,9 @@ export function startRun(world, options = {}) {
       world.player.hp = 150;
       world.player.damageBonus = 0.30;
       world.player.critChance = 0.15;
-      giveWeapon(world.player, 'pulse');
-      giveWeapon(world.player, 'pulse');
-      giveWeapon(world.player, 'pulse');
+      giveWeapon(world.player, formWeaponId);
+      giveWeapon(world.player, formWeaponId);
+      giveWeapon(world.player, formWeaponId);
       giveWeapon(world.player, 'nova');
       giveWeapon(world.player, 'nova');
       giveWeapon(world.player, 'blades');
@@ -969,6 +1039,21 @@ export function updateWorld(world, input, dt) {
     }
   }
 
+  if (world.pendingShards && world.pendingShards.length > 0) {
+    const waveClear = world.spawnQueue.length === 0 && world.enemies.length === 0
+      && (!world.spawnWarnings || world.spawnWarnings.length === 0);
+    for (let i = world.pendingShards.length - 1; i >= 0; i--) {
+      const shard = world.pendingShards[i];
+      shard.delay -= realDt;
+      if (shard.delay <= 0) {
+        world.pendingShards.splice(i, 1);
+        delete shard.delay;
+        if (waveClear) shard.homingToPlayer = true;
+        world.shards.push(shard);
+      }
+    }
+  }
+
   const magnet = playerMagnet(player);
   for (let i = world.shards.length - 1; i >= 0; i--) {
     const shard = world.shards[i];
@@ -1050,7 +1135,30 @@ export function updateWorld(world, input, dt) {
     if (world.comboTimer <= 0) world.combo = 0; // resonance window is decoupled
   }
   updateResonance(world, dt);
+  if (world.pollenCounterPop > 0) {
+    world.pollenCounterPop = Math.max(0, world.pollenCounterPop - realDt);
+  }
+  if (world.pollenFlights?.length) {
+    for (let i = world.pollenFlights.length - 1; i >= 0; i--) {
+      const fl = world.pollenFlights[i];
+      fl.t = (fl.t || 0) + dt;
+      if (fl.t >= (fl.dur || 0.45)) {
+        world.pollenFlights.splice(i, 1);
+        world.pollenCounterPop = 0.35;
+      }
+    }
+  }
   const pollenRes = updatePollenCircuit(world, dt);
+  if (pollenRes.collected.length > 0) {
+    const collectedCount = pollenRes.circuit?.collectedCount || 1;
+    world.pollenFlights = world.pollenFlights || [];
+    for (const node of pollenRes.collected) {
+      world.pollenFlights.push({
+        x0: node.x, y0: node.y, t: 0, dur: 0.45, count: collectedCount,
+      });
+    }
+    sound.pollen?.(collectedCount);
+  }
   if (pollenRes.completed) {
     world.applyPollenCircuitReward(pollenRes.circuit);
   } else if (pollenRes.collected.length > 0) {
@@ -1063,7 +1171,6 @@ export function updateWorld(world, input, dt) {
         });
       }
     }
-    sound.pickup();
   }
   if (world.overloadActive > 0) world.overloadActive = Math.max(0, world.overloadActive - dt);
   if (world.hurtTimer > 0) world.hurtTimer = Math.max(0, world.hurtTimer - dt);

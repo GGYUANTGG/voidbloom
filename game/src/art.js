@@ -7,14 +7,14 @@
 // violet-magenta-organic with one accent hue per kind. Backgrounds stay
 // darker and less saturated than anything that can hurt you.
 
-import { sprite, spriteWhite } from './painted.js?v=20261231d';
+import { sprite, spriteWhite } from './painted.js?v=20270101c';
 import {
   drawRiggedPlayer, drawRiggedDrifter, drawRiggedDarter, drawRiggedSpitter,
   drawRiggedWeaver, drawRiggedBrute, drawRiggedBoss,
   drawRiggedRooter, drawRiggedPrism, drawRiggedSiphon, drawRiggedSplitter,
   drawRiggedShieldbearer, drawRiggedHealer, drawRiggedSniper,
-} from './rigged.js?v=20261231d';
-import { getSettings } from './settings.js?v=20261231d';
+} from './rigged.js?v=20270101c';
+import { getSettings } from './settings.js?v=20270101c';
 
 let cachedFrameTime = -1;
 let cachedFrameDt = 1 / 60;
@@ -112,6 +112,20 @@ function facingOf(entity, fallback = 0) {
 }
 
 
+// Pure visual contrast & FX constants (exported for unit tests).
+export const SPRITE_HIT_FLASH_ALPHA = 0.5;
+export const DANGER_TELEGRAPH_OUTLINE = Object.freeze({ color: '#ffffff', width: 2 });
+export const ENEMY_BULLET_STYLE = Object.freeze({
+  bodyColor: '#ff1f1f',
+  coreColor: '#ffffff',
+  rimColor: '#2a0404',
+  hueDeg: 0,
+});
+export const PLAYER_BULLET_HUES = Object.freeze({
+  pulse: 43,
+  nova: 270,
+});
+
 // Painted sprite rendering: soft ground shadow, breathing pulse, hit flash
 // from the pre-rendered white silhouette. Returns false when the image has
 // not loaded yet so callers fall back to procedural art.
@@ -126,7 +140,7 @@ function drawSprite(ctx, name, size, rotation, flash = 0, alpha = 1) {
   if (flash > 0) {
     const white = spriteWhite(name);
     if (white) {
-      ctx.globalAlpha = alpha * Math.min(0.85, flash * 1.4) * getSettings().flash;
+      ctx.globalAlpha = alpha * Math.min(SPRITE_HIT_FLASH_ALPHA, flash * 1.4) * getSettings().flash;
       ctx.drawImage(white, -w / 2, -size / 2, w, size);
     }
   }
@@ -166,7 +180,7 @@ function glowSprite(key, stops) {
   for (const [o, col] of stops) grad.addColorStop(o, col);
   g.fillStyle = grad;
   g.fillRect(0, 0, 64, 64);
-  if (key === 'orb') {
+  if (key === 'orb' || key === 'enemyOrbRed') {
     // Bake the old per-bullet circular clip into the sprite: blitted at
     // (-0.2r,-0.2r) with radius 1.25r, the clip circle (centre 0, radius r)
     // maps to sprite centre (37.12,37.12) radius 25.6. Same pixels, no clip.
@@ -855,13 +869,22 @@ export function drawEnemyBody(ctx, world, enemy) {
   const dt = frameDt(world);
   if (enemy.kind === 'drifter' && drawRiggedDrifter(ctx, world, enemy, dt, { flash: enemy.flash })) return;
   if (enemy.kind === 'darter' && enemy._darterPhase === 'charge' && enemy._darterAim !== undefined) {
+    const ex = enemy.x + Math.cos(enemy._darterAim) * 300;
+    const ey = enemy.y + Math.sin(enemy._darterAim) * 300;
     ctx.save();
-    ctx.strokeStyle = 'rgba(255, 90, 110, 0.65)';
-    ctx.lineWidth = 2.5;
     ctx.setLineDash([9, 7]);
+    // 2px crisp white outline so charge telegraph reads cleanly over crimson biome.
+    ctx.strokeStyle = DANGER_TELEGRAPH_OUTLINE.color;
+    ctx.lineWidth = 2.5 + DANGER_TELEGRAPH_OUTLINE.width * 2;
     ctx.beginPath();
     ctx.moveTo(enemy.x, enemy.y);
-    ctx.lineTo(enemy.x + Math.cos(enemy._darterAim) * 300, enemy.y + Math.sin(enemy._darterAim) * 300);
+    ctx.lineTo(ex, ey);
+    ctx.stroke();
+    ctx.strokeStyle = 'rgba(255, 58, 72, 0.92)';
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    ctx.moveTo(enemy.x, enemy.y);
+    ctx.lineTo(ex, ey);
     ctx.stroke();
     ctx.restore();
   }
@@ -1050,7 +1073,8 @@ export function drawBolt(ctx, bullet, friendly, time = 0) {
     return;
   }
 
-  // Enemy bullet: distinct magenta ringed orb with pulsing danger outline.
+  // Enemy bullet: fixed pure red orb (hue 0deg, >=40deg from player gold/cyan/violet)
+  // with crisp white core and dark separation rim.
   const phase = bullet.phase !== undefined ? bullet.phase : (bullet.x * 0.07 + bullet.y * 0.05);
   const pulse = 0.5 + 0.5 * Math.sin(time * 14 + phase);
   const dangerR = r * (1.42 + pulse * 0.24);
@@ -1063,7 +1087,7 @@ export function drawBolt(ctx, bullet, friendly, time = 0) {
   const ca = Math.cos(angle), sa = Math.sin(angle);
   const tailLen = r * 2.1;
   const sideW = r * 0.65;
-  ctx.fillStyle = 'rgba(236,72,153,0.28)';
+  ctx.fillStyle = 'rgba(220,38,38,0.34)';
   ctx.beginPath();
   ctx.moveTo(-sa * sideW, ca * sideW);
   ctx.lineTo(-ca * tailLen, -sa * tailLen);
@@ -1071,18 +1095,18 @@ export function drawBolt(ctx, bullet, friendly, time = 0) {
   ctx.closePath();
   ctx.fill();
 
-  // Outer magenta danger aura
-  blitGlow(ctx, 'aura', [[0.35, 'rgba(255,46,147,0.55)'], [1, 'rgba(255,46,147,0)']], 0, 0, dangerR * 1.38, 0.7 + pulse * 0.3);
+  // Outer pure red danger aura
+  blitGlow(ctx, 'enemyAuraRed', [[0.35, 'rgba(255,31,31,0.58)'], [1, 'rgba(255,31,31,0)']], 0, 0, dangerR * 1.38, 0.72 + pulse * 0.28);
 
-  // Pulsing danger outline ring + 4 rotating threat ticks
-  ctx.strokeStyle = `rgba(255,64,160,${(0.68 + pulse * 0.3).toFixed(3)})`;
-  ctx.lineWidth = 1.6 + pulse * 0.7;
+  // Pulsing red danger outline ring + 4 rotating white-red threat ticks
+  ctx.strokeStyle = `rgba(255,48,48,${(0.75 + pulse * 0.25).toFixed(3)})`;
+  ctx.lineWidth = 1.7 + pulse * 0.7;
   ctx.beginPath();
   ctx.arc(0, 0, dangerR, 0, TAU);
   ctx.stroke();
 
   const tickRot = time * 3.8 + phase;
-  ctx.strokeStyle = `rgba(255,180,220,${(0.62 + pulse * 0.32).toFixed(3)})`;
+  ctx.strokeStyle = `rgba(255,228,228,${(0.7 + pulse * 0.28).toFixed(3)})`;
   ctx.lineWidth = 1.4;
   // One path, four subpaths, one stroke, zero inner save/rotate/restore.
   ctx.beginPath();
@@ -1094,26 +1118,26 @@ export function drawBolt(ctx, bullet, friendly, time = 0) {
   }
   ctx.stroke();
 
-  // High-contrast dark separation rim so orb pops over bright combat FX
-  ctx.fillStyle = 'rgba(14,2,22,0.92)';
+  // High-contrast dark separation rim so red orb pops over bright combat FX
+  ctx.fillStyle = ENEMY_BULLET_STYLE.rimColor;
   ctx.beginPath();
-  ctx.arc(0, 0, r * 1.15, 0, TAU);
+  ctx.arc(0, 0, r * 1.16, 0, TAU);
   ctx.fill();
 
-  // Saturated magenta orb body (circular mask baked into sprite, no clip)
-  blitGlow(ctx, 'orb', [[0, '#fff0f8'], [0.38, '#f43f97'], [0.78, '#c026d3'], [1, '#701a75']], -r * 0.2, -r * 0.2, r * 1.25);
+  // Fixed pure red orb body (circular mask baked into sprite, no clip)
+  blitGlow(ctx, 'enemyOrbRed', [[0, '#ff8a8a'], [0.36, ENEMY_BULLET_STYLE.bodyColor], [0.76, '#dc2626'], [1, '#7f1d1d']], -r * 0.2, -r * 0.2, r * 1.25);
 
-  // Crisp inner bright ring
-  ctx.strokeStyle = '#fbcfe8';
-  ctx.lineWidth = 1.25;
+  // Crisp inner white-pink ring
+  ctx.strokeStyle = '#fee2e2';
+  ctx.lineWidth = 1.2;
   ctx.beginPath();
-  ctx.arc(0, 0, r * 0.72, 0, TAU);
+  ctx.arc(0, 0, r * 0.78, 0, TAU);
   ctx.stroke();
 
-  // Pulsing hot center pinpoint
-  ctx.fillStyle = '#ffffff';
+  // Prominent fixed white core for immediate threat readability
+  ctx.fillStyle = ENEMY_BULLET_STYLE.coreColor;
   ctx.beginPath();
-  ctx.arc(0, 0, r * (0.3 + pulse * 0.1), 0, TAU);
+  ctx.arc(0, 0, r * (0.44 + pulse * 0.08), 0, TAU);
   ctx.fill();
 
   ctx.restore();
@@ -1627,56 +1651,71 @@ export function drawDeathParts(ctx, world) {
       continue;
     }
     const kind = d.kind;
-    const isCrystal = kind === 'darter' || kind === 'brute';
-    const isBlob = kind === 'drifter';
-    const isSac = kind === 'spitter';
-    const isWing = kind === 'weaver';
+    const isCore = d.role === 'core';
+    const isCrystal = kind === 'darter' || kind === 'brute' || kind === 'prism';
+    const isBlob = kind === 'drifter' || kind === 'splitter';
+    const isSac = kind === 'spitter' || kind === 'siphon';
+    const isWing = kind === 'weaver' || kind === 'healer';
 
-    const drag = isSac ? 5.8 : isBlob ? 4.4 : isWing ? 3.2 : 3.8;
+    const drag = isCore ? 4.8 : isSac ? 5.8 : isBlob ? 4.4 : isWing ? 3.2 : 3.8;
     const damp = Math.exp(-drag * dt);
-    const moveDt = d.delay > 0 ? 0 : dt;
+    const holding = d.delay > 0;
+    const moveDt = holding ? 0 : dt;
     d.x += d.vx * moveDt;
     d.y += d.vy * moveDt;
-    d.vx *= damp;
-    d.vy *= damp;
-    if (isWing) {
-      d.x += Math.sin(t * 9 + d.sector * 1.7) * 28 * dt;
-      d.y += Math.cos(t * 7 + d.sector * 1.3) * 18 * dt;
+    if (!holding) {
+      d.vx *= damp;
+      d.vy *= damp;
+      if (isWing && !isCore) {
+        d.x += Math.sin(t * 9 + d.sector * 1.7) * 28 * dt;
+        d.y += Math.cos(t * 7 + d.sector * 1.3) * 18 * dt;
+      }
+      d.angle += d.spin * (isCrystal ? 1.45 : isBlob ? 0.45 : 1.0) * dt;
     }
-    d.angle += d.spin * (isCrystal ? 1.45 : isBlob ? 0.45 : 1.0) * moveDt;
 
     const img = sprite(kind);
     if (!img) continue;
     const frac = Math.max(0, d.life / (d.maxLife || 0.95));
+    const jitterX = holding ? Math.sin(t * 48 + (d.sector || 0) * 1.9) * (isCore ? 1.8 : 1.1) : 0;
+    const jitterY = holding ? Math.cos(t * 54 + (d.sector || 0) * 2.3) * (isCore ? 1.8 : 1.1) : 0;
     ctx.save();
-    ctx.translate(d.x, d.y);
-    ctx.globalAlpha = Math.min(1, frac * (isBlob ? 1.25 : 1.6));
+    ctx.translate(d.x + jitterX, d.y + jitterY);
+    ctx.globalAlpha = holding ? 1 : Math.min(1, frac * (isBlob ? 1.25 : 1.6));
     ctx.rotate(d.angle);
-    if (isWing) {
-      const tumble = 0.35 + 0.65 * Math.abs(Math.cos(t * 11 + d.sector * 2.1));
-      ctx.scale(1, tumble);
-    } else if (isBlob) {
-      const swell = 1 + (1 - frac) * 0.28;
-      ctx.scale(swell, 1 / Math.sqrt(swell));
-    } else if (isSac) {
-      const pop = 0.72 + frac * 0.38;
-      ctx.scale(pop, pop);
+    if (!holding) {
+      if (isCore) {
+        const shrink = 0.68 + frac * 0.36;
+        ctx.scale(shrink, shrink);
+      } else if (isWing) {
+        const tumble = 0.35 + 0.65 * Math.abs(Math.cos(t * 11 + d.sector * 2.1));
+        ctx.scale(1, tumble);
+      } else if (isBlob) {
+        const swell = 1 + (1 - frac) * 0.28;
+        ctx.scale(swell, 1 / Math.sqrt(swell));
+      } else if (isSac) {
+        const pop = 0.72 + frac * 0.38;
+        ctx.scale(pop, pop);
+      }
     }
     const half = d.size;
-    const overlap = (TAU / d.sectors) * (d.boss ? 0.22 : 0.12);
-    const a0 = (d.sector / d.sectors) * TAU - overlap;
-    const a1 = ((d.sector + 1) / d.sectors) * TAU + overlap;
     ctx.beginPath();
-    if (isCrystal) {
-      // Sharp angular shard clip for crystal enemies
-      const midA = (a0 + a1) * 0.5;
-      ctx.moveTo(0, 0);
-      ctx.lineTo(Math.cos(a0) * half * 0.92, Math.sin(a0) * half * 0.92);
-      ctx.lineTo(Math.cos(midA) * half * 1.08, Math.sin(midA) * half * 1.08);
-      ctx.lineTo(Math.cos(a1) * half * 0.92, Math.sin(a1) * half * 0.92);
+    if (isCore) {
+      ctx.arc(0, 0, half * (d.coreRatio || 0.42), 0, TAU);
     } else {
-      ctx.arc(0, 0, half, a0, a1);
-      ctx.lineTo(0, 0);
+      const overlap = (TAU / d.sectors) * 0.12;
+      const a0 = (d.sector / d.sectors) * TAU - overlap;
+      const a1 = ((d.sector + 1) / d.sectors) * TAU + overlap;
+      if (isCrystal) {
+        // Sharp angular shard clip for crystal enemies
+        const midA = (a0 + a1) * 0.5;
+        ctx.moveTo(0, 0);
+        ctx.lineTo(Math.cos(a0) * half * 0.92, Math.sin(a0) * half * 0.92);
+        ctx.lineTo(Math.cos(midA) * half * 1.08, Math.sin(midA) * half * 1.08);
+        ctx.lineTo(Math.cos(a1) * half * 0.92, Math.sin(a1) * half * 0.92);
+      } else {
+        ctx.arc(0, 0, half, a0, a1);
+        ctx.lineTo(0, 0);
+      }
     }
     ctx.closePath();
     ctx.clip();
@@ -1685,7 +1724,11 @@ export function drawDeathParts(ctx, world) {
     const dw = half * 2 * s;
     const dh = (half * 2) / s;
     ctx.drawImage(img, -dw * 0.5, -dh * 0.5, dw, dh);
-    if (isCrystal && frac > 0.35) {
+    if (isCore && frac > 0.25) {
+      ctx.strokeStyle = 'rgba(255,255,255,0.75)';
+      ctx.lineWidth = 1.6;
+      ctx.stroke();
+    } else if (isCrystal && frac > 0.35) {
       ctx.strokeStyle = kind === 'brute' ? 'rgba(254,215,170,0.65)' : 'rgba(255,228,230,0.75)';
       ctx.lineWidth = 1.4;
       ctx.stroke();
@@ -1891,9 +1934,7 @@ export function drawHazards(ctx, world) {
       ctx.arc(0, 0, h.r, 0, TAU);
       ctx.fill();
 
-      // Jagged perimeter ring
-      ctx.strokeStyle = isActive ? '#fb923c' : '#fcd34d';
-      ctx.lineWidth = isActive ? 3.2 : 2;
+      // Jagged perimeter ring with crisp 2px white outline (reads over crimson biome)
       if (!isActive) ctx.setLineDash([9, 7]);
       ctx.beginPath();
       const segs = 16;
@@ -1906,6 +1947,11 @@ export function drawHazards(ctx, world) {
         else ctx.lineTo(px, py);
       }
       ctx.closePath();
+      ctx.strokeStyle = DANGER_TELEGRAPH_OUTLINE.color;
+      ctx.lineWidth = (isActive ? 3.2 : 2) + DANGER_TELEGRAPH_OUTLINE.width * 2;
+      ctx.stroke();
+      ctx.strokeStyle = isActive ? '#fb923c' : '#fcd34d';
+      ctx.lineWidth = isActive ? 3.2 : 2;
       ctx.stroke();
       ctx.setLineDash([]);
 
@@ -1942,12 +1988,15 @@ export function drawHazards(ctx, world) {
       ctx.arc(0, 0, h.r, 0, TAU);
       ctx.fill();
 
-      ctx.strokeStyle = '#fb7185';
-      ctx.lineWidth = isActive ? 2.4 : 1.8;
       ctx.setLineDash([10, 8]);
       ctx.lineDashOffset = t * 32;
       ctx.beginPath();
       ctx.arc(0, 0, h.r, 0, TAU);
+      ctx.strokeStyle = DANGER_TELEGRAPH_OUTLINE.color;
+      ctx.lineWidth = (isActive ? 2.4 : 1.8) + DANGER_TELEGRAPH_OUTLINE.width * 2;
+      ctx.stroke();
+      ctx.strokeStyle = '#fb7185';
+      ctx.lineWidth = isActive ? 2.4 : 1.8;
       ctx.stroke();
       ctx.setLineDash([]);
 
@@ -1987,13 +2036,16 @@ export function drawHazards(ctx, world) {
       ctx.save();
       ctx.rotate(t * (isActive ? 1.8 : 0.7));
       ctx.fillStyle = isActive ? 'rgba(190, 24, 93, 0.28)' : 'rgba(190, 24, 93, 0.12)';
-      ctx.strokeStyle = isActive ? '#fda4af' : '#f472b6';
-      ctx.lineWidth = 2.6;
       ctx.beginPath();
       ctx.moveTo(0, -h.r); ctx.lineTo(h.r * 0.78, 0);
       ctx.lineTo(0, h.r); ctx.lineTo(-h.r * 0.78, 0);
       ctx.closePath();
       ctx.fill();
+      ctx.strokeStyle = DANGER_TELEGRAPH_OUTLINE.color;
+      ctx.lineWidth = 2.6 + DANGER_TELEGRAPH_OUTLINE.width * 2;
+      ctx.stroke();
+      ctx.strokeStyle = isActive ? '#fda4af' : '#f472b6';
+      ctx.lineWidth = 2.6;
       ctx.stroke();
       ctx.restore();
 
@@ -2010,11 +2062,14 @@ export function drawHazards(ctx, world) {
       ctx.beginPath();
       ctx.arc(0, 0, h.r, 0, TAU);
       ctx.fill();
-      ctx.strokeStyle = isActive ? '#a3e635' : 'rgba(190, 242, 100, 0.75)';
-      ctx.lineWidth = isActive ? 2.6 : 1.8;
       if (!isActive) ctx.setLineDash([8, 6]);
       ctx.beginPath();
       ctx.arc(0, 0, h.r, 0, TAU);
+      ctx.strokeStyle = DANGER_TELEGRAPH_OUTLINE.color;
+      ctx.lineWidth = (isActive ? 2.6 : 1.8) + DANGER_TELEGRAPH_OUTLINE.width * 2;
+      ctx.stroke();
+      ctx.strokeStyle = isActive ? '#a3e635' : 'rgba(190, 242, 100, 0.85)';
+      ctx.lineWidth = isActive ? 2.6 : 1.8;
       ctx.stroke();
       ctx.setLineDash([]);
       if (isActive) {
@@ -2097,9 +2152,12 @@ export function drawBossTelegraphs(ctx, world) {
     ctx.lineTo(boss.x - px * half, boss.y - py * half);
     ctx.closePath();
     ctx.fill();
+    ctx.setLineDash([14, 10]);
+    ctx.strokeStyle = DANGER_TELEGRAPH_OUTLINE.color;
+    ctx.lineWidth = 2.6 + DANGER_TELEGRAPH_OUTLINE.width * 2;
+    ctx.stroke();
     ctx.strokeStyle = 'rgba(254, 215, 170, 0.95)';
     ctx.lineWidth = 2.6;
-    ctx.setLineDash([14, 10]);
     ctx.stroke();
     ctx.setLineDash([]);
     ctx.strokeStyle = '#ffffff';
@@ -2122,12 +2180,17 @@ export function drawBossTelegraphs(ctx, world) {
     const len = 640;
     const ex = boss.x + Math.cos(a) * len;
     const ey = boss.y + Math.sin(a) * len;
-    ctx.strokeStyle = d.locked ? '#ffffff' : 'rgba(244, 114, 182, 0.85)';
-    ctx.lineWidth = d.locked ? 4 : 2.2;
     if (!d.locked) ctx.setLineDash([12, 8]);
     ctx.beginPath();
     ctx.moveTo(boss.x, boss.y);
     ctx.lineTo(ex, ey);
+    if (!d.locked) {
+      ctx.strokeStyle = DANGER_TELEGRAPH_OUTLINE.color;
+      ctx.lineWidth = 2.2 + DANGER_TELEGRAPH_OUTLINE.width * 2;
+      ctx.stroke();
+    }
+    ctx.strokeStyle = d.locked ? '#ffffff' : 'rgba(244, 114, 182, 0.92)';
+    ctx.lineWidth = d.locked ? 4 : 2.2;
     ctx.stroke();
     ctx.setLineDash([]);
     // Fan boundary hint lines
@@ -2153,9 +2216,12 @@ export function drawBossTelegraphs(ctx, world) {
     ctx.arc(boss.x, boss.y, d.radius, minA, maxA);
     ctx.closePath();
     ctx.fill();
+    ctx.setLineDash([10, 8]);
+    ctx.strokeStyle = DANGER_TELEGRAPH_OUTLINE.color;
+    ctx.lineWidth = 2.4 + DANGER_TELEGRAPH_OUTLINE.width * 2;
+    ctx.stroke();
     ctx.strokeStyle = '#f5d0fe';
     ctx.lineWidth = 2.4;
-    ctx.setLineDash([10, 8]);
     ctx.stroke();
     ctx.setLineDash([]);
 
@@ -2188,18 +2254,26 @@ export function drawBossTelegraphs(ctx, world) {
     drawWeakReticle(ctx, boss.x, boss.y, boss.radius + 14, t, boss.action === 'overheat' ? '#fcd34d' : '#67e8f9');
   }
 
-  // 3. Magma Beast: lava lob trajectories.
+  // 3. Magma Beast: lava lob trajectories (with 2px white outline over crimson).
   if (boss.action === 'lava-lob' && d && d.spots) {
-    ctx.strokeStyle = 'rgba(253, 224, 71, 0.75)';
-    ctx.lineWidth = 2;
     ctx.setLineDash([8, 6]);
     for (const s of d.spots) {
       ctx.beginPath();
       ctx.moveTo(boss.x, boss.y);
       ctx.lineTo(s.x, s.y);
+      ctx.strokeStyle = DANGER_TELEGRAPH_OUTLINE.color;
+      ctx.lineWidth = 2 + DANGER_TELEGRAPH_OUTLINE.width * 2;
+      ctx.stroke();
+      ctx.strokeStyle = 'rgba(253, 224, 71, 0.92)';
+      ctx.lineWidth = 2;
       ctx.stroke();
       ctx.beginPath();
       ctx.arc(s.x, s.y, 18, 0, TAU);
+      ctx.strokeStyle = DANGER_TELEGRAPH_OUTLINE.color;
+      ctx.lineWidth = 2 + DANGER_TELEGRAPH_OUTLINE.width * 2;
+      ctx.stroke();
+      ctx.strokeStyle = 'rgba(253, 224, 71, 0.92)';
+      ctx.lineWidth = 2;
       ctx.stroke();
     }
     ctx.setLineDash([]);
@@ -2236,12 +2310,15 @@ export function drawBossTelegraphs(ctx, world) {
     const isActive = boss.action === 'tentacle-ring';
     const startDanger = d.gapAngle + d.gapHalf;
     const endDanger = d.gapAngle + TAU - d.gapHalf;
-    // Danger arc (thick solid wall with teeth when active, dashed when warning)
-    ctx.strokeStyle = isActive ? '#fb7185' : 'rgba(251, 113, 133, 0.85)';
-    ctx.lineWidth = isActive ? 10 : 4;
+    // Danger arc (thick solid wall with teeth when active, dashed when warning, 2px white outline)
     if (!isActive) ctx.setLineDash([12, 8]);
     ctx.beginPath();
     ctx.arc(d.cx, d.cy, d.r, startDanger, endDanger);
+    ctx.strokeStyle = DANGER_TELEGRAPH_OUTLINE.color;
+    ctx.lineWidth = (isActive ? 10 : 4) + DANGER_TELEGRAPH_OUTLINE.width * 2;
+    ctx.stroke();
+    ctx.strokeStyle = isActive ? '#fb7185' : 'rgba(251, 113, 133, 0.92)';
+    ctx.lineWidth = isActive ? 10 : 4;
     ctx.stroke();
     ctx.setLineDash([]);
 
@@ -2269,26 +2346,32 @@ export function drawBossTelegraphs(ctx, world) {
 
   // 5. Final Bloom: rotating petal vectors, gravity pull arrows, rift cast targets.
   if ((boss.action === 'petal-warn' || boss.action === 'petal-barrage') && d) {
-    ctx.strokeStyle = boss.action === 'petal-barrage' ? 'rgba(253, 164, 175, 0.9)' : '#fda4af';
-    ctx.lineWidth = 2.2;
     const armLen = boss.action === 'petal-warn' ? 140 : 105;
     for (let i = 0; i < d.arms; i++) {
       const a = d.spinAngle + (i / d.arms) * TAU;
       ctx.beginPath();
       ctx.moveTo(boss.x + Math.cos(a) * boss.radius, boss.y + Math.sin(a) * boss.radius);
       ctx.lineTo(boss.x + Math.cos(a) * (boss.radius + armLen), boss.y + Math.sin(a) * (boss.radius + armLen));
+      ctx.strokeStyle = DANGER_TELEGRAPH_OUTLINE.color;
+      ctx.lineWidth = 2.2 + DANGER_TELEGRAPH_OUTLINE.width * 2;
+      ctx.stroke();
+      ctx.strokeStyle = boss.action === 'petal-barrage' ? 'rgba(253, 164, 175, 0.95)' : '#fda4af';
+      ctx.lineWidth = 2.2;
       ctx.stroke();
       drawChevron(ctx, boss.x + Math.cos(a) * (boss.radius + armLen * 0.72),
         boss.y + Math.sin(a) * (boss.radius + armLen * 0.72), a, 9, 2.4);
     }
   } else if ((boss.action === 'gravity-warn' || boss.action === 'gravity-pull') && d) {
     const isActive = boss.action === 'gravity-pull';
-    ctx.strokeStyle = isActive ? '#fb7185' : 'rgba(253, 164, 175, 0.85)';
-    ctx.lineWidth = isActive ? 3 : 2.2;
     ctx.setLineDash([12, 8]);
     ctx.lineDashOffset = t * 48;
     ctx.beginPath();
     ctx.arc(boss.x, boss.y, d.radius, 0, TAU);
+    ctx.strokeStyle = DANGER_TELEGRAPH_OUTLINE.color;
+    ctx.lineWidth = (isActive ? 3 : 2.2) + DANGER_TELEGRAPH_OUTLINE.width * 2;
+    ctx.stroke();
+    ctx.strokeStyle = isActive ? '#fb7185' : 'rgba(253, 164, 175, 0.92)';
+    ctx.lineWidth = isActive ? 3 : 2.2;
     ctx.stroke();
     ctx.setLineDash([]);
 
@@ -2304,18 +2387,26 @@ export function drawBossTelegraphs(ctx, world) {
       }
     }
   } else if (boss.action === 'rift-cast' && d && d.spots) {
-    ctx.strokeStyle = '#f472b6';
-    ctx.lineWidth = 2.2;
     ctx.setLineDash([8, 6]);
     for (const s of d.spots) {
       ctx.beginPath();
       ctx.moveTo(boss.x, boss.y);
       ctx.lineTo(s.x, s.y);
+      ctx.strokeStyle = DANGER_TELEGRAPH_OUTLINE.color;
+      ctx.lineWidth = 2.2 + DANGER_TELEGRAPH_OUTLINE.width * 2;
+      ctx.stroke();
+      ctx.strokeStyle = '#f472b6';
+      ctx.lineWidth = 2.2;
       ctx.stroke();
       ctx.beginPath();
       ctx.moveTo(s.x, s.y - 24); ctx.lineTo(s.x + 18, s.y);
       ctx.lineTo(s.x, s.y + 24); ctx.lineTo(s.x - 18, s.y);
       ctx.closePath();
+      ctx.strokeStyle = DANGER_TELEGRAPH_OUTLINE.color;
+      ctx.lineWidth = 2.2 + DANGER_TELEGRAPH_OUTLINE.width * 2;
+      ctx.stroke();
+      ctx.strokeStyle = '#f472b6';
+      ctx.lineWidth = 2.2;
       ctx.stroke();
     }
     ctx.setLineDash([]);

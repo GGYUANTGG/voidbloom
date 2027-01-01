@@ -2,9 +2,28 @@
 // Persists a seen flag in localStorage once finished or skipped so returning
 // players are never nagged.
 
-import { registerTutorial } from './tutorial-lazy.js?v=20261231d';
+import { registerTutorial } from './tutorial-lazy.js?v=20270101c';
 
 const TUTORIAL_KEY = 'voidbloom-tutorial-v1';
+
+export const TUTORIAL_FIRE_BY_FORM = {
+  pulse: {
+    zh: '射击：鼠标瞄准按住左键 或 拖动右侧摇杆（设置可开自动开火/瞄准辅助）',
+    en: 'Fire: hold click / drag right stick (auto-fire & aim assist in Settings)',
+  },
+  prism: {
+    zh: '棱镜光束：按住左键 / 右摇杆持续发射穿透激光，移动时伤害降低',
+    en: 'Prism Beam: hold click / right stick to sustain piercing laser (moving weakens beam)',
+  },
+  ring: {
+    zh: '环刃种：星环晶刃自动绕身切割敌人，击杀可叠加护盾',
+    en: 'Ring Seed: blades orbit automatically to slice enemies; kills build shield',
+  },
+};
+
+export function tutorialFireStepForForm(form = 'pulse') {
+  return TUTORIAL_FIRE_BY_FORM[form] || TUTORIAL_FIRE_BY_FORM.pulse;
+}
 
 export const TUTORIAL_STEPS = [
   {
@@ -69,6 +88,8 @@ export function createTutorialState(world, storage = null) {
     lastX: world?.player?.x ?? 0,
     lastY: world?.player?.y ?? 0,
     shotsBaseline: world?.stats?.shotsFired ?? 0,
+    killsBaseline: world?.kills ?? 0,
+    damageBaseline: world?.stats?.damageDealt ?? 0,
     levelBaseline: world?.player?.level ?? 1,
     completedFlash: 0,
   };
@@ -107,15 +128,23 @@ export function wrapTutorialText(measure, text, maxWidth, maxLines = 3) {
   return kept;
 }
 
-export function currentTutorialStep(tutorial) {
+export function currentTutorialStep(tutorial, form = 'pulse') {
   if (!tutorial || !tutorial.active) return null;
-  return TUTORIAL_STEPS[tutorial.stepIndex] || null;
+  const step = TUTORIAL_STEPS[tutorial.stepIndex] || null;
+  if (!step) return null;
+  if (step.id === 'fire') {
+    const copy = tutorialFireStepForForm(form);
+    return { id: step.id, zh: copy.zh, en: copy.en };
+  }
+  return step;
 }
 
 function advanceTutorial(tutorial, world, storage = null) {
   tutorial.stepIndex += 1;
   tutorial.completedFlash = 0.55;
   tutorial.shotsBaseline = world?.stats?.shotsFired ?? 0;
+  tutorial.killsBaseline = world?.kills ?? 0;
+  tutorial.damageBaseline = world?.stats?.damageDealt ?? 0;
   tutorial.levelBaseline = world?.player?.level ?? 1;
   if (tutorial.stepIndex >= TUTORIAL_STEPS.length) {
     tutorial.active = false;
@@ -134,7 +163,7 @@ export function updateTutorial(world, dt, event = null, storage = null) {
   if (!tut || !tut.active) return;
   if (tut.completedFlash > 0) tut.completedFlash = Math.max(0, tut.completedFlash - dt);
 
-  const step = currentTutorialStep(tut);
+  const step = currentTutorialStep(tut, world.player?.form);
   if (!step) {
     tut.active = false;
     markTutorialSeen(storage);
@@ -150,7 +179,14 @@ export function updateTutorial(world, dt, event = null, storage = null) {
     tut.movedDist += Math.hypot(dx, dy);
     if (tut.movedDist >= 48) advanceTutorial(tut, world, storage);
   } else if (step.id === 'fire') {
-    if (event === 'fire' || world.justFired || (world.stats?.shotsFired ?? 0) > tut.shotsBaseline) {
+    const form = player?.form || 'pulse';
+    const prismFired = form === 'prism' && Boolean(world.firing || world.laser);
+    const ringActed = form === 'ring' && (
+      (world.kills ?? 0) > (tut.killsBaseline ?? 0)
+      || (world.stats?.damageDealt ?? 0) > (tut.damageBaseline ?? 0)
+      || Boolean(world.firing)
+    );
+    if (event === 'fire' || world.justFired || (world.stats?.shotsFired ?? 0) > tut.shotsBaseline || prismFired || ringActed) {
       advanceTutorial(tut, world, storage);
     }
   } else if (step.id === 'dash') {
@@ -179,6 +215,8 @@ export function updateTutorial(world, dt, event = null, storage = null) {
 
 registerTutorial({
   TUTORIAL_STEPS,
+  TUTORIAL_FIRE_BY_FORM,
+  tutorialFireStepForForm,
   createTutorialState,
   currentTutorialStep,
   wrapTutorialText,

@@ -6,12 +6,12 @@
 
 const SFX_METHODS = [
   'confirm', 'shoot', 'missile', 'arc', 'blade', 'hit', 'hitMaterial',
-  'shieldBreak', 'lowHp', 'evolve', 'fusion', 'explode', 'pickup', 'hurt',
+  'shieldBreak', 'lowHp', 'evolve', 'fusion', 'explode', 'pickup', 'pollen', 'hurt',
   'dash', 'levelUp', 'bossRoar', 'bossPhase', 'victory', 'defeat',
   'tone', 'noise', 'canPlay', 'startMusic',
 ];
 
-export function createLazySound(loader = () => import('./audio.js?v=20261231d')) {
+export function createLazySound(loader = () => import('./audio.js?v=20270101c')) {
   let real = null;
   let loadPromise = null;
   let pendingEnsure = false;

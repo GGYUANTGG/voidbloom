@@ -1,7 +1,7 @@
 // Central zh->en dictionary. Data tables (builds/meta/upgrades/world) stay
 // Chinese in source; display code passes strings through L() so English
 // mode is complete without duplicating every data row.
-import { getSettings } from './settings.js?v=20261231d';
+import { getSettings } from './settings.js?v=20270101c';
 
 export function t(zh, en) { return getSettings().language === 'en' ? en : zh; }
 export function isEn() { return getSettings().language === 'en'; }
@@ -100,6 +100,10 @@ const DICT = {
   '虚空敌人': 'Void enemy', '虚空 BOSS': 'Void BOSS', '精英': 'Elite ',
   // card behavior lines (behavior-first upgrade cards)
   '朝瞄准方向连射，升级后多重射击并穿透': 'Rapid fire toward aim; levels add shots + pierce',
+  '朝瞄准方向发射穿透激光，移动时伤害降低': 'Piercing beam toward aim; moving weakens DPS',
+  '3把环刃自动绕身切割，移速+6%，击杀叠护盾': '3 auto-orbiting blades, +6% speed, kills build shield',
+  '脉冲炮': 'Pulse Cannon', '棱镜芽': 'Prism Bud', '环刃种': 'Ring Seed',
+  '协同·': 'Synergy · ', '光束': 'Beam', '射程': 'Range', '半径': 'Radius',
   '自动追踪敌人的导弹，不用瞄准': 'Homing missiles that hunt for you',
   '晶刃绕身旋转，贴身敌人自动挨切': 'Blades orbit you and shred anything close',
   '闪电自动跳向附近敌人，连锁一串': 'Lightning leaps between nearby enemies',

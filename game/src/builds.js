@@ -2,9 +2,9 @@
 // Every ability and fusion has real runtime effects routed through damageEnemy
 // and unified kill handling — zero dead or penalty-only trap cards.
 
-import { rng } from './random.js?v=20261231d';
-import { damageEnemy } from './enemies.js?v=20261231d';
-import { sound } from './sound-lazy.js?v=20261231d';
+import { rng } from './random.js?v=20270101c';
+import { damageEnemy } from './enemies.js?v=20270101c';
+import { sound } from './sound-lazy.js?v=20270101c';
 
 // Prism laser tuning constants (exported for tests & balance verification).
 // focus_charge capped at +60% (1.6x, +30%/s over 2s; previously +100% / 2.0x)
@@ -18,6 +18,27 @@ export const PRISM_TUNING = {
   focusMaxBonus: 0.6,
   refractMul: 0.6,
 };
+
+export const RING_KILL_SHIELD_CAP = 20;
+
+/** Pure helper: Prism Bud form weapon base laser DPS (lvl1=40 .. lvl5=80). */
+export function prismBudDps(level) {
+  const lv = Math.max(1, Math.min(5, Math.floor(Number(level) || 1)));
+  return 30 + 10 * lv;
+}
+
+/**
+ * Pure helper: Ring Seed form kill shield gain (+1 up to cap 20).
+ * Never reduces existing shield above cap from other sources (blood_shield/crystal_reform).
+ */
+export function applyRingKillShield(player, gain = 1, cap = RING_KILL_SHIELD_CAP) {
+  if (!player?.build || player.form !== 'ring' || gain <= 0) return 0;
+  const cur = player.build.shield || 0;
+  if (cur >= cap) return 0;
+  const next = Math.min(cap, cur + gain);
+  player.build.shield = next;
+  return next - cur;
+}
 
 export const SCHOOLS = {
   thunder: { name: '雷霆连锁', color: '#facc15' },
@@ -601,10 +622,10 @@ export function updateBuild(world, dt) {
     }
   }
 
-  // Ring: standalone ring_blades (when player doesn't own the blades weapon,
-  // ring_blades still gives 2 orbiting crystal blades! When blades weapon IS
-  // owned, weapons.js adds +2 blades and +10 radius to it instead).
-  const hasBladesWeapon = player.weapons?.some((w) => w.id === 'blades');
+  // Ring: standalone ring_blades (when player doesn't own blades or ringseed,
+  // ring_blades still gives 2 orbiting crystal blades! When blades or ringseed
+  // IS owned, weapons.js adds +2 blades and +10 radius to it instead).
+  const hasBladesWeapon = player.weapons?.some((w) => w.id === 'blades' || w.id === 'ringseed');
   if (has('ring_blades') && !hasBladesWeapon) {
     build.ringOrbitAngle = (build.ringOrbitAngle || 0) + dt * 2.8;
     const count = 2;
@@ -763,9 +784,11 @@ export function updateBuild(world, dt) {
     }
   }
 
-  // Prism laser
+  // Prism laser (fired by prism_beam ability and/or prismbud form weapon; never double-stacked).
   world.laser = null;
-  if (has('prism_beam')) {
+  const prismBudWeapon = player.weapons?.find((w) => w.id === 'prismbud');
+  const hasPrismBeam = has('prism_beam');
+  if (hasPrismBeam || prismBudWeapon) {
     const firing = world.firing;
     if (firing) {
       addCoreHeat(world, 12 * dt);
@@ -784,8 +807,11 @@ export function updateBuild(world, dt) {
       }
       const moving = Math.hypot(player.vx, player.vy) > 40;
       const lowHpThick = fused('blood_prism') && (player.hp / Math.max(1, player.maxHp) < 0.5);
-      const beamHalfW = lowHpThick ? 18 : 10;
-      const baseDps = PRISM_TUNING.baseDps * (moving ? PRISM_TUNING.movingMul : 1) * specMul;
+      const beamHalfW = lowHpThick ? 22 : (prismBudWeapon ? 17 : 10);
+      const rawBaseDps = prismBudWeapon && hasPrismBeam
+        ? Math.max(prismBudDps(prismBudWeapon.level), PRISM_TUNING.baseDps)
+        : (prismBudWeapon ? prismBudDps(prismBudWeapon.level) : PRISM_TUNING.baseDps);
+      const baseDps = rawBaseDps * (moving ? PRISM_TUNING.movingMul : 1) * specMul;
       const range = 520;
       const ex = player.x + Math.cos(player.aimAngle) * range;
       const ey = player.y + Math.sin(player.aimAngle) * range;
@@ -807,6 +833,7 @@ export function updateBuild(world, dt) {
             focusMul = 1 + Math.min(PRISM_TUNING.focusMaxBonus, e._laserFocus * PRISM_TUNING.focusRampPerSec);
           }
           const dps = baseDps * playerDamageMult(player, world, e) * focusMul;
+          if (prismBudWeapon) e._slowTimer = Math.max(e._slowTimer || 0, 0.25);
           hurt(world, e, dps * dt, player.aimAngle, { silent: true });
           laser.targets.push(e);
           if (has('spectrum')) {
@@ -830,7 +857,7 @@ export function updateBuild(world, dt) {
           }
         } else if (e._laserFocus) e._laserFocus = 0;
       }
-      if (has('refract') && laser.targets.length) {
+      if (hasPrismBeam && has('refract') && laser.targets.length) {
         const first = laser.targets[0];
         const second = nearest(world, first.x, first.y, 300, first);
         if (second) {
@@ -920,7 +947,10 @@ export function updateBuild(world, dt) {
 
   // Shield decay (faster when blood_shield is owned, honoring its stated cost).
   if (build.shield > 0) {
-    const decay = has('blood_shield') ? 2.4 : 1.2;
-    build.shield = Math.max(0, build.shield - dt * decay);
+    const ringFloor = player.form === 'ring' ? RING_KILL_SHIELD_CAP : 0;
+    if (build.shield > ringFloor) {
+      const decay = has('blood_shield') ? 2.4 : 1.2;
+      build.shield = Math.max(ringFloor, build.shield - dt * decay);
+    }
   }
 }

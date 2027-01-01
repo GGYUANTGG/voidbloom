@@ -1,10 +1,10 @@
 // The Warden: movement, dashing with i-frames, taking damage through armour
 // and build shields, and the passive stats that upgrades grow.
 
-import { PLAYER, xpNextForLevel } from './config.js?v=20261231d';
-import { sound } from './sound-lazy.js?v=20261231d';
-import { createBuild, evolutionStage, healPlayer, onPlayerDashStart, onPlayerShieldBreak } from './builds.js?v=20261231d';
-import { vibrate, getSettings } from './settings.js?v=20261231d';
+import { PLAYER, xpNextForLevel } from './config.js?v=20270101c';
+import { sound } from './sound-lazy.js?v=20270101c';
+import { createBuild, evolutionStage, healPlayer, onPlayerDashStart, onPlayerShieldBreak } from './builds.js?v=20270101c';
+import { vibrate, getSettings } from './settings.js?v=20270101c';
 
 export function createPlayer(x, y) {
   return {
@@ -32,6 +32,7 @@ export function createPlayer(x, y) {
     armor: 0,
     damageBonus: 0,
     critChance: 0.05,
+    form: 'pulse',
     weapons: [],
     build: createBuild(),
     dead: false,
@@ -130,6 +131,8 @@ export function updatePlayer(player, input, world, dt) {
   const regen = PLAYER.regenBase + player.regenBonus;
   if (regen > 0 && player.hp > 0) healPlayer(player, regen * dt);
   if (dashing) world.particles.trail(player.x, player.y, 'player');
+  // Mirror firing input before updateBuild runs so prismbud/prism_beam activate on frame 1 even without pulse weapon.
+  world.firing = Boolean((input?.isFiring ? input.isFiring() : input?.mouseDown) || getSettings().autoFire);
 }
 
 // Record a hit direction for the persistent arc (render.js) and queue the
@@ -153,6 +156,9 @@ export function damagePlayer(player, amount, world, fromAngle = null, source = n
   let incoming = amount;
   // Gravity: event_horizon cost (+10% damage taken).
   if (player.build?.abilities.has('event_horizon')) incoming *= 1.1;
+  // Prism bud rooted stance: firing while near-stationary takes -35% damage,
+  // the survivability half of its moving -30% DPS tradeoff.
+  if (player.form === 'prism' && world?.firing && Math.hypot(player.vx || 0, player.vy || 0) < 60) incoming *= 0.65;
   let dealt = Math.max(1, Math.round(incoming - player.armor));
   if (player.build?.shield > 0) {
     const absorbed = Math.min(player.build.shield, dealt);

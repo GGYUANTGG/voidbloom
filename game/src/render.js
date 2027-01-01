@@ -2,12 +2,13 @@
 // hearts, lightning zaps, bullets, the brood, the Warden and the weather of
 // falling petals. Capped screen shake and damage number pop are applied here.
 
-import { sprites, PETAL_BY_BIOME } from './sprites.js?v=20261231d';
-import { drawPlayerBody, drawEnemyBody, drawBolt, drawDeathParts, drawHazards, drawBossTelegraphs } from './art.js?v=20261231d';
-import { drawBackdrop, drawForeground, getQuality } from './backdrop.js?v=20261231d';
-import { biomeForWave } from './world.js?v=20261231d';
-import { rng } from './random.js?v=20261231d';
-import { getSettings } from './settings.js?v=20261231d';
+import { sprites, PETAL_BY_BIOME } from './sprites.js?v=20270101c';
+import { drawPlayerBody, drawEnemyBody, drawBolt, drawDeathParts, drawHazards, drawBossTelegraphs } from './art.js?v=20270101c';
+import { drawBackdrop, drawForeground, getQuality } from './backdrop.js?v=20270101c';
+import { biomeForWave } from './world.js?v=20270101c';
+import { rng } from './random.js?v=20270101c';
+import { getSettings } from './settings.js?v=20270101c';
+import { pollenFlightPos } from './resonance.js?v=20270101c';
 
 const SHAKE_CAP = 14;
 export const RECOIL_CAM_CAP = 6.0;
@@ -231,6 +232,51 @@ function drawPollenCircuit(ctx, world, inView, segInView) {
   ctx.restore();
 }
 
+function drawPollenFlights(ctx, world, inView) {
+  const flights = world.pollenFlights;
+  const player = world.player;
+  if (!flights || flights.length === 0 || !player) return;
+  const fxOff = Boolean(world.fxOff);
+  const t = world.time || 0;
+  ctx.save();
+  for (const fl of flights) {
+    const pos = pollenFlightPos(fl, player);
+    if (pos.done) continue;
+    if (!inView(pos.x, pos.y, 120) && !inView(player.x, player.y, 120)) continue;
+    if (!fxOff) {
+      ctx.save();
+      ctx.strokeStyle = 'rgba(253, 224, 71, 0.55)';
+      ctx.lineWidth = 2.2;
+      ctx.beginPath();
+      ctx.moveTo(pos.x, pos.y);
+      ctx.lineTo(player.x, player.y);
+      ctx.stroke();
+      ctx.restore();
+    }
+    ctx.save();
+    ctx.translate(pos.x, pos.y);
+    if (!fxOff) ctx.rotate(t * 7 + pos.u * 4);
+    for (let p = 0; p < 3; p++) {
+      ctx.save();
+      ctx.rotate((p * Math.PI * 2) / 3);
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.quadraticCurveTo(4.5, -4.5, 9.5, 0);
+      ctx.quadraticCurveTo(4.5, 4.5, 0, 0);
+      ctx.closePath();
+      ctx.fillStyle = '#fde047';
+      ctx.fill();
+      ctx.restore();
+    }
+    ctx.fillStyle = '#fffbeb';
+    ctx.beginPath();
+    ctx.arc(0, 0, 3, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+  ctx.restore();
+}
+
 export function drawWorld(ctx, world) {
   const { width, height } = world;
   const biome = biomeForWave(Math.max(1, world.wave));
@@ -263,14 +309,19 @@ export function drawWorld(ctx, world) {
     }
   }
 
-  drawBackdrop(ctx, world, biome);
+  if (world.greyBg) {
+    ctx.fillStyle = '#808080';
+    ctx.fillRect(-32, -32, width + 64, height + 64);
+  } else {
+    drawBackdrop(ctx, world, biome);
+  }
 
   const petalSprite = sprites[PETAL_BY_BIOME[Math.floor((Math.max(1, world.wave) - 1) / 3) % 4]];
   // Cap ambient petal count by active quality tier (honoring world.quality
   // override when set) and hoist shared alpha once outside the loop.
   const activeQuality = world.quality || getQuality();
   const petalCap = ambientPetalCap(activeQuality);
-  if (!world.fxOff && world.ambient.length > 0 && petalCap > 0) {
+  if (!world.greyBg && !world.fxOff && world.ambient.length > 0 && petalCap > 0) {
     const limit = Math.min(world.ambient.length, petalCap);
     ctx.save();
     ctx.globalAlpha = 0.5;
@@ -314,12 +365,20 @@ export function drawWorld(ctx, world) {
       for (const w of world.spawnWarnings || []) {
         if (!inView(w.x, w.y, 60)) continue;
         const frac = Math.max(0, Math.min(1, w.timer / (w.maxTimer || 0.6)));
+        const r = 12 + frac * 22;
+        const baseW = w.elite ? 2.8 : 2.0;
         ctx.save();
-        ctx.strokeStyle = w.elite ? 'rgba(255, 209, 102, 0.85)' : 'rgba(244, 114, 182, 0.78)';
-        ctx.lineWidth = w.elite ? 2.8 : 2.0;
         ctx.setLineDash([6, 5]);
+        // 2px white outline so spawn danger rings read cleanly over crimson biome.
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = baseW + 4;
         ctx.beginPath();
-        ctx.arc(w.x, w.y, 12 + frac * 22, 0, Math.PI * 2);
+        ctx.arc(w.x, w.y, r, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.strokeStyle = w.elite ? 'rgba(255, 209, 102, 0.95)' : 'rgba(244, 114, 182, 0.92)';
+        ctx.lineWidth = baseW;
+        ctx.beginPath();
+        ctx.arc(w.x, w.y, r, 0, Math.PI * 2);
         ctx.stroke();
         ctx.setLineDash([]);
         ctx.restore();
@@ -491,21 +550,38 @@ export function drawWorld(ctx, world) {
         const a = enemy._sniperAngle;
         const prog = enemy._sniperProgress || 0;
         const locked = prog > 0.7;
+        const ex = enemy.x + Math.cos(a) * 760;
+        const ey = enemy.y + Math.sin(a) * 760;
         ctx.save();
-        ctx.strokeStyle = locked ? '#ffffff' : `rgba(255, 56, 92, ${0.45 + prog * 0.55})`;
-        ctx.lineWidth = locked ? 3.2 : 1.8;
-        if (!locked) ctx.setLineDash([12, 8]);
+        if (!locked) {
+          ctx.setLineDash([12, 8]);
+          // 2px crisp white outline so charging laser reads over crimson biome.
+          ctx.strokeStyle = '#ffffff';
+          ctx.lineWidth = 5.8;
+          ctx.beginPath();
+          ctx.moveTo(enemy.x, enemy.y);
+          ctx.lineTo(ex, ey);
+          ctx.stroke();
+        }
+        ctx.strokeStyle = locked ? '#ffffff' : `rgba(255, 42, 68, ${0.65 + prog * 0.35})`;
+        ctx.lineWidth = locked ? 3.6 : 1.8;
         ctx.beginPath();
         ctx.moveTo(enemy.x, enemy.y);
-        ctx.lineTo(enemy.x + Math.cos(a) * 760, enemy.y + Math.sin(a) * 760);
+        ctx.lineTo(ex, ey);
         ctx.stroke();
         ctx.setLineDash([]);
         if (locked) {
-          ctx.strokeStyle = 'rgba(255, 40, 80, 0.85)';
-          ctx.lineWidth = 6;
+          ctx.strokeStyle = 'rgba(255, 31, 31, 0.85)';
+          ctx.lineWidth = 7.6;
           ctx.beginPath();
           ctx.moveTo(enemy.x, enemy.y);
-          ctx.lineTo(enemy.x + Math.cos(a) * 760, enemy.y + Math.sin(a) * 760);
+          ctx.lineTo(ex, ey);
+          ctx.stroke();
+          ctx.strokeStyle = '#ffffff';
+          ctx.lineWidth = 2.4;
+          ctx.beginPath();
+          ctx.moveTo(enemy.x, enemy.y);
+          ctx.lineTo(ex, ey);
           ctx.stroke();
         }
         ctx.restore();
@@ -618,11 +694,15 @@ export function drawWorld(ctx, world) {
       }
       const hasRingBlades = Boolean(player.build?.abilities.has('ring_blades'));
       const hasMoltenRing = Boolean(player.build?.fusions.has('molten_ring'));
-      const hasBladesWeapon = player.weapons.some((w) => w.id === 'blades');
+      const hasBladesWeapon = player.weapons.some((w) => w.id === 'blades' || w.id === 'ringseed');
       for (const weapon of player.weapons) {
-        if (weapon.id !== 'blades') continue;
-        const blades = 1 + weapon.level + (hasRingBlades ? 2 : 0);
-        const orbitRadius = 64 + weapon.level * 4 + (hasRingBlades ? 10 : 0);
+        if (weapon.id !== 'blades' && weapon.id !== 'ringseed') continue;
+        const blades = weapon.id === 'ringseed'
+          ? 3 + (hasRingBlades ? 2 : 0)
+          : 1 + weapon.level + (hasRingBlades ? 2 : 0);
+        const orbitRadius = weapon.id === 'ringseed'
+          ? 84 + (hasRingBlades ? 10 : 0)
+          : 64 + weapon.level * 4 + (hasRingBlades ? 10 : 0);
         for (let i = 0; i < blades; i++) {
           const angle = weapon.orbitAngle + (i / blades) * Math.PI * 2;
           const bx = player.x + Math.cos(angle) * orbitRadius;
@@ -686,6 +766,8 @@ export function drawWorld(ctx, world) {
       }
     }
 
+    if (isPlaying) drawPollenFlights(ctx, world, inView);
+
     if (isPlaying && !world.fxOff) world.particles.draw(ctx, { l: viewL, t: viewT, r: viewR, b: viewB });
 
     // Damage numbers with pop-in scale curve; crits get bigger pop + bright aura.
@@ -748,7 +830,7 @@ export function drawWorld(ctx, world) {
 
     ctx.restore();
   }
-  drawForeground(ctx, world, biome);
+  if (!world.greyBg) drawForeground(ctx, world, biome);
   ctx.restore();
   // Off-screen indicators: boss + spawn warnings outside the camera view.
   if (isPlaying && camActive) {
@@ -771,5 +853,5 @@ export function drawWorld(ctx, world) {
       ctx.restore();
     }
   }
-  ctx.drawImage(getVignette(width, height), 0, 0, width, height);
+  if (!world.greyBg) ctx.drawImage(getVignette(width, height), 0, 0, width, height);
 }

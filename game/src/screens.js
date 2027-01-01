@@ -2,15 +2,16 @@
 // level-up draft, game over and victory. Each returns its clickable buttons
 // so main.js can route mouse clicks without knowing the layout.
 
-import { ICON_COLOR, drawIcon, traceCutDiamond } from './icons.js?v=20261231d';
-import { getSettings } from './settings.js?v=20261231d';
-import { MODES, ACHIEVEMENTS, CODEX_ENEMIES, getStats } from './meta.js?v=20261231d';
-import { SCHOOLS, EVOLUTION_NAMES, evolutionStage } from './builds.js?v=20261231d';
-import { sprite, spriteWhite } from './painted.js?v=20261231d';
-import { formatBuildSummary } from './world.js?v=20261231d';
-import { L } from './i18n.js?v=20261231d';
-import { getQuality } from './backdrop.js?v=20261231d';
-import { measureTextCached } from './hud.js?v=20261231d';
+import { ICON_COLOR, drawIcon, traceCutDiamond } from './icons.js?v=20270101c';
+import { getSettings } from './settings.js?v=20270101c';
+import { MODES, ACHIEVEMENTS, CODEX_ENEMIES, getStats } from './meta.js?v=20270101c';
+import { SCHOOLS, EVOLUTION_NAMES, evolutionStage } from './builds.js?v=20270101c';
+import { sprite, spriteWhite } from './painted.js?v=20270101c';
+import { formatBuildSummary } from './world.js?v=20270101c';
+import { FORMS, FORM_ORDER, resolveFormId } from './weapons.js?v=20270101c';
+import { L } from './i18n.js?v=20270101c';
+import { getQuality } from './backdrop.js?v=20270101c';
+import { measureTextCached } from './hud.js?v=20270101c';
 
 // UI language: settings.language switches main-menu/settings/codex chrome.
 // (Ability/enemy names stay bilingual by design.)
@@ -420,6 +421,103 @@ function drawPassiveIcon(ctx, id, x, y, size, color, accent) {
   ctx.restore();
 }
 
+// Pure UI baseline constants (exported for unit tests).
+export const ICON_BACKING_DISC_COLOR = '#070614';
+export const SETTLEMENT_LABEL_FONT_PX = 12.5;
+
+function drawTitlePetalSignature(ctx, cx, logoY, titleW, compact) {
+  const halfW = titleW * 0.5;
+  const s = compact ? 0.72 : 1;
+  const midY = logoY - (compact ? 14 : 22);
+  const flankGap = compact ? 14 : 22;
+
+  ctx.save();
+  // Symmetrical flanking petal glyphs (pure canvas bezier curves, zero fonts).
+  for (const dir of [-1, 1]) {
+    ctx.save();
+    ctx.translate(cx + dir * (halfW + flankGap), midY);
+    ctx.scale(dir * s, s);
+
+    // Outer cupped void petal
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.bezierCurveTo(10, -14, 28, -16, 38, -2);
+    ctx.bezierCurveTo(28, 12, 10, 12, 0, 0);
+    ctx.closePath();
+    ctx.fillStyle = 'rgba(192, 132, 252, 0.24)';
+    ctx.fill();
+    ctx.strokeStyle = '#d8b4fe';
+    ctx.lineWidth = 1.4;
+    ctx.stroke();
+
+    // Inner bright spear petal
+    ctx.beginPath();
+    ctx.moveTo(3, 0);
+    ctx.bezierCurveTo(12, -6, 22, -6, 29, -1);
+    ctx.bezierCurveTo(22, 5, 12, 5, 3, 0);
+    ctx.closePath();
+    ctx.fillStyle = '#f5d0fe';
+    ctx.fill();
+
+    // Upper/lower delicate accent filaments
+    ctx.strokeStyle = 'rgba(103, 232, 249, 0.78)';
+    ctx.lineWidth = 1.1;
+    ctx.beginPath();
+    ctx.moveTo(-4, -9);
+    ctx.quadraticCurveTo(8, -18, 22, -16);
+    ctx.moveTo(-4, 9);
+    ctx.quadraticCurveTo(8, 16, 20, 14);
+    ctx.stroke();
+
+    // Diamond seed pip at outer tip
+    ctx.fillStyle = '#67e8f9';
+    ctx.beginPath();
+    ctx.moveTo(43, -2);
+    ctx.lineTo(47, 1.5);
+    ctx.lineTo(43, 5);
+    ctx.lineTo(39, 1.5);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+  }
+
+  // Crown 3-petal blossom sigil centered above title
+  const crownY = logoY - (compact ? 35 : 54);
+  if (crownY >= 8) {
+    ctx.save();
+    ctx.translate(cx, crownY);
+    ctx.scale(s, s);
+    // Hairline horizontal wings
+    ctx.strokeStyle = 'rgba(196, 181, 253, 0.45)';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(-56, 0); ctx.lineTo(-16, 0);
+    ctx.moveTo(16, 0); ctx.lineTo(56, 0);
+    ctx.stroke();
+
+    for (const ang of [-0.62, 0, 0.62]) {
+      ctx.save();
+      ctx.rotate(ang);
+      const len = ang === 0 ? 12 : 9.5;
+      const wid = ang === 0 ? 4.4 : 3.4;
+      ctx.beginPath();
+      ctx.moveTo(0, 2);
+      ctx.bezierCurveTo(wid, -len * 0.35, wid * 0.8, -len * 0.85, 0, -len);
+      ctx.bezierCurveTo(-wid * 0.8, -len * 0.85, -wid, -len * 0.35, 0, 2);
+      ctx.closePath();
+      ctx.fillStyle = ang === 0 ? '#f5d0fe' : 'rgba(192, 132, 252, 0.68)';
+      ctx.fill();
+      ctx.restore();
+    }
+    ctx.fillStyle = '#ffffff';
+    ctx.beginPath();
+    ctx.arc(0, 0, 2.2, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+  ctx.restore();
+}
+
 function drawMedallion(ctx, choice, cx, cy, r, accentColor, accentRgb, hoverT, timeSec, fxOff) {
   ctx.save();
   ctx.translate(cx, cy);
@@ -490,11 +588,19 @@ function drawMedallion(ctx, choice, cx, cy, r, accentColor, accentRgb, hoverT, t
   ctx.lineWidth = 1.8 + hoverT * 0.7;
   ctx.stroke();
 
-  // Inner recessed dark socket + top specular facet
+  // Inner recessed dark socket + high-contrast circular dark backing disc for greyscale readability
   traceCutDiamond(ctx, 0, 0, r * 0.82, r * 0.19);
   ctx.fillStyle = 'rgba(5, 4, 14, 0.94)';
   ctx.fill();
   ctx.strokeStyle = rgbaStr(accentRgb, 0.32 + hoverT * 0.3);
+  ctx.lineWidth = 1;
+  ctx.stroke();
+
+  ctx.beginPath();
+  ctx.arc(0, 0, r * 0.74, 0, Math.PI * 2);
+  ctx.fillStyle = ICON_BACKING_DISC_COLOR;
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(226, 232, 240, 0.24)';
   ctx.lineWidth = 1;
   ctx.stroke();
 
@@ -583,6 +689,98 @@ function statsLine(ctx, world, cx, y) {
   );
 }
 
+// Animated miniature canvas preview for each starting form on the title screen.
+function drawFormPreview(ctx, formId, cx, cy, halfW, halfH, timeSec, fxOff) {
+  const t = fxOff ? 0.45 : timeSec;
+  ctx.save();
+  ctx.translate(cx, cy);
+  if (formId === 'pulse') {
+    // Warden emitter crystal on left + firing energy dots streaming right
+    const ex = -halfW * 0.56;
+    ctx.strokeStyle = '#fde68a';
+    ctx.fillStyle = '#fef9c3';
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.moveTo(ex - 6, 0); ctx.lineTo(ex, -5); ctx.lineTo(ex + 6, 0); ctx.lineTo(ex, 5);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    const span = Math.max(24, halfW * 1.12);
+    for (let k = 0; k < 4; k++) {
+      const u = (t * 1.65 + k * 0.25) % 1;
+      const dx = ex + 9 + u * span;
+      const dy = (k % 2 === 0 ? -1 : 1) * (u * 2.2);
+      const alpha = u < 0.82 ? 1 : (1 - u) / 0.18;
+      ctx.globalAlpha = Math.max(0.15, alpha);
+      ctx.fillStyle = '#fde68a';
+      ctx.beginPath();
+      ctx.arc(dx, dy, 2.7, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#ffffff';
+      ctx.beginPath();
+      ctx.arc(dx + 0.8, dy, 1.2, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  } else if (formId === 'prism') {
+    // Prism bud crystal on left + sweeping piercing laser beam
+    const ex = -halfW * 0.54;
+    const sweep = Math.sin(t * 2.1) * 0.36;
+    const len = Math.max(30, halfW * 1.16);
+    const tx = ex + Math.cos(sweep) * len;
+    const ty = Math.sin(sweep) * len;
+    ctx.lineCap = 'round';
+    ctx.strokeStyle = 'rgba(240, 171, 252, 0.35)';
+    ctx.lineWidth = 7;
+    ctx.beginPath(); ctx.moveTo(ex + 3, 0); ctx.lineTo(tx, ty); ctx.stroke();
+    ctx.strokeStyle = '#f0abfc';
+    ctx.lineWidth = 3;
+    ctx.beginPath(); ctx.moveTo(ex + 3, 0); ctx.lineTo(tx, ty); ctx.stroke();
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineWidth = 1.2;
+    ctx.beginPath(); ctx.moveTo(ex + 3, 0); ctx.lineTo(tx, ty); ctx.stroke();
+    // Emitter crystal
+    ctx.fillStyle = '#f5d0fe';
+    ctx.strokeStyle = '#f0abfc';
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.moveTo(ex - 5, 5); ctx.lineTo(ex, -6); ctx.lineTo(ex + 5, 5);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+  } else {
+    // Ring seed core + dashed orbit track + 3 orbiting cyan blades
+    const orbitR = Math.min(halfH * 0.78, 13.5);
+    ctx.strokeStyle = 'rgba(125, 211, 252, 0.38)';
+    ctx.lineWidth = 1.1;
+    ctx.beginPath();
+    ctx.arc(0, 0, orbitR, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.fillStyle = '#e0f2fe';
+    ctx.beginPath();
+    ctx.arc(0, 0, 3.2, 0, Math.PI * 2);
+    ctx.fill();
+    const baseA = t * 2.5;
+    for (let i = 0; i < 3; i++) {
+      const a = baseA + (i * Math.PI * 2) / 3;
+      const bx = Math.cos(a) * orbitR;
+      const by = Math.sin(a) * orbitR;
+      ctx.save();
+      ctx.translate(bx, by);
+      ctx.rotate(a + Math.PI / 2);
+      ctx.fillStyle = '#7dd3fc';
+      ctx.strokeStyle = '#e0f2fe';
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(4.8, 0); ctx.lineTo(-2.8, 2.8); ctx.lineTo(-1.2, 0); ctx.lineTo(-2.8, -2.8);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+    }
+  }
+  ctx.restore();
+}
+
 export function drawTitle(ctx, world) {
   if (world.showHelp) { drawHelp(ctx, world); return; }
   const cx = world.width / 2;
@@ -590,6 +788,7 @@ export function drawTitle(ctx, world) {
   const small = world.width < 680;
   const stats = getStats();
   const selected = world.selectedMode || 'standard';
+  const selectedForm = resolveFormId(world.selectedForm);
   const modeMeta = MODE_ORDER.find((m) => m.id === selected) || MODE_ORDER[0];
   const unlockedAch = Object.keys(stats.achievements || {}).length;
 
@@ -610,112 +809,281 @@ export function drawTitle(ctx, world) {
 
   ctx.textAlign = 'center';
   const compact = h < 580;
-  const logoY = compact ? Math.max(62, h * 0.16) : Math.max(110, h * 0.24);
-  ctx.font = `900 ${Math.min(compact ? 52 : 76, Math.max(34, world.width / 10))}px system-ui, sans-serif`;
+  const logoY = compact ? Math.max(46, h * 0.105) : Math.max(106, h * 0.195);
+  const titleFontSize = Math.min(compact ? 40 : 66, Math.max(28, world.width / 10));
+  ctx.font = `900 ${titleFontSize}px system-ui, sans-serif`;
+  const titleW = Math.min(world.width - 110, titleFontSize * 6.05);
+  drawTitlePetalSignature(ctx, cx, logoY, titleW, compact);
   ctx.fillStyle = '#f3e8ff';
   ctx.shadowColor = '#d946ef';
   ctx.shadowBlur = (world.quality === 'low' || getQuality() === 'low') ? 0 : 14;
   ctx.fillText('VOIDBLOOM', cx, logoY);
   ctx.shadowBlur = 0;
 
-  ctx.font = `600 ${small || compact ? 13 : 18}px system-ui, sans-serif`;
+  ctx.font = `600 ${small || compact ? 12 : 15}px system-ui, sans-serif`;
   ctx.fillStyle = '#c4b5fd';
-  ctx.fillText(t('虚空绽放 · Arena of the Last Garden', 'Arena of the Last Garden'), cx, logoY + (compact ? 22 : 30));
+  ctx.fillText(t('虚空绽放 · Arena of the Last Garden', 'Arena of the Last Garden'), cx, logoY + (compact ? 17 : 25));
 
-  // Mode selector (4 real buttons).
-  const modeRowY = logoY + (compact ? 36 : (small ? 50 : 58));
+  // Starting Form selector (3 selectable cards with animated canvas preview + role line; keys 1/2/3).
+  const formRowY = logoY + (compact ? 25 : 38);
+  const fGap = small ? 8 : 14;
+  const fW = small ? Math.min(180, (world.width - 28 - fGap * 2) / 3) : Math.min(196, (world.width - 96 - fGap * 2) / 3);
+  const fH = compact ? 68 : (small ? 82 : 94);
+  const fTotalW = fW * 3 + fGap * 2;
+  const fxOff = Boolean(world.fxOff);
+  const previewT = world.time || 0;
+  FORM_ORDER.forEach((fid, idx) => {
+    const formDef = FORMS[fid];
+    const fx = cx - fTotalW / 2 + idx * (fW + fGap);
+    const fy = formRowY;
+    const isActive = selectedForm === fid;
+    const hover = world.mouseX >= fx && world.mouseX <= fx + fW && world.mouseY >= fy && world.mouseY <= fy + fH;
+    const rgb = parseHexRgb(formDef.color);
+    cutRect(ctx, fx, fy, fW, fH, 9);
+    ctx.fillStyle = isActive
+      ? rgbaStr(rgb, 0.22)
+      : hover ? rgbaStr(rgb, 0.12) : 'rgba(12, 16, 34, 0.86)';
+    ctx.fill();
+    ctx.strokeStyle = isActive || hover ? formDef.color : 'rgba(148, 163, 184, 0.45)';
+    ctx.lineWidth = isActive ? 2.2 : (hover ? 1.8 : 1.2);
+    ctx.stroke();
+
+    // Inner bevel when selected
+    if (isActive) {
+      cutRect(ctx, fx + 3.5, fy + 3.5, fW - 7, fH - 7, 6);
+      ctx.strokeStyle = rgbaStr(rgb, 0.55);
+      ctx.lineWidth = 1;
+      ctx.stroke();
+    }
+
+    // Key shortcut badge (1 / 2 / 3) in top-left corner
+    const badgeX = fx + 14;
+    const badgeY = fy + 13;
+    traceCutDiamond(ctx, badgeX, badgeY, 8.5, 2);
+    ctx.fillStyle = isActive ? formDef.color : 'rgba(15, 23, 42, 0.9)';
+    ctx.fill();
+    ctx.strokeStyle = formDef.color;
+    ctx.lineWidth = 1;
+    ctx.stroke();
+    ctx.textAlign = 'center';
+    ctx.font = '800 10px system-ui, sans-serif';
+    ctx.fillStyle = isActive ? '#090919' : formDef.color;
+    ctx.fillText(`${idx + 1}`, badgeX, badgeY + 3.5);
+
+    // Animated preview canvas region
+    const prevY = fy + (compact ? 21 : (small ? 25 : 30));
+    const prevHalfH = compact ? 12.5 : 15.5;
+    drawFormPreview(ctx, fid, fx + fW / 2, prevY, Math.min(48, fW * 0.36), prevHalfH, previewT, fxOff);
+
+    // Form title & role line
+    const nameY = fy + (compact ? 45 : (small ? 56 : 64));
+    ctx.textAlign = 'center';
+    ctx.font = `800 ${compact || small ? 12.5 : 14.5}px system-ui, sans-serif`;
+    ctx.fillStyle = isActive ? '#ffffff' : '#e8e3d5';
+    ctx.fillText(t(formDef.name, formDef.enName), fx + fW / 2, nameY, fW - 14);
+
+    const roleY = fy + (compact ? 59 : (small ? 72 : 82));
+    ctx.font = `600 ${compact || small ? 10 : 11.5}px system-ui, sans-serif`;
+    ctx.fillStyle = isActive ? formDef.color : '#94a3b8';
+    ctx.fillText(t(formDef.role, formDef.enRole), fx + fW / 2, roleY, fW - 12);
+
+    world.buttons.push({ x: fx, y: fy, w: fW, h: fH, action: `form-${fid}` });
+  });
+
+  // Mode selector: slim tab strip (lighter weight than the dominant Start CTA).
+  const modeRowY = formRowY + fH + (compact ? 8 : 14);
+  let modeRowEndY;
+  const drawModeTab = (m, bx, by, bw, bh, fontSize) => {
+    const isActive = selected === m.id;
+    const hover = world.mouseX >= bx && world.mouseX <= bx + bw && world.mouseY >= by && world.mouseY <= by + bh;
+    const rgb = parseHexRgb(m.accent);
+    cutRect(ctx, bx, by, bw, bh, 5);
+    ctx.fillStyle = isActive ? rgbaStr(rgb, 0.22) : hover ? 'rgba(22, 20, 44, 0.72)' : 'rgba(10, 10, 26, 0.45)';
+    ctx.fill();
+    ctx.strokeStyle = isActive ? m.accent : hover ? 'rgba(196, 181, 253, 0.5)' : 'rgba(148, 163, 184, 0.22)';
+    ctx.lineWidth = isActive ? 1.6 : 1;
+    ctx.stroke();
+    if (isActive) {
+      ctx.fillStyle = m.accent;
+      ctx.fillRect(bx + 10, by + bh - 2.5, bw - 20, 2.5);
+    }
+    ctx.textAlign = 'center';
+    ctx.font = `${isActive ? 800 : 600} ${fontSize}px system-ui, sans-serif`;
+    ctx.fillStyle = isActive ? '#ffffff' : hover ? '#e2e8f0' : '#94a3b8';
+    ctx.fillText(L(m.label), bx + bw / 2, by + bh / 2 + fontSize * 0.34, bw - 12);
+    world.buttons.push({ x: bx, y: by, w: bw, h: bh, action: `mode-${m.id}` });
+  };
   if (small) {
-    const bw = Math.min(160, (world.width - 42) / 2);
-    const bh = 38;
+    const bw = Math.min(148, (world.width - 42) / 2);
+    const bh = compact ? 27 : 31;
     const gx = 10;
-    const gy = 8;
+    const gy = compact ? 5 : 7;
     MODE_ORDER.forEach((m, i) => {
       const col = i % 2;
       const row = Math.floor(i / 2);
       const bx = cx - bw - gx / 2 + col * (bw + gx);
       const by = modeRowY + row * (bh + gy);
-      button(ctx, world, bx, by, bw, bh, L(m.label), `mode-${m.id}`, m.accent, { active: selected === m.id, fontSize: 13 });
+      drawModeTab(m, bx, by, bw, bh, 12);
     });
+    modeRowEndY = modeRowY + bh * 2 + gy;
   } else {
-    const bw = Math.min(148, (world.width - 96) / 4);
-    const bh = 42;
-    const gap = 12;
+    const bw = Math.min(130, (world.width - 120) / 4);
+    const bh = compact ? 28 : 32;
+    const gap = 8;
     const totalW = bw * 4 + gap * 3;
     MODE_ORDER.forEach((m, i) => {
       const bx = cx - totalW / 2 + i * (bw + gap);
-      button(ctx, world, bx, modeRowY, bw, bh, L(m.label), `mode-${m.id}`, m.accent, { active: selected === m.id, fontSize: 14 });
+      drawModeTab(m, bx, modeRowY, bw, bh, 13);
     });
+    modeRowEndY = modeRowY + bh;
   }
 
   // Mode description line from meta.js MODES.
-  const descY = modeRowY + (small ? 98 : 62);
-  ctx.font = `600 ${small ? 12 : 14}px system-ui, sans-serif`;
-  ctx.fillStyle = '#e2e8f0';
+  const descY = modeRowEndY + (compact ? 14 : 18);
+  ctx.font = `600 ${small || compact ? 11.5 : 13}px system-ui, sans-serif`;
+  ctx.fillStyle = '#cbd5e1';
   const modeText = MODES[selected]?.text || '';
   ctx.fillText(L(`${MODES[selected]?.name || selected}：${modeText}`), cx, descY, world.width - 36);
 
-  // Practice wave preset buttons (Wave 1 / 5 / 10).
-  let nextY = descY + 22;
+  // Practice wave selector: pure text-link style (no boxed button table).
+  let nextY = descY + (compact ? 8 : 13);
   if (selected === 'practice') {
-    const pGap = 10;
-    const pw = small ? Math.min(126, (world.width - 44) / 5) : 150;
-    const ph = 34;
+    const pGap = small ? 6 : 14;
+    const pw = small ? Math.min(84, (world.width - 32 - pGap * (PRACTICE_WAVES.length - 1)) / PRACTICE_WAVES.length) : 118;
+    const ph = compact ? 24 : 26;
     const pTotal = pw * PRACTICE_WAVES.length + pGap * (PRACTICE_WAVES.length - 1);
+    const linkFont = small || compact ? 11.5 : 13;
     PRACTICE_WAVES.forEach((opt, i) => {
       const bx = cx - pTotal / 2 + i * (pw + pGap);
-      button(ctx, world, bx, nextY, pw, ph, L(opt.label), `practice-wave-${opt.wave}`, '#38bdf8', {
-        active: (world.practiceWave || 1) === opt.wave,
-        fontSize: small ? 11 : 13,
-      });
+      const isActive = (world.practiceWave || 1) === opt.wave;
+      const hover = world.mouseX >= bx && world.mouseX <= bx + pw && world.mouseY >= nextY && world.mouseY <= nextY + ph;
+      const midX = bx + pw / 2;
+      const baseY = nextY + ph * 0.68;
+      ctx.textAlign = 'center';
+      ctx.font = `${isActive ? 800 : 600} ${linkFont}px system-ui, sans-serif`;
+      ctx.fillStyle = isActive ? '#38bdf8' : hover ? '#f8fafc' : '#94a3b8';
+      ctx.fillText(L(opt.label), midX, baseY, pw - 4);
+      if (isActive || hover) {
+        const uw = Math.min(pw - 8, isActive ? pw * 0.72 : pw * 0.52);
+        ctx.fillStyle = isActive ? '#38bdf8' : 'rgba(248, 250, 252, 0.55)';
+        ctx.fillRect(midX - uw / 2, baseY + 4, uw, isActive ? 2 : 1);
+      }
+      if (i < PRACTICE_WAVES.length - 1) {
+        ctx.fillStyle = 'rgba(148, 163, 184, 0.45)';
+        ctx.font = `600 ${linkFont}px system-ui, sans-serif`;
+        ctx.fillText('·', bx + pw + pGap / 2, baseY);
+      }
+      world.buttons.push({ x: bx, y: nextY, w: pw, h: ph, action: `practice-wave-${opt.wave}` });
     });
-    nextY += ph + 16;
+    nextY += ph + (compact ? 6 : 12);
   } else {
-    nextY += 8;
+    nextY += compact ? 4 : 10;
   }
 
-  // Primary Start CTA reflecting selected mode.
-  const startW = Math.min(290, world.width - 48);
+  // Dominant Primary Start CTA: significantly larger & richer than secondary controls.
+  const startW = Math.min(352, world.width - 40);
+  const startH = compact ? 44 : 56;
+  const startX = cx - startW / 2;
+  const startY = nextY;
+  const activeFormDef = FORMS[selectedForm];
   const startLabel = selected === 'practice'
-    ? t(`▶  开始练习 · Wave ${world.practiceWave || 1}`, `▶  Practice · Wave ${world.practiceWave || 1}`)
-    : t(`▶  开始${MODES[selected]?.name || '标准模式'}`, `▶  Start ${selected}`);
-  button(ctx, world, cx - startW / 2, nextY, startW, 50, startLabel, 'start', modeMeta.accent, { fontSize: 17 });
+    ? t(`▶  开始练习 · ${activeFormDef.name} · W${world.practiceWave || 1}`, `▶  Practice · ${activeFormDef.enName} · W${world.practiceWave || 1}`)
+    : t(`▶  开始${MODES[selected]?.name || '标准模式'} · ${activeFormDef.name}`, `▶  Start ${selected} · ${activeFormDef.enName}`);
+  const startHover = world.mouseX >= startX && world.mouseX <= startX + startW && world.mouseY >= startY && world.mouseY <= startY + startH;
+  const startRgb = parseHexRgb(modeMeta.accent);
+  cutRect(ctx, startX, startY, startW, startH, compact ? 10 : 12);
+  ctx.fillStyle = startHover ? rgbaStr(startRgb, 0.42) : rgbaStr(startRgb, 0.28);
+  ctx.fill();
+  ctx.strokeStyle = startHover ? '#ffffff' : modeMeta.accent;
+  ctx.lineWidth = startHover ? 2.6 : 2.2;
+  ctx.stroke();
+  cutRect(ctx, startX + 4, startY + 4, startW - 8, startH - 8, compact ? 7 : 8);
+  ctx.strokeStyle = rgbaStr(startRgb, 0.65);
+  ctx.lineWidth = 1;
+  ctx.stroke();
+  for (const dir of [-1, 1]) {
+    const px = cx + dir * (startW / 2 - 14);
+    const py = startY + startH / 2;
+    ctx.fillStyle = startHover ? '#ffffff' : modeMeta.accent;
+    ctx.beginPath();
+    ctx.moveTo(px, py - 4); ctx.lineTo(px + 4, py); ctx.lineTo(px, py + 4); ctx.lineTo(px - 4, py);
+    ctx.closePath();
+    ctx.fill();
+  }
+  ctx.textAlign = 'center';
+  ctx.font = `900 ${compact ? 15.5 : 18.5}px system-ui, sans-serif`;
+  ctx.fillStyle = '#ffffff';
+  ctx.fillText(startLabel, cx, startY + startH / 2 + (compact ? 5.5 : 6.5), startW - 44);
+  world.buttons.push({ x: startX, y: startY, w: startW, h: startH, action: 'start' });
 
-  // Secondary menu row: Codex, Help, Settings, Sound.
-  const secY = nextY + 64;
+  // Secondary utility row: varied hierarchy (Codex medium accent pill + lighter compact utility links).
+  const secY = startY + startH + (compact ? 10 : 16);
   const secItems = [
-    [t('图鉴 Codex', 'Codex'), 'codex', '#c084fc'],
-    [t('说明 Help', 'Help'), 'help', '#475569'],
-    [t('设置 Settings', 'Settings'), 'settings', '#475569'],
-    [world.soundOn ? t('🔊 音效开', '🔊 Sound on') : t('🔇 音效关', '🔇 Sound off'), 'sound', '#475569'],
+    { label: t('图鉴 Codex', 'Codex'), action: 'codex', accent: '#c084fc', primary: true, w: 126 },
+    { label: t('说明 Help', 'Help'), action: 'help', accent: '#64748b', primary: false, w: 94 },
+    { label: t('设置 Settings', 'Settings'), action: 'settings', accent: '#64748b', primary: false, w: 106 },
+    { label: world.soundOn ? t('🔊 音效开', '🔊 Sound on') : t('🔇 音效关', '🔇 Sound off'), action: 'sound', accent: '#64748b', primary: false, w: 102 },
   ];
+  let secEndY;
+  const drawUtilityControl = (item, bx, by, bw, bh, fontSize) => {
+    const hover = world.mouseX >= bx && world.mouseX <= bx + bw && world.mouseY >= by && world.mouseY <= by + bh;
+    if (item.primary) {
+      cutRect(ctx, bx, by, bw, bh, 6);
+      ctx.fillStyle = hover ? 'rgba(192, 132, 252, 0.24)' : 'rgba(18, 14, 38, 0.78)';
+      ctx.fill();
+      ctx.strokeStyle = hover ? '#e9d5ff' : 'rgba(192, 132, 252, 0.65)';
+      ctx.lineWidth = hover ? 1.6 : 1.2;
+      ctx.stroke();
+      ctx.textAlign = 'center';
+      ctx.font = `700 ${fontSize}px system-ui, sans-serif`;
+      ctx.fillStyle = hover ? '#ffffff' : '#f3e8ff';
+      ctx.fillText(item.label, bx + bw / 2, by + bh / 2 + fontSize * 0.34, bw - 12);
+    } else {
+      ctx.textAlign = 'center';
+      ctx.font = `600 ${fontSize - 0.5}px system-ui, sans-serif`;
+      ctx.fillStyle = hover ? '#f8fafc' : '#94a3b8';
+      const baseY = by + bh / 2 + fontSize * 0.32;
+      ctx.fillText(item.label, bx + bw / 2, baseY, bw - 8);
+      if (hover) {
+        ctx.fillStyle = 'rgba(248, 250, 252, 0.55)';
+        ctx.fillRect(bx + 12, baseY + 4, bw - 24, 1);
+      }
+    }
+    world.buttons.push({ x: bx, y: by, w: bw, h: bh, action: item.action });
+  };
   if (small) {
-    const bw = Math.min(156, (world.width - 42) / 2);
-    const bh = 38;
-    secItems.forEach(([label, action, accent], i) => {
+    const bw = Math.min(144, (world.width - 42) / 2);
+    const bh = compact ? 27 : 31;
+    const gy = compact ? 5 : 7;
+    secItems.forEach((item, i) => {
       const col = i % 2;
       const row = Math.floor(i / 2);
       const bx = cx - bw - 5 + col * (bw + 10);
-      const by = secY + row * (bh + 8);
-      button(ctx, world, bx, by, bw, bh, label, action, accent, { fontSize: 13 });
+      const by = secY + row * (bh + gy);
+      drawUtilityControl(item, bx, by, bw, bh, 12);
     });
+    secEndY = secY + bh * 2 + gy;
   } else {
-    const bw = 132;
-    const bh = 42;
-    const gap = 10;
-    const totalW = bw * 4 + gap * 3;
-    secItems.forEach(([label, action, accent], i) => {
-      const bx = cx - totalW / 2 + i * (bw + gap);
-      button(ctx, world, bx, secY, bw, bh, label, action, accent, { fontSize: 14 });
+    const gap = 12;
+    const totalW = secItems.reduce((sum, it) => sum + it.w, 0) + gap * (secItems.length - 1);
+    let curX = cx - totalW / 2;
+    const baseH = compact ? 30 : 34;
+    secItems.forEach((item) => {
+      const bh = item.primary ? baseH : baseH - 4;
+      const by = secY + (baseH - bh) / 2;
+      drawUtilityControl(item, curX, by, item.w, bh, 13.5);
+      curX += item.w + gap;
     });
+    secEndY = secY + baseH;
   }
 
   // Footer status line.
   const bestScore = Math.max(world.best || 0, stats.bestScore || 0);
-  ctx.font = `600 ${small ? 11.5 : 13.5}px system-ui, sans-serif`;
+  ctx.font = `600 ${small || compact ? 11 : 13}px system-ui, sans-serif`;
   ctx.fillStyle = '#94a3b8';
   ctx.fillText(
-    t(`最高分 ${bestScore} · 场次 ${stats.runs} · 成就 ${unlockedAch}/${ACHIEVEMENTS.length} · WASD/双摇杆 · Shift 冲刺 · Q 绽放`, `Best ${bestScore} · Runs ${stats.runs} · Achievements ${unlockedAch}/${ACHIEVEMENTS.length} · WASD/sticks · Shift dash · Q bloom`),
-    cx, Math.max(secY + (small ? 104 : 68), h * 0.93), world.width - 28,
+    t(`最高分 ${bestScore} · 场次 ${stats.runs} · 成就 ${unlockedAch}/${ACHIEVEMENTS.length} · 1/2/3 选形态 · Shift 冲刺 · Q 绽放`, `Best ${bestScore} · Runs ${stats.runs} · Achievements ${unlockedAch}/${ACHIEVEMENTS.length} · 1/2/3 form · Shift dash · Q bloom`),
+    cx, Math.min(h - 10, Math.max(secEndY + (compact ? 16 : 24), h * 0.94)), world.width - 28,
   );
   ctx.restore();
 }
@@ -784,6 +1152,15 @@ export function drawCodex(ctx, world) {
       const iconSize = Math.min(54, cardH * 0.56);
       const iconCx = x + 12 + iconSize * 0.5;
       const iconCy = y + cardH * 0.5;
+
+      // Dark backing disc behind codex icon so sprites & silhouettes pop in greyscale.
+      ctx.beginPath();
+      ctx.arc(iconCx, iconCy, iconSize * 0.56, 0, Math.PI * 2);
+      ctx.fillStyle = ICON_BACKING_DISC_COLOR;
+      ctx.fill();
+      ctx.strokeStyle = seen ? 'rgba(192, 132, 252, 0.48)' : 'rgba(71, 85, 105, 0.42)';
+      ctx.lineWidth = 1.2;
+      ctx.stroke();
 
       // Sprite or silhouette
       if (seen) {
@@ -1075,7 +1452,7 @@ export function drawLevelUp(ctx, world) {
   const gap = small ? 10 : 28;
   const maxCardW = small ? 190 : 254;
   const cardW = Math.min(maxCardW, (world.width - (small ? 24 : 64) - gap * (count - 1)) / count);
-  const cardH = Math.min(small ? 236 : 272, Math.max(204, world.height - headerY - 82));
+  const cardH = Math.min(small ? 244 : 286, Math.max(210, world.height - headerY - 76));
   const total = cardW * count + gap * (count - 1);
   const baseY = Math.min(
     Math.max(headerY + 50, world.height * 0.54 - cardH * 0.5),
@@ -1281,18 +1658,18 @@ export function drawLevelUp(ctx, world) {
     }
 
     // 5. Icon Medallion.
-    const medR = small ? 24 : 29;
-    const medY = small ? 64 : 74;
+    const medR = small ? 22 : 27;
+    const medY = small ? 60 : 70;
     drawMedallion(ctx, choice, cardW * 0.5, medY, medR, edgeColor, edgeRgb, hoverT, timeSec, fxOff);
 
     // 6. Title + ornamental divider + description text (CJK-aware wrapping).
-    const titleY = medY + medR + (small ? 26 : 30);
+    const titleY = medY + medR + (small ? 23 : 26);
     ctx.font = `800 ${cardW < 185 ? 14 : 18}px system-ui, sans-serif`;
     ctx.fillStyle = '#f5f0e4';
     ctx.fillText(choice.title, cardW * 0.5, titleY, cardW - 22);
 
     // Etched crystal hairline divider under title
-    const divY = titleY + 11;
+    const divY = titleY + 10;
     ctx.strokeStyle = rgbaStr(edgeRgb, 0.35 + hoverT * 0.25);
     ctx.lineWidth = 1;
     ctx.beginPath();
@@ -1301,12 +1678,12 @@ export function drawLevelUp(ctx, world) {
     ctx.stroke();
 
     // Behavior first (what changes in play), numbers/cost underneath.
-    const lineH = small ? 14 : 16;
+    const lineH = small ? 13.5 : 15;
     ctx.font = `600 ${cardW < 185 ? 11.5 : 13.5}px system-ui, sans-serif`;
     ctx.fillStyle = '#e2e8f0';
     const behavior = choice.behavior || choice.text || '';
-    const descLines = drawWrappedCJK(ctx, behavior, cardW * 0.5, divY + 18, cardW - 24, lineH, 2);
-    let cursorY = divY + 18 + Math.max(1, descLines) * lineH + 4;
+    const descLines = drawWrappedCJK(ctx, behavior, cardW * 0.5, divY + 16, cardW - 24, lineH, 2);
+    let cursorY = divY + 16 + Math.max(1, descLines) * lineH + 3;
     if (choice.text && choice.text !== behavior) {
       ctx.font = `600 ${cardW < 185 ? 10 : 11}px system-ui, sans-serif`;
       ctx.fillStyle = 'rgba(148,163,184,0.95)';
@@ -1319,13 +1696,27 @@ export function drawLevelUp(ctx, world) {
       ctx.fillText(choice.detail, cardW * 0.5, cursorY, cardW - 20);
     }
 
-    // 7. Fusion hint line (rendered cleanly whenever present in choice data).
+    // 7. Synergy tag & Fusion hint pills (rendered cleanly without overlap).
     const keyY = cardH - 25;
+    const synergyTag = typeof choice.synergyTag === 'string' ? choice.synergyTag.trim() : '';
+    const hintPadX = 14;
+    if (synergyTag) {
+      const synY = fusionHint ? (keyY - 46) : (keyY - 26);
+      ctx.fillStyle = 'rgba(103, 232, 249, 0.14)';
+      cutRect(ctx, hintPadX, synY - 10, cardW - hintPadX * 2, 18, 5);
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(103, 232, 249, 0.45)';
+      ctx.lineWidth = 0.9;
+      ctx.stroke();
+
+      ctx.font = `700 ${cardW < 185 ? 10 : 11}px system-ui, sans-serif`;
+      ctx.fillStyle = '#a5f3fc';
+      ctx.fillText(`◆ ${synergyTag}`, cardW * 0.5, synY + 2, cardW - hintPadX * 2 - 10);
+    }
     if (fusionHint) {
-      const hintY = keyY - 26;
-      const hintPadX = 14;
+      const hintY = keyY - 24;
       ctx.fillStyle = rgbaStr(edgeRgb, 0.12 + hoverT * 0.08);
-      cutRect(ctx, hintPadX, hintY - 12, cardW - hintPadX * 2, 20, 5);
+      cutRect(ctx, hintPadX, hintY - 10, cardW - hintPadX * 2, 18, 5);
       ctx.fill();
       ctx.strokeStyle = rgbaStr(edgeRgb, 0.38);
       ctx.lineWidth = 0.9;
@@ -1333,7 +1724,7 @@ export function drawLevelUp(ctx, world) {
 
       ctx.font = `700 ${cardW < 185 ? 10 : 11}px system-ui, sans-serif`;
       ctx.fillStyle = '#fde68a';
-      ctx.fillText(`✦ ${fusionHint}`, cardW * 0.5, hintY + 1, cardW - hintPadX * 2 - 10);
+      ctx.fillText(`✦ ${fusionHint}`, cardW * 0.5, hintY + 2, cardW - hintPadX * 2 - 10);
     }
 
     // 8. Inlaid crystal keycap sigil at bottom keel.
@@ -1456,7 +1847,7 @@ function drawSettlementCard(ctx, world, { won, topY }) {
     const cellX = x + 18 + col * cellW;
     const cellY = curY + row * cellH;
     ctx.textAlign = 'center';
-    ctx.font = `600 ${compact ? 10 : 11.5}px system-ui, sans-serif`;
+    ctx.font = `600 ${compact ? 11.5 : SETTLEMENT_LABEL_FONT_PX}px system-ui, sans-serif`;
     ctx.fillStyle = '#94a3b8';
     ctx.fillText(L(label), cellX + cellW / 2, cellY + (compact ? 9 : 12));
     ctx.font = `800 ${compact ? 12.5 : small ? 14 : 16}px system-ui, sans-serif`;
@@ -1592,6 +1983,8 @@ export function drawSettings(ctx, world) {
     [t('音乐音量', 'Music volume'), st.musicVolume.toFixed(1), 'set-musicVolume'],
     [t('音效音量', 'SFX volume'), st.sfxVolume.toFixed(1), 'set-sfxVolume'],
     [t('语言', 'Language'), st.language === 'zh' ? '中文' : 'English', 'set-language'],
+    [t('灰底背景', 'Grey background'), st.greyBg ? t('开', 'On') : t('关', 'Off'), 'set-greyBg'],
+    [t('关闭特效', 'FX off'), st.fxOff ? t('开', 'On') : t('关', 'Off'), 'set-fxOff'],
   ];
   if (twoCol) {
     const gap = 12;

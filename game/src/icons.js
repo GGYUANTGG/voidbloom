@@ -215,6 +215,64 @@ export const ICONS = {
     ctx.restore();
   },
 
+  // Weapon: Prism Bud — faceted crystal prism emitting a piercing beam + refraction rays.
+  prismbud(ctx, accent) {
+    // Triangular prism crystal on left
+    ctx.beginPath();
+    ctx.moveTo(-8.5, 5.5);
+    ctx.lineTo(-3.5, -6.5);
+    ctx.lineTo(1.5, 5.5);
+    ctx.closePath();
+    ctx.stroke();
+
+    // Piercing laser beam + angled refraction ray
+    ctx.save();
+    if (accent) ctx.strokeStyle = accent;
+    ctx.beginPath();
+    ctx.moveTo(-1, -0.5);
+    ctx.lineTo(9.5, -0.5);
+    ctx.moveTo(1.5, -0.5);
+    ctx.lineTo(8, -6.2);
+    ctx.moveTo(1.5, -0.5);
+    ctx.lineTo(8, 5.2);
+    ctx.stroke();
+    ctx.fillStyle = accent || ctx.strokeStyle;
+    diamondPip(ctx, -3.5, 1, 2, true);
+    ctx.restore();
+  },
+
+  // Weapon: Ring Seed — orbital ring + 3 seed blades around a central core.
+  ringseed(ctx, accent) {
+    // Outer orbital ring
+    ctx.save();
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.arc(0, 0, 7.2, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
+
+    // Three orbital seed blades
+    for (let i = 0; i < 3; i++) {
+      ctx.save();
+      ctx.rotate((i * Math.PI * 2) / 3 - Math.PI / 2);
+      ctx.beginPath();
+      ctx.moveTo(0, -10);
+      ctx.lineTo(3.2, -5.8);
+      ctx.lineTo(0, -4);
+      ctx.lineTo(-3.2, -5.8);
+      ctx.closePath();
+      ctx.fillStyle = accent || ctx.strokeStyle;
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    ctx.save();
+    ctx.fillStyle = accent || ctx.strokeStyle;
+    diamondPip(ctx, 0, 0, 2.3, true);
+    ctx.restore();
+  },
+
   // Weapon: Arc Coil — geometric lightning chain linking twin diamond nodes.
   arc(ctx, accent) {
     // Lightning bolt

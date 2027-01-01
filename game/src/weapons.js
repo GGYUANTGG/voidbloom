@@ -3,14 +3,69 @@
 // bullet flight, bullet trails, directional hit sparks, crit feedback,
 // build ability hooks, and Prism enemy bullet reflection live here.
 
-import { rng } from './random.js?v=20261231d';
-import { damageEnemy } from './enemies.js?v=20261231d';
-import { sound } from './sound-lazy.js?v=20261231d';
-import { playerDamageMult, addCoreHeat, onHitEnemy } from './builds.js?v=20261231d';
-import { getSettings } from './settings.js?v=20261231d';
+import { rng } from './random.js?v=20270101c';
+import { damageEnemy } from './enemies.js?v=20270101c';
+import { sound } from './sound-lazy.js?v=20270101c';
+import { playerDamageMult, addCoreHeat, onHitEnemy, prismBudDps } from './builds.js?v=20270101c';
+import { getSettings } from './settings.js?v=20270101c';
+
+export { prismBudDps };
+
+export const RING_SEED_BASE_BLADES = 3;
+export const RING_SEED_BASE_RADIUS = 84;
+
+/** Pure helper: Ring Seed per-hit blade damage (lvl1=25 .. lvl5=45). */
+export function ringSeedDamage(level) {
+  const lv = Math.max(1, Math.min(5, Math.floor(Number(level) || 1)));
+  return 20 + 5 * lv;
+}
+
+export const FORMS = {
+  pulse: {
+    id: 'pulse',
+    name: '脉冲炮',
+    enName: 'Pulse Cannon',
+    weaponId: 'pulse',
+    role: '精准连射 · 均衡全能',
+    enRole: 'Precision rapid fire · Balanced',
+    color: '#fde68a',
+    synergySchools: ['core', 'thunder'],
+    speedBonus: 0,
+  },
+  prism: {
+    id: 'prism',
+    name: '棱镜芽',
+    enName: 'Prism Bud',
+    weaponId: 'prismbud',
+    role: '穿透光束 · 驻足高伤',
+    enRole: 'Piercing beam · High stationary DPS',
+    color: '#f0abfc',
+    synergySchools: ['prism'],
+    speedBonus: 0,
+  },
+  ring: {
+    id: 'ring',
+    name: '环刃种',
+    enName: 'Ring Seed',
+    weaponId: 'ringseed',
+    role: '自动环刃 · 移速+6% · 击杀护盾',
+    enRole: 'Auto blades · +6% speed · Kill shield',
+    color: '#7dd3fc',
+    synergySchools: ['ring'],
+    speedBonus: 0.06,
+  },
+};
+
+export const FORM_ORDER = ['pulse', 'prism', 'ring'];
+
+export function resolveFormId(formId) {
+  return (formId && Object.prototype.hasOwnProperty.call(FORMS, formId)) ? formId : 'pulse';
+}
 
 export const WEAPONS = {
-  pulse: { name: 'Pulse Blaster', color: '#fde68a', maxLevel: 5 },
+  pulse: { name: 'Pulse Blaster', color: '#fde68a', maxLevel: 5, formOnly: 'pulse' },
+  prismbud: { name: '棱镜芽', color: '#f0abfc', maxLevel: 5, formOnly: 'prism' },
+  ringseed: { name: '环刃种', color: '#7dd3fc', maxLevel: 5, formOnly: 'ring' },
   nova: { name: 'Nova Missiles', color: '#f0abfc', maxLevel: 5 },
   blades: { name: 'Wraith Blades', color: '#7dd3fc', maxLevel: 5 },
   arc: { name: 'Arc Coil', color: '#a5b4fc', maxLevel: 5 },
@@ -99,8 +154,8 @@ export const COMBAT_FEEL = {
   recoilKickCrit: 3.0,
   recoilKickCap: 6.0,
   recoilKickDecay: 9.5,
-  hitStopKill: 0.015,        // 15ms (~1 frame) micro-thump on normal kill (cooldown-gated)
-  hitStopCritKill: 0.022,    // 22ms on crit kill (cooldown-gated)
+  hitStopKill: 0.030,        // 30ms thump on normal kill (cooldown-gated)
+  hitStopCritKill: 0.040,    // 40ms on crit kill (cooldown-gated)
   hitStopKillCooldown: 0.22, // min gap between normal/crit kill micro-stops to prevent stutter
   hitStopBrute: 0.038,       // 38ms (within 30-50ms target)
   hitStopBoss: 0.048,        // 48ms (within 30-50ms target)
@@ -171,10 +226,21 @@ function angleDiff(a, b) {
   return d;
 }
 
+// Off-form pulse cap: prism/ring ride pulse as a sidearm only. Locking it
+// at Lv2 keeps Lv3+ multishot from converging every form into pulse-main.
+export const PULSE_OFF_FORM_MAX_LEVEL = 2;
+
+export function weaponMaxLevelFor(player, id) {
+  if (id === 'pulse' && resolveFormId(player?.form) !== 'pulse') {
+    return PULSE_OFF_FORM_MAX_LEVEL;
+  }
+  return WEAPONS[id].maxLevel;
+}
+
 export function giveWeapon(player, id) {
   const existing = player.weapons.find((weapon) => weapon.id === id);
   if (existing) {
-    existing.level = Math.min(WEAPONS[id].maxLevel, existing.level + 1);
+    existing.level = Math.min(weaponMaxLevelFor(player, id), existing.level + 1);
     return existing;
   }
   const weapon = { id, level: 1, cooldown: 0, orbitAngle: 0 };
@@ -204,6 +270,10 @@ export function updateWeapons(world, input, dt) {
   const fireRateMul = ((world.overloadActive || 0) > 0 ? 1.35 : 1)
     * ((build?.overheatTimer || 0) > 0 ? (1 / 1.35) : 1);
 
+  // Set firing state regardless of whether pulse weapon is carried (prismbud/prism_beam rely on world.firing).
+  const firing = Boolean((input?.isFiring ? input.isFiring() : input?.mouseDown) || getSettings().autoFire);
+  world.firing = firing;
+
   // Frame-rate independent decay of muzzle flash state.
   if (world.muzzleFlash && world.muzzleFlash.life > 0) {
     world.muzzleFlash.life = Math.max(0, world.muzzleFlash.life - dt);
@@ -213,8 +283,6 @@ export function updateWeapons(world, input, dt) {
     weapon.cooldown -= dt * fireRateMul;
     if (weapon.id === 'pulse') {
       const interval = Math.max(0.06, 0.24 - weapon.level * 0.018);
-      const firing = (input.isFiring ? input.isFiring() : input.mouseDown) || getSettings().autoFire;
-      world.firing = firing;
 
       // Energy charge glow at petal tip ramps up as the next round cycles.
       const readyFrac = firing ? Math.max(0, Math.min(1, 1 - Math.max(0, weapon.cooldown) / interval)) : 0;
@@ -280,6 +348,42 @@ export function updateWeapons(world, input, dt) {
           world.particles.muzzleBurst(tipX, tipY, player.aimAngle, { level: weapon.level, color: '#fde68a' });
         }
         sound.shoot({ level: weapon.level });
+      }
+    } else if (weapon.id === 'prismbud') {
+      // Laser firing & damage are handled in builds.js via world.firing; ramp petal glow smoothly.
+      const targetCharge = firing ? 0.85 : 0;
+      const blend = 1 - Math.exp(-dt * (firing ? 16 : 9));
+      world.petalCharge = (world.petalCharge || 0) + (targetCharge - (world.petalCharge || 0)) * blend;
+    } else if (weapon.id === 'ringseed') {
+      weapon.orbitAngle += dt * (2.6 + weapon.level * 0.2) * ((world.overloadActive || 0) > 0 ? 1.25 : 1);
+      const blades = RING_SEED_BASE_BLADES + (has('ring_blades') ? 2 : 0);
+      const orbitRadius = RING_SEED_BASE_RADIUS + (has('ring_blades') ? 10 : 0);
+      const molten = fused('molten_ring');
+      for (let i = 0; i < blades; i++) {
+        const angle = weapon.orbitAngle + (i / blades) * Math.PI * 2;
+        const bx = player.x + Math.cos(angle) * orbitRadius;
+        const by = player.y + Math.sin(angle) * orbitRadius;
+        for (const enemy of [...world.enemies]) {
+          if (enemy.hp <= 0) continue;
+          if (enemy.ringSeedHitAt !== undefined && world.time - enemy.ringSeedHitAt < 0.28) continue;
+          if (Math.hypot(enemy.x - bx, enemy.y - by) < enemy.radius + 13) {
+            enemy.ringSeedHitAt = world.time;
+            const crit = rng.chance(player.critChance);
+            const amount = ringSeedDamage(weapon.level) * playerDamageMult(player, world, enemy)
+              * (molten ? 1.25 : 1) * (crit ? 2 : 1);
+            const slashAngle = angle + Math.PI / 2;
+            if (molten) enemy._burn = Math.max(enemy._burn || 0, 3.5);
+            addCombatFloater(world, enemy.x, enemy.y - enemy.radius - 6, amount,
+              crit ? '#fde047' : molten ? '#fb923c' : '#bae6fd', crit);
+            emitHitFeedback(world, bx, by, slashAngle, enemy, crit,
+              molten ? '#fb923c' : '#7dd3fc', '#e0f2fe');
+            const killed = damageEnemy(world, enemy, amount, angle, 210);
+            onHitEnemy(world, enemy, slashAngle, { crit });
+            if (killed) world.killEnemy(enemy, slashAngle, { crit });
+            if (typeof sound.blade === 'function') sound.blade({ level: weapon.level, crit });
+            else sound.hit();
+          }
+        }
       }
     } else if (weapon.id === 'nova') {
       if (weapon.cooldown <= 0) {

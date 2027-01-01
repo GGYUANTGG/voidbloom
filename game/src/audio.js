@@ -4,7 +4,7 @@
 // Includes per-sound rate limiting, priority-aware voice capping, dynamic density
 // attenuation, and a master DynamicsCompressor limiter so dense combat never clips.
 
-import { getSettings } from './settings.js?v=20261231d';
+import { getSettings } from './settings.js?v=20270101c';
 
 const MUSIC_NOTES = [0, 3, 5, 7, 10, 12, 10, 7, 5, 3];
 const MUSIC_ROOT = 196; // G3
@@ -27,6 +27,7 @@ export const RATE_LIMITS = {
   'mat:chitin': 0.055,
   'mat:boss': 0.060,
   pickup: 0.045,
+  pollen: 0.05,
   explode: 0.095,
   dash: 0.12,
   hurt: 0.18,
@@ -516,6 +517,39 @@ export class SoundEngine {
     const semi = PICKUP_SCALE[this._pickupStreak];
     const f = jitter(740 * Math.pow(2, semi / 12), 0.025);
     this.tone({ frequency: f, end: f * 1.38, type: 'sine', duration: 0.08, volume: 0.062 });
+  }
+
+  pollen(count = 1) {
+    if (!this.canPlay('pollen')) return;
+    const idx = Math.max(0, Math.min(PICKUP_SCALE.length - 1, Math.floor(Number(count) || 1) - 1));
+    const semi = PICKUP_SCALE[idx];
+    const base = 587.33 * Math.pow(2, semi / 12);
+    this.tone({
+      frequency: base,
+      end: base * 1.04,
+      type: 'triangle',
+      duration: 0.16,
+      volume: 0.10,
+      priority: 'high',
+      filterFreq: 3200,
+    });
+    this.tone({
+      frequency: base * 2,
+      end: base * 2.5,
+      type: 'sine',
+      duration: 0.14,
+      volume: 0.065,
+      when: 0.04,
+      priority: 'high',
+    });
+    this.tone({
+      frequency: base * 3,
+      end: base * 3.06,
+      type: 'sine',
+      duration: 0.10,
+      volume: 0.038,
+      when: 0.075,
+    });
   }
 
   hurt() {
